@@ -759,6 +759,72 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
     ).toBe(201);
   });
 
+  it('pins the undated price deadline when clearing availability', async () => {
+    const fixture = await accepted();
+    const created = await full.write('POST', '/v1/staff/supplier-offers', {
+      supplierId: fixture.selectedSupplier,
+      brandId,
+      sourceBrandText: 'TEST Instruments',
+      manufacturerName: 'TEST Instruments',
+      supplierPartNumber: 'TEST-0001',
+      originalPartNumber: 'TEST-CTRL-001',
+      modification: 'A',
+      modificationEvidence: 'SPECIFIED',
+      purchaseCost: '100',
+      currency: 'RUB',
+      availabilityText: 'TEST stock',
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const offer = await owner.supplierOffer.findUniqueOrThrow({
+      where: { id: String(data(created).id) },
+      include: { currentRevision: true },
+    });
+    const base = offer.currentRevision;
+    expect(base.sourceObservedAt).toBeNull();
+    expect(base.expiresAt).toBeNull();
+    const editor = await actor(
+      [...permissions, 'ingestion.applyEdits'],
+      'price-deadline',
+    );
+    const request = {
+      offerId: offer.id,
+      expectedRowVersion: fixture.previewInput.expectedRowVersion,
+      expectedOfferVersion: offer.version,
+      expectedOfferRevisionId: base.id,
+      decisionId: fixture.previewInput.decisionId,
+      edits: {
+        availabilityText: { op: 'CLEAR', reason: 'TEST stock withdrawn' },
+      },
+    };
+    vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', '30');
+    try {
+      const rowId = fixture.row.id;
+      const preview = await editor.write(
+        'POST',
+        path(rowId, 'edit-preview'),
+        request,
+      );
+      expect(data(preview).blockedReason).toBeNull();
+      const result = await editor.write('POST', path(rowId, 'apply-edits'), {
+        ...request,
+        previewToken: data(preview).previewToken,
+        confirmed: true,
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      const saved = await owner.supplierOfferRevision.findUniqueOrThrow({
+        where: { id: String(data(result).revisionId) },
+      });
+      expect(saved.availabilityText).toBeNull();
+      expect(saved.sourceObservedAt).toBeNull();
+      expect(saved.purchaseCost?.toString()).toBe('100');
+      expect(saved.expiresAt?.getTime()).toBe(
+        base.recordedAt.getTime() + 30 * 86400000,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('applies explicit CLEAR once, preserves history and replays after restart', async () => {
     const createdFrom = await accepted();
     const created = await full.write(
