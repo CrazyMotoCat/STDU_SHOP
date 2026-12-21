@@ -23,6 +23,10 @@ import {
   assertCurrentActor,
   assertHasPermission,
 } from '../permissions/policy.js';
+import {
+  existingDecimal,
+  retainPriceDeadline,
+} from '../suppliers/offer-freshness.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import {
   ModificationEvidence,
@@ -163,11 +167,6 @@ export function copyRevision(
     expiresAt: current.expiresAt?.toISOString() ?? null,
     sourceUrl: current.sourceUrl,
   };
-}
-
-export function existingDecimal(value: string) {
-  const [integer, fraction = ''] = value.split('.');
-  return integer + '.' + fraction.replace(/0+$/, '');
 }
 
 const freshnessDefaults = {
@@ -549,6 +548,7 @@ export class SupplierApplyService {
           revision.currency !== currentRevision.currency))
     )
       blockedReason ??= 'CURRENCY_MISMATCH';
+    retainPriceDeadline(currentRevision, revision);
     if (
       !revision.sourceObservedAt &&
       !revision.expiresAt &&
@@ -640,6 +640,7 @@ export class SupplierApplyService {
           plan.context.run.sourceVersion,
           plan.context.row.sourceHash,
           edits,
+          ...(plan.revision.expiresAt ? [plan.revision.expiresAt] : []),
           input.evidenceHash ?? null,
         ]),
       )

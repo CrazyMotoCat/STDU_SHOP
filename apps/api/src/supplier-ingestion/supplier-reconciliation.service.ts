@@ -8,10 +8,13 @@ import {
   assertHasPermission,
 } from '../permissions/policy.js';
 import { ModificationEvidence } from '../suppliers/suppliers.dto.js';
+import {
+  existingDecimal,
+  retainPriceDeadline,
+} from '../suppliers/offer-freshness.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import {
   copyRevision,
-  existingDecimal,
   readFreshnessOverrides,
 } from './supplier-apply.service.js';
 import type {
@@ -483,6 +486,7 @@ export class SupplierReconciliationService {
       changed = true;
       revision[field] = value;
     }
+    retainPriceDeadline(target, revision);
     if (
       revision.purchaseCost !== null &&
       !revision.sourceObservedAt &&
@@ -514,6 +518,7 @@ export class SupplierReconciliationService {
       offer.id,
       offer.version,
       offer.currentRevisionId,
+      ...(revision.expiresAt && !target.expiresAt ? [revision.expiresAt] : []),
       duplicateDigest,
       archived,
       input.reason,
