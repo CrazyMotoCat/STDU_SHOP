@@ -17,6 +17,9 @@ export async function reviewUiAcceptance({
   rowId,
   offerId,
   brandId,
+  clear,
+  identity,
+  identityJourney,
 }) {
   const origin = process.env.R1_009A_WEB_ORIGIN;
   assert.match(origin ?? '', /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -24,7 +27,13 @@ export async function reviewUiAcceptance({
     root,
     brandId
       ? '.local/r1-009b-create/screenshots'
-      : '.local/r1-009a/screenshots',
+      : identityJourney?.operation === 'CREATE'
+        ? '.local/r1-009b-reconcile-create/screenshots'
+        : identity || identityJourney
+          ? '.local/r1-009b-reconcile-update/screenshots'
+          : clear
+            ? '.local/r1-009b-clear/screenshots'
+            : '.local/r1-009a/screenshots',
   );
   await mkdir(screenshots, { recursive: true });
   const reservation = netServer();
@@ -174,11 +183,16 @@ export async function reviewUiAcceptance({
           );
           page.on('requestfailed', (req) => {
             const failure = req.failure()?.errorText;
-            // React Strict Mode cancels the first session probe during effect replay.
+            // React Strict Mode aborts the initial effect probes. These GETs
+            // are independently required to render the workspace/history below.
+            const url = new URL(req.url());
             if (
               failure === 'net::ERR_ABORTED' &&
               req.method() === 'GET' &&
-              req.url() === origin + '/v1/staff/auth/me/permissions'
+              url.origin === origin &&
+              (url.pathname === '/v1/staff/auth/me/permissions' ||
+                url.pathname ===
+                  '/v1/staff/ingestion/rows/' + rowId + '/edit-history')
             )
               return;
             errors.push(req.url() + ' ' + failure);
@@ -188,7 +202,25 @@ export async function reviewUiAcceptance({
           });
           await page.goto(origin + '/staff/suppliers/ingestion');
           try {
-            await page.getByTestId('run-' + runId).click();
+            const target = page.getByTestId('run-' + runId);
+            const runs = page.locator('[data-testid^="run-"]');
+            await runs.first().waitFor();
+            for (
+              let index = 0;
+              index < 4 && !(await target.isVisible());
+              index++
+            ) {
+              const next = page.getByRole('button', {
+                name: 'Следующие запуски',
+              });
+              if (!(await next.isEnabled())) break;
+              const previous = await runs.first().getAttribute('data-testid');
+              await next.click();
+              if (previous)
+                await page.getByTestId(previous).waitFor({ state: 'detached' });
+              await runs.first().waitFor();
+            }
+            await target.click();
           } catch (error) {
             await page.screenshot({
               path: resolve(screenshots, 'failure.png'),
@@ -208,9 +240,49 @@ export async function reviewUiAcceptance({
             await context.close();
             return;
           }
-          await page
-            .getByRole('button', { name: 'Строка 1', exact: true })
-            .click();
+          await page.getByTestId('row-' + rowId).click();
+          if (identityJourney) {
+            await reconcileUpdateUiFlow({
+              page,
+              context,
+              origin,
+              runId,
+              rowId,
+              offerId,
+              journey: identityJourney,
+              screenshots,
+            });
+            assert.deepEqual(errors, []);
+            await context.close();
+            return;
+          }
+          if (identity) {
+            const panel = page
+              .locator('details')
+              .filter({ hasText: 'Ручная сверка идентичности · UPDATE' });
+            await panel.locator('summary').click();
+            await panel
+              .getByText('Квитанция · ' + identity, { exact: true })
+              .waitFor();
+            for (const width of [1440, 375]) {
+              await page.setViewportSize({ width, height: 1000 });
+              assert(
+                await page.evaluate(
+                  () => document.documentElement.scrollWidth <= innerWidth,
+                ),
+                'Identity page overflow',
+              );
+              await panel.screenshot({
+                path: resolve(
+                  screenshots,
+                  'reconciled-update-' + width + '.png',
+                ),
+              });
+            }
+            assert.deepEqual(errors, []);
+            await context.close();
+            return;
+          }
           await page.getByLabel('ID существующего предложения').fill(offerId);
           await page
             .getByRole('button', {
@@ -222,6 +294,12 @@ export async function reviewUiAcceptance({
             .getByRole('region', { name: 'Сравнение редакций' })
             .locator('table')
             .waitFor();
+          if (clear) {
+            await clearUiFlow({ page, offerId, screenshots });
+            assert.deepEqual(errors, []);
+            await context.close();
+            return;
+          }
           for (const width of [1440, 375]) {
             await page.setViewportSize({ width, height: 1000 });
             assert(
@@ -360,4 +438,221 @@ async function createUiFlow({ page, rowId, brandId, screenshots }) {
   await page
     .getByRole('region', { name: 'Проверка строки 1' })
     .screenshot({ path: resolve(screenshots, 'create-result-375.png') });
+}
+
+async function clearUiFlow({ page, offerId, screenshots }) {
+  await page
+    .getByLabel('Причина решения')
+    .fill('TEST source withdrew its quotation');
+  await page
+    .getByRole('button', { name: 'Одобрить строку (ACCEPT)', exact: true })
+    .click();
+  await page
+    .getByText('Строка одобрена. Применение выполняется отдельным действием.', {
+      exact: true,
+    })
+    .waitFor();
+  await page.getByLabel('ID существующего предложения').fill(offerId);
+  await page
+    .getByRole('button', { name: 'Сравнить с предложением', exact: true })
+    .click();
+  await page.getByText('Явные правки предложения', { exact: true }).click();
+  await page
+    .getByLabel('Закупочная цена', { exact: true })
+    .selectOption('CLEAR');
+  await page
+    .getByLabel('Причина · Закупочная цена', { exact: true })
+    .fill('TEST withdrawal');
+  await page.getByLabel('Валюта', { exact: true }).selectOption('CLEAR');
+  await page
+    .getByLabel('Причина · Валюта', { exact: true })
+    .fill('TEST withdrawn quote currency');
+  const preview = page.getByRole('button', {
+    name: 'Проверить явные правки',
+    exact: true,
+  });
+  await preview.click();
+  await page
+    .getByRole('button', { name: 'Подтвердить основание из снимка источника' })
+    .click();
+  await preview.click();
+  const confirmation = page.getByRole('checkbox', {
+    name: 'Подтверждаю показанные изменения и очистку перечисленных полей',
+  });
+  await confirmation.waitFor();
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      'CLEAR page overflow',
+    );
+    await confirmation.locator('xpath=ancestor::details').screenshot({
+      path: resolve(screenshots, 'clear-preview-' + width + '.png'),
+    });
+  }
+  await confirmation.check();
+  await page
+    .getByRole('button', { name: 'Применить явные правки', exact: true })
+    .click();
+  await page
+    .getByText('Явные правки применены. Создана новая редакция.', {
+      exact: true,
+    })
+    .waitFor();
+  await page.getByText('История явных правок', { exact: true }).click();
+  await page.getByText('Причина · TEST withdrawal', { exact: true }).waitFor();
+}
+
+async function reconcileUpdateUiFlow({
+  page,
+  context,
+  origin,
+  runId,
+  rowId,
+  offerId,
+  journey,
+  screenshots,
+}) {
+  const kind = journey.operation ?? 'UPDATE';
+  const creating = kind === 'CREATE';
+  const openPanel = async () => {
+    const panel = page
+      .locator('details')
+      .filter({ hasText: 'Ручная сверка идентичности · ' + kind });
+    await panel.locator('summary').click();
+    return panel;
+  };
+  async function switchEmployee(cookies) {
+    await context.clearCookies();
+    await context.addCookies(
+      cookies.map(([name, value]) => ({
+        name,
+        value,
+        url: origin,
+        httpOnly: true,
+        sameSite: 'Lax',
+        secure: true,
+      })),
+    );
+    await page.reload();
+    const target = page.getByTestId('run-' + runId);
+    const runs = page.locator('[data-testid^="run-"]');
+    await runs.first().waitFor();
+    for (let index = 0; index < 4 && !(await target.isVisible()); index++) {
+      const next = page.getByRole('button', { name: 'Следующие запуски' });
+      if (!(await next.isEnabled())) break;
+      const previous = await runs.first().getAttribute('data-testid');
+      await next.click();
+      if (previous)
+        await page.getByTestId(previous).waitFor({ state: 'detached' });
+      await runs.first().waitFor();
+    }
+    await target.click();
+    await page.getByTestId('row-' + rowId).click();
+    return openPanel();
+  }
+
+  await page
+    .getByRole('button', { name: 'Проверить исходную идентичность для сверки' })
+    .click();
+  await page
+    .getByLabel('Причина решения')
+    .fill('TEST browser confirms the source row');
+  await page
+    .getByRole('button', { name: 'Одобрить строку (ACCEPT)', exact: true })
+    .click();
+  await page
+    .getByText('Строка одобрена. Применение выполняется отдельным действием.', {
+      exact: true,
+    })
+    .waitFor();
+  if (!creating) {
+    await page.getByLabel('ID существующего предложения').fill(offerId);
+    await page
+      .getByRole('button', { name: 'Сравнить с предложением', exact: true })
+      .click();
+  }
+
+  const requester = await openPanel();
+  await requester
+    .getByLabel('Идентификатор проверенного доказательства')
+    .fill(journey.evidenceId);
+  await requester
+    .getByLabel('Основание сверки')
+    .fill('TEST browser verified document');
+  await requester
+    .getByRole('button', { name: 'Передать на независимое подтверждение' })
+    .click();
+  await requester
+    .getByRole('heading', { name: kind + ' · Ожидает подтверждения' })
+    .waitFor();
+  assert.equal(
+    await requester
+      .getByRole('button', { name: 'Подтвердить сверку', exact: true })
+      .count(),
+    0,
+  );
+
+  const approver = await switchEmployee(journey.approverCookies);
+  const ack = approver.getByRole('checkbox', {
+    name: 'Архивные совпадения проверены',
+  });
+  if (await ack.isVisible()) await ack.check();
+  await approver
+    .getByLabel('Подтверждение доказательства')
+    .fill('TEST independent browser reviewer confirms');
+  await approver
+    .getByRole('button', { name: 'Подтвердить сверку', exact: true })
+    .click();
+  await approver
+    .getByRole('heading', { name: kind + ' · Подтверждено' })
+    .waitFor();
+  assert.equal(
+    await approver
+      .getByRole('button', {
+        name: creating
+          ? 'Создать предложение'
+          : 'Применить подтверждённую сверку',
+      })
+      .count(),
+    0,
+  );
+
+  const executor = await switchEmployee(journey.executorCookies);
+  const executorAck = executor.getByRole('checkbox', {
+    name: 'Архивные совпадения проверены',
+  });
+  if (await executorAck.isVisible()) await executorAck.check();
+  await executor
+    .getByRole('checkbox', {
+      name: creating
+        ? 'Подтверждаю создание по показанной идентичности'
+        : 'Подтверждаю применение к показанной редакции',
+    })
+    .check();
+  await executor
+    .getByRole('button', {
+      name: creating
+        ? 'Создать предложение'
+        : 'Применить подтверждённую сверку',
+    })
+    .click();
+  await executor.getByText(/^Квитанция · /).waitFor();
+  for (const width of [1440, 375]) {
+    await page.setViewportSize({ width, height: 1000 });
+    assert(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      'Identity page overflow',
+    );
+    await executor.screenshot({
+      path: resolve(
+        screenshots,
+        'reconciled-' + kind.toLowerCase() + '-' + width + '.png',
+      ),
+    });
+  }
 }
