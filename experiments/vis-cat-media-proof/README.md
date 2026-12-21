@@ -1,6 +1,6 @@
 # VIS-CAT-MEDIA-PROOF — synthetic offline profile
 
-Stacked on [PR #62](https://github.com/CrazyMotoCat/STDU_SHOP/pull/62) and its [proof matrix](../../docs/plans/VIS-CAT-MEDIA-PROOF.md). CD-01–04 are working inputs for this experiment. This profile exercises the recommended narrow CD-01 policy in simulation. The alternate mandatory-scanning profile is NOT_RUN. The ADR-004 exception remains inactive. The experiments use synthetic raster inputs, synthetic catalog relations and synthetic rights. Production routes, contracts and migrations are outside the experimental tree.
+See [PR #62](https://github.com/CrazyMotoCat/STDU_SHOP/pull/62) and its [proof matrix](../../docs/plans/VIS-CAT-MEDIA-PROOF.md). The owner approved CD-01–04 for the offline prototype on 2026-12-21. This profile simulates the narrow CD-01 exception. Only synthetic inputs and loopback HTTP are authorized. Real photographs, target-host runs, publication and changes to the effective contracts require separate approval. The alternate mandatory-scanning profile is NOT_RUN. The ADR-004 exception remains inactive. The experiments use synthetic raster inputs, synthetic catalog relations and synthetic rights. Production routes, contracts and migrations are outside the experimental tree.
 
 ## Reproduce
 

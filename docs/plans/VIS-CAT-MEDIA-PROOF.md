@@ -1,6 +1,6 @@
 # VIS-CAT-MEDIA-PROOF — программа испытаний
 
-**DRAFT / NOT RUN.** Допуск этого документа согласует программу. До физического запуска нужны явное разрешение владельца и зафиксированные host/limits/volumes/fixtures/cleanup. Проект использует [VIS-CAT-02B](../../experiments/vis-cat-02b/README.md) как основу offline decoder и [VIS-CAT-02C](../../experiments/vis-cat-02c/README.md) как регрессионную спецификацию state/recovery. [Пакет решений](VIS-CAT-02A-CONTRACT-DECISION.md).
+**Согласован автономный этап CD-04. Физические испытания не разрешены.** Автономный прототип использует только синтетические данные и локальную имитацию HTTP. Результаты этого этапа не подтверждают изоляцию и производительность на целевом сервере. До физического запуска нужны явное разрешение владельца и зафиксированные host/limits/volumes/fixtures/cleanup. Проект использует [VIS-CAT-02B](../../experiments/vis-cat-02b/README.md) как основу offline decoder и [VIS-CAT-02C](../../experiments/vis-cat-02c/README.md) как регрессионную спецификацию state/recovery. [Пакет решений](VIS-CAT-02A-CONTRACT-DECISION.md).
 
 ## Границы доказательств WB-LAB-01
 
