@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { ReconcileOffer } from './reconcile-offer';
+import { EditHistory, EditOffer } from './edit-offer';
 import {
   useCallback,
   useEffect,
@@ -81,8 +83,20 @@ function usePage<T>(
   return { result: page?.path === path ? page.result : null, loading, error };
 }
 
-export default function IngestionWorkspace() {
+export default function IngestionWorkspace({
+  editsEnabled,
+  reconcileUpdateEnabled,
+  reconcileCreateEnabled,
+}: {
+  editsEnabled: boolean;
+  reconcileUpdateEnabled: boolean;
+  reconcileCreateEnabled: boolean;
+}) {
   const [session, setSession] = useState<Session | null>(null);
+  const [reconciliationDecision, setReconciliationDecision] = useState<{
+    rowId: string;
+    version: number;
+  } | null>(null);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -100,6 +114,11 @@ export default function IngestionWorkspace() {
   const [reason, setReason] = useState('');
   const [offerId, setOfferId] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
+  const [editDecision, setEditDecision] = useState<{
+    rowId: string;
+    rowVersion: number;
+    offerId: string;
+  } | null>(null);
   const [decisions, setDecisions] = useState<Decision[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [confirming, setConfirming] = useState(false);
@@ -325,7 +344,7 @@ export default function IngestionWorkspace() {
   async function compare() {
     if (!row || !uuid(offerId) || !canPreview) return;
     const epoch = ++detailEpoch.current;
-    setPreview(null);
+    setEditDecision(null);
     setConfirming(false);
     setPreviewLoading(true);
     setError('');
@@ -344,19 +363,75 @@ export default function IngestionWorkspace() {
         setDecisions(history.data);
         setApplications(applied.data);
       }
+      if (
+        editsEnabled &&
+        canApply &&
+        has('ingestion.applyEdits') &&
+        result.data.row.reviewState === 'PENDING'
+      ) {
+        const inspectionResult = await request<{
+          data: { rowVersion: number; decisionEligible: boolean };
+        }>(
+          `${base}/rows/${row.id}/edit-inspection?offerId=${encodeURIComponent(offerId)}`,
+        );
+        if (
+          epoch === detailEpoch.current &&
+          inspectionResult.data.decisionEligible
+        )
+          setEditDecision({
+            rowId: row.id,
+            rowVersion: inspectionResult.data.rowVersion,
+            offerId,
+          });
+      }
     } catch (caught) {
       if (epoch === detailEpoch.current) failed(caught);
     } finally {
       if (epoch === detailEpoch.current) setPreviewLoading(false);
     }
   }
+  function inspectIdentity() {
+    if (
+      !row ||
+      (!reconcileUpdateEnabled && !reconcileCreateEnabled) ||
+      !canPreview ||
+      !canReview ||
+      busy
+    )
+      return;
+    const selected = row;
+    void execute(async () => {
+      const { data } = await request<{
+        data: { rowVersion: number; decisionEligible: boolean };
+      }>(base + '/rows/' + selected.id + '/identity-inspection');
+      setReconciliationDecision(
+        data.decisionEligible
+          ? { rowId: selected.id, version: data.rowVersion }
+          : null,
+      );
+      if (!data.decisionEligible)
+        setNotice('Исходная строка пока не готова к сверке.');
+    });
+  }
+
   const reviewable = Boolean(
     (preview &&
       (preview.eligible || preview.blockedReason === 'NOT_ACCEPTED')) ||
     (canCreate &&
       row?.id === inspection?.row.id &&
       row?.version === inspection?.row.version &&
-      inspection?.decisionEligible),
+      inspection?.decisionEligible) ||
+    (editsEnabled &&
+      canApply &&
+      has('ingestion.applyEdits') &&
+      editDecision &&
+      editDecision.rowId === row?.id &&
+      editDecision.rowVersion === row.version &&
+      editDecision.offerId === offerId) ||
+    ((reconcileUpdateEnabled || reconcileCreateEnabled) &&
+      row &&
+      reconciliationDecision?.rowId === row.id &&
+      reconciliationDecision.version === row.version),
   );
   function decide(decision: 'ACCEPT' | 'REJECT') {
     if (
@@ -1191,6 +1266,17 @@ export default function IngestionWorkspace() {
                     row.reviewState === 'PENDING' &&
                     !row.errorCode && (
                       <>
+                        {(reconcileUpdateEnabled || reconcileCreateEnabled) &&
+                          canPreview && (
+                            <button
+                              type="button"
+                              className={styles.secondary}
+                              onClick={inspectIdentity}
+                              disabled={busy}
+                            >
+                              Проверить исходную идентичность для сверки
+                            </button>
+                          )}
                         <label>
                           Причина решения
                           <textarea
@@ -1244,6 +1330,103 @@ export default function IngestionWorkspace() {
                         </button>
                       </div>
                     )}
+                  {editsEnabled &&
+                    canApply &&
+                    has('ingestion.applyEdits') &&
+                    preview &&
+                    row?.reviewState === 'ACCEPTED' &&
+                    !provenance &&
+                    !preview.application &&
+                    decisions.some(
+                      (decision) => decision.decision === 'ACCEPT',
+                    ) && (
+                      <EditOffer
+                        key={row.id + '/' + preview.offer.id}
+                        preview={preview}
+                        decisionId={
+                          decisions.find(
+                            (decision) => decision.decision === 'ACCEPT',
+                          )!.id
+                        }
+                        disabled={busy || previewLoading}
+                        runExclusive={execute}
+                        onApplied={(receipt) => {
+                          setApplications([receipt]);
+                          setPreview(null);
+                          setNotice(
+                            'Явные правки применены. Создана новая редакция.',
+                          );
+                          setRefresh((value) => value + 1);
+                        }}
+                      />
+                    )}
+                  {reconcileUpdateEnabled &&
+                    canPreview &&
+                    row.reviewState === 'ACCEPTED' && (
+                      <ReconcileOffer
+                        key={'identity-' + row.id}
+                        rowId={row.id}
+                        rowVersion={row.version}
+                        preview={preview}
+                        decisionId={
+                          decisions.find((item) => item.decision === 'ACCEPT')
+                            ?.id ?? null
+                        }
+                        consumed={
+                          applications.length > 0 || Boolean(provenance)
+                        }
+                        busy={busy || previewLoading}
+                        canSubmit={
+                          canReview && has('ingestion.reconcile.submit')
+                        }
+                        canApprove={
+                          canReview && has('ingestion.reconcile.approve')
+                        }
+                        canExecute={
+                          canApply && has('ingestion.reconcile.execute')
+                        }
+                        runExclusive={execute}
+                        command={command}
+                        onApplied={() => {
+                          void loadDetail(row);
+                          setRefresh((value) => value + 1);
+                        }}
+                      />
+                    )}
+                  {reconcileCreateEnabled &&
+                    canPreview &&
+                    row.reviewState === 'ACCEPTED' && (
+                      <ReconcileOffer
+                        key={'create-identity-' + row.id}
+                        rowId={row.id}
+                        rowVersion={row.version}
+                        mode="CREATE"
+                        preview={null}
+                        decisionId={
+                          decisions.find((item) => item.decision === 'ACCEPT')
+                            ?.id ?? null
+                        }
+                        consumed={
+                          applications.length > 0 || Boolean(provenance)
+                        }
+                        busy={busy || previewLoading}
+                        canSubmit={
+                          canReview && has('ingestion.reconcile.submit')
+                        }
+                        canApprove={
+                          canReview && has('ingestion.reconcile.approve')
+                        }
+                        canExecute={
+                          canCreate && has('ingestion.reconcile.execute')
+                        }
+                        runExclusive={execute}
+                        command={command}
+                        onApplied={() => {
+                          void loadDetail(row);
+                          setRefresh((value) => value + 1);
+                        }}
+                      />
+                    )}
                   {confirming && preview && (
                     <div
                       className={layout.confirm}
@@ -1279,6 +1462,9 @@ export default function IngestionWorkspace() {
                   <h3>История решения</h3>
                   {!detailLoading && decisions.length === 0 && (
                     <p>Решение ещё не принято.</p>
+                  )}
+                  {canPreview && applications.length > 0 && (
+                    <EditHistory key={row.id} rowId={row.id} />
                   )}
                   <ol className={layout.history}>
                     {decisions.map((item) => (

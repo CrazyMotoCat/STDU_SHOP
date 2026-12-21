@@ -10,6 +10,7 @@ import {
   assertCurrentActor,
   assertHasPermission,
 } from '../permissions/policy.js';
+import { configuredFreshnessDays, freshness } from './offer-freshness.js';
 import { isIso3166Alpha2, isIso4217Currency } from './iso-codes.js';
 import type {
   ArchiveSupplierDto,
@@ -371,13 +372,6 @@ function isMatchableOfferRevision(value: {
   );
 }
 
-function configuredFreshnessDays() {
-  const raw = process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
-  if (!raw || !/^[1-9][0-9]{0,4}$/.test(raw)) return null;
-  const days = Number(raw);
-  return days <= 36500 ? days : null;
-}
-
 function effectiveMatchStatus(
   offer: {
     state: string;
@@ -435,23 +429,6 @@ function effectiveMatchStatus(
   )
     return 'REVIEW_REQUIRED';
   return 'CURRENT';
-}
-
-function freshness(
-  row: {
-    expiresAt: Date | null;
-    sourceObservedAt: Date | null;
-    recordedAt: Date;
-  },
-  now = new Date(),
-) {
-  if (row.expiresAt) return row.expiresAt <= now ? 'STALE' : 'CURRENT';
-  const days = configuredFreshnessDays();
-  if (days === null) return 'UNKNOWN';
-  const reference = row.sourceObservedAt ?? row.recordedAt;
-  return reference.getTime() + days * 86400000 <= now.getTime()
-    ? 'STALE'
-    : 'CURRENT';
 }
 
 function offerView(row: {
