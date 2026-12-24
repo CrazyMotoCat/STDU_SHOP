@@ -527,8 +527,15 @@ async function assertDisabledFutureActions(page) {
   const headerSearch = page.getByRole('searchbox', {
     name: 'Поиск в каталоге из шапки',
   });
-  const upload = page.getByRole('button', { name: 'Загрузить спецификацию' });
-  const quote = page.getByRole('button', { name: 'Запросить КП' });
+  const hero = page.locator('.hero-section');
+  const routes = hero.getByRole('navigation', { name: 'Быстрый переход' });
+  const targets = await routes
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  assert.deepEqual(targets, ['/catalog', '/panels', '/engineering']);
+  assert.equal(await hero.locator('form:not([role="search"])').count(), 0);
+  assert.equal(await hero.locator('a[href*="request-quote"]').count(), 0);
+  const quote = page.getByRole('button', { name: 'Запрос КП', exact: true });
   assert.equal(await heroSearch.isDisabled(), false);
   assert.equal(await headerSearch.isDisabled(), false);
   for (const search of [heroSearch, headerSearch]) {
@@ -537,7 +544,7 @@ async function assertDisabledFutureActions(page) {
     assert.equal(await form.getAttribute('method'), 'get');
     assert.equal(await search.getAttribute('name'), 'q');
   }
-  assert.equal(await upload.isDisabled(), true);
+  assert.equal(await hero.locator('button:not([type="submit"])').count(), 0);
   assert.equal(await quote.isDisabled(), true);
   assert.match(
     await page.locator('#unavailable-actions').innerText(),
@@ -558,7 +565,6 @@ async function assertDisabledFutureActions(page) {
   });
 
   await quote.evaluate((button) => button.click());
-  await upload.evaluate((button) => button.click());
   assert.equal(await page.getByRole('dialog').count(), 0);
   assert.equal(
     await page
@@ -730,6 +736,11 @@ async function captureAndCheckViewports(page, baseUrl) {
       height: viewport.height,
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    if (viewport.width <= 760) {
+      const search = await page.locator('.hero-tools form').boundingBox();
+      const photo = await page.locator('.hero-visual').boundingBox();
+      assert.ok(search && photo && search.y + search.height <= photo.y);
+    }
     const dimensions = await page.evaluate(() => ({
       viewport: window.innerWidth,
       document: document.documentElement.scrollWidth,
