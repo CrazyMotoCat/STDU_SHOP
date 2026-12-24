@@ -20,6 +20,7 @@ import {
   type ProductSort,
 } from '../../lib/catalog/query';
 import styles from './catalog.module.css';
+import { CompareButton } from './compare-button';
 
 export function CatalogHero({
   eyebrow,
@@ -289,6 +290,7 @@ function ProductIdentity({ product }: { product: PublicProductCard }) {
           </div>
         ) : null}
       </dl>
+      <CompareButton slug={product.slug} name={product.displayName} />
     </div>
   );
 }
@@ -368,6 +370,7 @@ function ProductTable({ products }: { products: PublicProductCard[] }) {
                 >
                   {product.displayName}
                 </Link>
+                <CompareButton slug={product.slug} name={product.displayName} />
               </td>
               <td>
                 <strong>{product.brand?.name ?? '—'}</strong>
@@ -926,6 +929,7 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
                 </dd>
               </div>
             </dl>
+            <CompareButton slug={product.slug} name={product.displayName} />
             <div className={styles.priceCallout}>
               <span>Стоимость</span>
               <strong>{product.priceDisplay.label}</strong>

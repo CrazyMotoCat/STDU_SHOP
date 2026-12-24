@@ -1,0 +1,137 @@
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.8rem;
+  margin-top: 0.75rem;
+}
+.pick,
+.open,
+.remove {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--color-accent-hover);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+.pick {
+  cursor: pointer;
+  background: white;
+  border: 1px solid var(--color-border-strong);
+  padding: 0 0.8rem;
+  border-radius: var(--radius-sm);
+}
+.pick[aria-pressed='true'],
+.pick:hover:not(:disabled) {
+  background: var(--color-accent-hover);
+  color: white;
+}
+.pick:disabled {
+  color: var(--color-text-secondary);
+  cursor: default;
+}
+.page {
+  padding-block: 2rem 5rem;
+  overflow-wrap: anywhere;
+}
+.page a {
+  color: var(--color-accent-hover);
+  text-underline-offset: 0.2em;
+}
+.page h1 {
+  font-size: clamp(1.75rem, 4vw, 3rem);
+  line-height: 1.12;
+  margin: 1.2rem 0;
+}
+.page h2 {
+  margin-bottom: 0.5rem;
+  font-size: 1.35rem;
+}
+.page p {
+  color: var(--color-text-secondary);
+}
+.group {
+  margin-top: 2rem;
+}
+.notice {
+  padding: 1rem;
+  background: white;
+  border-left: 3px solid var(--color-status-warning);
+}
+.scroll {
+  overflow: auto;
+  max-height: 70vh;
+  background: white;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--color-border);
+}
+.scroll table {
+  width: 100%;
+  border-spacing: 0;
+  font-size: 0.95rem;
+  text-align: left;
+}
+.scroll th,
+.scroll td {
+  min-width: 13rem;
+  max-width: 22rem;
+  padding: 0.9rem 1rem;
+  border-bottom: 1px solid var(--color-border);
+  vertical-align: top;
+  background: white;
+}
+.scroll th:first-child {
+  position: sticky;
+  left: 0;
+  min-width: 11rem;
+  max-width: 14rem;
+  background: var(--color-surface-subtle);
+  border-right: 1px solid var(--color-border);
+}
+.scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--color-graphite);
+  color: white;
+}
+.scroll thead th:first-child {
+  background: var(--color-graphite);
+  z-index: 2;
+}
+.scroll thead a {
+  color: white;
+  display: block;
+}
+.scroll thead .remove {
+  display: flex;
+  color: #b9e8e6;
+  font-weight: 400;
+  width: fit-content;
+}
+.scroll .difference td,
+.scroll .difference th {
+  background: var(--color-soft-petrol);
+  color: var(--color-dark-petrol);
+  font-weight: 700;
+}
+@media (max-width: 600px) {
+  .scroll th,
+  .scroll td {
+    min-width: 9rem;
+    padding: 0.65rem;
+    font-size: 0.875rem;
+  }
+  .scroll th:first-child {
+    min-width: 8.5rem;
+    max-width: 9rem;
+  }
+  .scroll thead th {
+    position: static;
+  }
+  .scroll thead th:first-child {
+    position: sticky;
+    top: auto;
+  }
+}

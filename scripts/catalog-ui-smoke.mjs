@@ -232,6 +232,22 @@ const fixtureServer = createHttpServer((request, response) => {
   const slug = /^\/v1\/public\/catalog\/products\/([^/]+)$/.exec(
     url.pathname,
   )?.[1];
+  if (slug === sampleCards[1].slug) {
+    json(
+      response,
+      envelope(
+        {
+          ...sampleCards[1],
+          summary: null,
+          description: null,
+          relations: [],
+          attributes: [{ ...sampleProduct.attributes[0], value: '32' }],
+        },
+        {},
+      ),
+    );
+    return;
+  }
   if (slug === 'invalid-slug') {
     response.writeHead(400).end();
     return;
@@ -613,6 +629,49 @@ async function main() {
             .getByText('Автоматический выключатель ACB-100')
             .first()
             .waitFor();
+          const compareButtons = page.getByRole('button', {
+            name: /^Сравнить:/,
+          });
+          await compareButtons.first().click();
+          await compareButtons.nth(1).click();
+          await page
+            .getByRole('link', { name: 'К сравнению (2)' })
+            .first()
+            .click();
+          await page
+            .getByRole('heading', { name: 'Сравнение оборудования' })
+            .waitFor();
+          const currentRow = page.getByRole('row', { name: /Номинальный ток/ });
+          assert.deepEqual(await currentRow.locator('td').allTextContents(), [
+            '100 А',
+            '32 А',
+          ]);
+          assert.equal(
+            await page.getByText('Дистанционное отключение').count(),
+            0,
+          );
+          await page.setViewportSize({ width: 360, height: 800 });
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= window.innerWidth,
+            ),
+          );
+          await page.getByRole('link', { name: 'Убрать' }).first().click();
+          await page.getByText(/Для сравнения добавьте/).waitFor();
+          await page.goto(
+            `${baseUrl}/catalog/compare?item=breaker-acb-100&item=api-outage&item=breaker-acb-100`,
+            { waitUntil: 'networkidle' },
+          );
+          await page.getByText(/Не удалось загрузить товар/).waitFor();
+          assert.equal(
+            await page.getByRole('row', { name: /Номинальный ток/ }).count(),
+            1,
+          );
+          await page.setViewportSize({ width: 1440, height: 1000 });
+          await page.goto(`${baseUrl}/catalog`, { waitUntil: 'networkidle' });
+          await page
+            .getByRole('button', { name: /^Сравнить: Модульный выключатель/ })
+            .click();
           assert.equal(await page.getByText('Цена по запросу').count(), 3);
           await page
             .getByText('VIS-CAT-01-DEMO-4P-RCD-125A-SELECTIVE-REFERENCE-2026')
