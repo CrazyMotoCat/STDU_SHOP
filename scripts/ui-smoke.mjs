@@ -104,6 +104,17 @@ async function assertAccessibleMarkup(page) {
     1,
   );
 
+  const footer = page.getByRole('contentinfo');
+  const sections = footer.getByRole('navigation', { name: 'Разделы сайта' });
+  const destinations = await sections
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  assert.deepEqual(destinations, ['/catalog', '/panels', '/engineering']);
+  const top = footer.getByRole('link', { name: 'Наверх' });
+  assert.equal(await top.getAttribute('href'), '#main');
+  assert.equal(await page.locator('#main').count(), 1);
+  assert.equal(await footer.locator('a[href="/"]').count(), 1);
+
   const unnamed = await page
     .locator('button, a, input')
     .evaluateAll((elements) =>
