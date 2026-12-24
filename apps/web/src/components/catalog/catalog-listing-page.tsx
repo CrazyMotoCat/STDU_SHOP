@@ -83,17 +83,26 @@ export async function CatalogListingPage({
   ]);
 
   const categoryNames = path.map(({ name }) => name);
-  const brands = products.ok
-    ? Array.from(
-        new Map(
-          products.data.data
-            .flatMap(({ brand }) =>
-              brand ? [[brand.slug, brand.name] as const] : [],
-            )
-            .map(([slug, name]) => [slug, { slug, name }]),
-        ).values(),
-      )
-    : [];
+  // Keep the lookup bounded while the public API has no brand directory.
+  const cards = products.ok ? products.data.data : [];
+  const needsBrands =
+    products.ok &&
+    (query.brandSlug ||
+      (products.data.meta.total > cards.length &&
+        (query.page !== 1 || query.pageSize !== 100)));
+  const brandQuery = { ...query, page: 1, pageSize: 100 };
+  delete brandQuery.brandSlug;
+  const lookup = needsBrands ? await searchPublicProducts(brandQuery) : null;
+  const suggestions = lookup?.ok ? lookup.data.data : [];
+  const brandNames = new Map<string, string>();
+  for (const { brand } of [...suggestions, ...cards]) {
+    if (brand) brandNames.set(brand.slug, brand.name);
+  }
+  const brands = Array.from(brandNames, ([slug, name]) => ({ slug, name }));
+  brands.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const partialBrands = lookup
+    ? !lookup.ok || lookup.data.meta.total > suggestions.length
+    : !products.ok || products.data.meta.total > cards.length;
   const filterValues = productFiltersFromSearchParams(searchParams);
   const activeCount =
     filterValues.length +
@@ -189,6 +198,7 @@ export async function CatalogListingPage({
               searchParams={searchParams}
               query={query}
               brands={brands}
+              partialBrands={partialBrands}
               categorySlug={scopedCategorySlug}
               pathLabel={categoryLabel}
               lockedToCategory={filterValues.length > 0}

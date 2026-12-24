@@ -186,9 +186,7 @@ export default function Home() {
                 <p className="eyebrow">ОСНОВНЫЕ НАПРАВЛЕНИЯ</p>
                 <h2 id="directions-title">Оборудование и услуги</h2>
               </div>
-              <p>
-                От выбора компонентов до запуска системы управления.
-              </p>
+              <p>От выбора компонентов до запуска системы управления.</p>
             </div>
             <div className="service-grid">
               {directions.map((direction) => (

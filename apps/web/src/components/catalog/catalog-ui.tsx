@@ -439,6 +439,7 @@ export function ProductSearchForm({
   searchParams,
   query,
   brands,
+  partialBrands,
   categorySlug,
   pathLabel,
   lockedToCategory = false,
@@ -453,6 +454,7 @@ export function ProductSearchForm({
     includeDescendants?: boolean;
   };
   brands: Array<{ slug: string; name: string }>;
+  partialBrands: boolean;
   categorySlug?: string;
   pathLabel?: string;
   lockedToCategory?: boolean;
@@ -513,25 +515,30 @@ export function ProductSearchForm({
         <div className={styles.searchOptionsGrid}>
           <label className={styles.field}>
             <span>Бренд</span>
-            <input
-              aria-label="Slug бренда"
-              autoComplete="off"
-              list="catalog-brand-options"
-              maxLength={120}
+            <select
+              aria-label="Бренд"
               name="brandSlug"
-              placeholder="Выберите или введите slug"
               defaultValue={query.brandSlug ?? ''}
-            />
-            <datalist id="catalog-brand-options">
+            >
+              <option value="">Все бренды</option>
+              {query.brandSlug &&
+                !brands.some((brand) => brand.slug === query.brandSlug) && (
+                  <option value={query.brandSlug}>
+                    Текущий фильтр ({query.brandSlug})
+                  </option>
+                )}
               {brands.map((brand) => (
-                <option
-                  key={brand.slug}
-                  value={brand.slug}
-                  label={brand.name}
-                />
+                <option key={brand.slug} value={brand.slug}>
+                  {brand.name}
+                </option>
               ))}
-            </datalist>
-            <small>Список собран по загруженной странице товаров.</small>
+            </select>
+            {partialBrands && (
+              <small>
+                Список неполный. Выберите «Все бренды» и введите название в
+                строке поиска.
+              </small>
+            )}
           </label>
           {categorySlug ? (
             <label className={styles.field}>

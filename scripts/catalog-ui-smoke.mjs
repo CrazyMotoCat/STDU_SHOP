@@ -668,6 +668,19 @@ async function main() {
             390,
             844,
           );
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.goto(`${baseUrl}/catalog?pageSize=1`, {
+            waitUntil: 'networkidle',
+          });
+          await page.locator('#catalog-search-options summary').click();
+          const brandSelect = page.locator('select[name="brandSlug"]');
+          await brandSelect.selectOption({ label: 'Northstar' });
+          await page.getByRole('button', { name: /^Найти$/ }).click();
+          await page.waitForURL(/brandSlug=northstar/);
+          assert.equal(await brandSelect.inputValue(), 'northstar');
+          await brandSelect.selectOption({ label: 'Все бренды' });
+          await page.getByRole('button', { name: /^Найти$/ }).click();
+          await page.waitForURL((url) => !url.searchParams.get('brandSlug'));
           await page.goto(`${baseUrl}/catalog?brandSlug=northstar`, {
             waitUntil: 'networkidle',
           });
