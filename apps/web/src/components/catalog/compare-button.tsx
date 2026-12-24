@@ -87,3 +87,20 @@ export function RemoveItem({ slug, items }: { slug: string; items: string[] }) {
     </a>
   );
 }
+
+export function ComparisonSummary() {
+  const snapshot = useSyncExternalStore(subscribe, read, () => '');
+  const items = validItems(snapshot.split(','));
+  if (!items.length) return null;
+  return (
+    <aside aria-label="Выбранное оборудование" className={styles.summary}>
+      <span aria-live="polite">
+        Выбрано {items.length} из {limit}
+      </span>
+      <a href={comparisonHref(items)}>Открыть сравнение</a>
+      <button type="button" onClick={() => save([])}>
+        Очистить список
+      </button>
+    </aside>
+  );
+}

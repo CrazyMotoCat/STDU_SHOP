@@ -82,6 +82,15 @@ const sampleProduct = {
     },
     {
       valueType: 'CatalogAttributeValueBOOLEAN',
+      attributeCode: 'aux_contact',
+      label: 'Вспомогательный контакт',
+      value: false,
+      unitCode: null,
+      unitLabel: null,
+      comparable: true,
+    },
+    {
+      valueType: 'CatalogAttributeValueBOOLEAN',
       attributeCode: 'remote_trip',
       label: 'Дистанционное отключение',
       value: true,
@@ -241,7 +250,10 @@ const fixtureServer = createHttpServer((request, response) => {
           summary: null,
           description: null,
           relations: [],
-          attributes: [{ ...sampleProduct.attributes[0], value: '32' }],
+          attributes: [
+            { ...sampleProduct.attributes[0], value: '32' },
+            sampleProduct.attributes[1],
+          ],
         },
         {},
       ),
@@ -633,6 +645,7 @@ async function main() {
             name: /^Сравнить:/,
           });
           await compareButtons.first().click();
+          await page.getByRole('link', { name: 'Открыть сравнение' }).waitFor();
           await compareButtons.nth(1).click();
           await page
             .getByRole('link', { name: 'К сравнению (2)' })
@@ -641,6 +654,15 @@ async function main() {
           await page
             .getByRole('heading', { name: 'Сравнение оборудования' })
             .waitFor();
+          const same = page.getByRole('row', {
+            name: /Вспомогательный контакт/,
+          });
+          const differences = page.getByRole('checkbox', {
+            name: 'Только отличия',
+          });
+          await same.waitFor();
+          await differences.check();
+          assert.equal(await same.count(), 0);
           const currentRow = page.getByRole('row', { name: /Номинальный ток/ });
           assert.deepEqual(await currentRow.locator('td').allTextContents(), [
             '100 А',
@@ -656,6 +678,8 @@ async function main() {
               () => document.documentElement.scrollWidth <= window.innerWidth,
             ),
           );
+          await differences.uncheck();
+          await same.waitFor();
           await page.getByRole('link', { name: 'Убрать' }).first().click();
           await page.getByText(/Для сравнения добавьте/).waitFor();
           await page.goto(
@@ -1184,6 +1208,28 @@ async function main() {
           await page.goto(`${baseUrl}/catalog/product/${sampleProduct.slug}`, {
             waitUntil: 'networkidle',
           });
+          const parameters = page.getByRole('searchbox', {
+            name: 'Поиск по характеристикам',
+          });
+          await parameters.fill('100А');
+          assert.equal(
+            await page.getByRole('row', { name: /Номинальный ток/ }).count(),
+            1,
+          );
+          assert.equal(
+            await page
+              .getByRole('row', { name: /Дистанционное отключение/ })
+              .count(),
+            0,
+          );
+          await parameters.fill('без-совпадений');
+          await page.getByText(/Совпадений нет/).waitFor();
+          await page
+            .getByRole('button', { name: 'Сбросить', exact: true })
+            .click();
+          await page
+            .getByRole('row', { name: /Дистанционное отключение/ })
+            .waitFor();
           assert.equal(
             await page.locator('[class*="detailMedia"] img').count(),
             0,

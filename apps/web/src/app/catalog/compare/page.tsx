@@ -37,8 +37,7 @@ export default async function ComparePage({ searchParams }: Props) {
       <a href="/catalog">← Каталог оборудования</a>
       <h1>Сравнение оборудования</h1>
       <p>
-        Выберите до четырёх товаров в каталоге. Сравнение ведётся внутри каждой
-        категории.
+        Можно выбрать до четырёх товаров. Сравнивайте модели одной категории.
       </p>
       {results.map(({ slug, result }) =>
         result.ok ? null : (
@@ -53,6 +52,7 @@ export default async function ComparePage({ searchParams }: Props) {
       {Array.from(groups, ([category, products]) => {
         const rows = comparisonRows(products);
         const title = products[0]?.category.name;
+        const differences = rows.filter((row) => row.different).length;
         return (
           <section key={category} className={styles.group}>
             <h2>{title}</h2>
@@ -63,6 +63,19 @@ export default async function ComparePage({ searchParams }: Props) {
                 Отличия выделены цветом и знаком ≠. Прочерк означает отсутствие
                 данных.
               </p>
+            )}
+            {products.length > 1 && rows.length > 0 && (
+              <div className={styles.controls}>
+                <label>
+                  <input type="checkbox" disabled={differences === 0} />
+                  Только отличия
+                </label>
+                <span>
+                  {differences
+                    ? `Параметры с отличиями · ${differences} из ${rows.length}`
+                    : 'Сравниваемые характеристики совпадают'}
+                </span>
+              </div>
             )}
             <div
               className={styles.scroll}
@@ -108,7 +121,9 @@ export default async function ComparePage({ searchParams }: Props) {
                   {rows.map((row) => (
                     <tr
                       key={row.key}
-                      className={row.different ? styles.difference : undefined}
+                      className={
+                        row.different ? styles.difference : styles.same
+                      }
                     >
                       <th scope="row">
                         {row.different ? '≠ ' : ''}

@@ -20,7 +20,8 @@ import {
   type ProductSort,
 } from '../../lib/catalog/query';
 import styles from './catalog.module.css';
-import { CompareButton } from './compare-button';
+import { CopyPartNumber, ParameterTable } from './product-tools';
+import { CompareButton, ComparisonSummary } from './compare-button';
 
 export function CatalogHero({
   eyebrow,
@@ -625,25 +626,14 @@ export function TechnicalSummary({
           {String(attributes.length).padStart(2, '0')} / параметров
         </span>
       </div>
-      <div className={styles.attributeTableWrap}>
-        <table className={styles.attributeTable}>
-          <caption className={styles.visuallyHidden}>{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Параметр</th>
-              <th scope="col">Значение</th>
-            </tr>
-          </thead>
-          <tbody>
-            {attributes.map((attribute) => (
-              <tr key={attribute.attributeCode}>
-                <th scope="row">{attribute.label}</th>
-                <td>{formatAttributeValue(attribute)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ParameterTable
+        title={title}
+        parameters={attributes.map((attribute) => ({
+          attributeCode: attribute.attributeCode,
+          label: attribute.label,
+          value: formatAttributeValue(attribute),
+        }))}
+      />
     </section>
   );
 }
@@ -849,6 +839,7 @@ export function CatalogResults({
           searchParams={searchParams}
         />
       </div>
+      <ComparisonSummary />
       {products.length ? (
         <ProductCollection products={products} view={requestedView} />
       ) : (
@@ -908,9 +899,10 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
                 <dt>Артикул</dt>
                 <dd>
                   {product.originalPartNumber ? (
-                    <code className={styles.productCode}>
-                      {product.originalPartNumber}
-                    </code>
+                    <CopyPartNumber
+                      key={product.slug}
+                      number={product.originalPartNumber}
+                    />
                   ) : (
                     'Не указан'
                   )}
@@ -975,7 +967,7 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
             <p>{product.description}</p>
           </section>
         ) : null}
-        <TechnicalSummary attributes={product.attributes} />
+        <TechnicalSummary key={product.slug} attributes={product.attributes} />
         {catalogTestSiteEnabled() && getDemoMedia(product) ? (
           <details className={styles.descriptionBlock}>
             <summary>Источники характеристик и ограничения demo</summary>
