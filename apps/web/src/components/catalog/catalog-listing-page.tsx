@@ -14,9 +14,9 @@ import {
 } from '../../lib/catalog/query';
 import {
   listPublicCategories,
-  resolveCategoryPath,
   searchPublicProducts,
 } from '../../lib/catalog/api';
+import { getCategoryPathForRender } from '../../lib/catalog/render-queries';
 import {
   CatalogBreadcrumbs,
   CatalogError,
@@ -37,7 +37,7 @@ export async function CatalogListingPage({
   categorySlug?: string;
 }) {
   const categoryPath = categorySlug
-    ? await resolveCategoryPath(
+    ? await getCategoryPathForRender(
         categoryAncestorsFromSearchParams(searchParams),
         categorySlug,
       )

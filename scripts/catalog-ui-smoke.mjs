@@ -122,6 +122,8 @@ const longSampleProduct = {
   relations: [],
 };
 const observedQueries = [];
+const observedCategoryQueries = [];
+const observedDetails = [];
 
 async function reservePort() {
   const server = createServer();
@@ -164,6 +166,7 @@ const fixtureServer = createHttpServer((request, response) => {
   }
 
   if (url.pathname === '/v1/public/catalog/categories') {
+    observedCategoryQueries.push(new URLSearchParams(url.searchParams));
     const parent = url.searchParams.get('parentSlug');
     const cursor = url.searchParams.get('cursor');
     if (cursor === 'fixture-category-outage') {
@@ -234,6 +237,7 @@ const fixtureServer = createHttpServer((request, response) => {
     return;
   }
 
+  observedDetails.push(url.pathname);
   const demo = demoProducts.find(
     (product) => url.pathname === `/v1/public/catalog/products/${product.slug}`,
   );
@@ -674,6 +678,29 @@ async function main() {
             viewport: { width: 1440, height: 1000 },
           });
           page.on('pageerror', (error) => pageErrors.push(error.message));
+          // Metadata and body share a render, but not a persistent cache.
+          const detailPath =
+            '/v1/public/catalog/products/' + sampleProduct.slug;
+          for (let render = 0; render < 2; render += 1) {
+            const before = observedDetails.length;
+            const response = await page.request.get(
+              `${baseUrl}/catalog/product/${sampleProduct.slug}`,
+            );
+            assert.equal(response.status(), 200);
+            assert.deepEqual(observedDetails.slice(before), [detailPath]);
+          }
+          const categoryBefore = observedCategoryQueries.length;
+          const categoryResponse = await page.request.get(
+            `${baseUrl}/catalog/category/breakers?ancestor=switchgear`,
+          );
+          assert.equal(categoryResponse.status(), 200);
+          const pathRequests = observedCategoryQueries
+            .slice(categoryBefore)
+            .filter((params) => params.get('pageSize') === '100');
+          assert.deepEqual(
+            pathRequests.map((params) => params.get('parentSlug')),
+            [null, 'switchgear'],
+          );
           const requestsBeforeSitemap = observedQueries.length;
           const sitemapResponse = await page.request.get(
             `${baseUrl}/sitemap.xml`,

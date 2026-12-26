@@ -4,7 +4,7 @@ import {
   CatalogError,
   ProductDetailView,
 } from '../../../../components/catalog/catalog-ui';
-import { getPublicProduct } from '../../../../lib/catalog/api';
+import { getProductForRender } from '../../../../lib/catalog/render-queries';
 
 import {
   listingOrigin,
@@ -25,7 +25,7 @@ export async function generateMetadata({
   params,
 }: RouteProps): Promise<Metadata> {
   const { slug } = await params;
-  const result = await getPublicProduct(slug);
+  const result = await getProductForRender(slug);
   if (
     !result.ok &&
     (result.kind === 'not-found' || result.kind === 'validation')
@@ -54,7 +54,7 @@ export default async function ProductPage({
   searchParams,
 }: RouteProps) {
   const { slug } = await params;
-  const result = await getPublicProduct(slug);
+  const result = await getProductForRender(slug);
   if (
     !result.ok &&
     (result.kind === 'not-found' || result.kind === 'validation')

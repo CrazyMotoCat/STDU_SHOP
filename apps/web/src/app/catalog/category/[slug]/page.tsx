@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { CatalogListingPage } from '../../../../components/catalog/catalog-listing-page';
-import { resolveCategoryPath } from '../../../../lib/catalog/api';
+import { getCategoryPathForRender } from '../../../../lib/catalog/render-queries';
 import { categoryAncestorsFromSearchParams } from '../../../../lib/catalog/query';
 import type { PageSearchParams } from '../../../../lib/catalog/query';
 
@@ -21,7 +21,7 @@ export async function generateMetadata({
   searchParams,
 }: RouteProps): Promise<Metadata> {
   const [{ slug }, query] = await Promise.all([params, searchParams]);
-  const result = await resolveCategoryPath(
+  const result = await getCategoryPathForRender(
     categoryAncestorsFromSearchParams(query),
     slug,
   );
