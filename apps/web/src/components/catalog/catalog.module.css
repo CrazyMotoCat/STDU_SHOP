@@ -2381,3 +2381,44 @@
     display: none;
   }
 }
+
+.photoDialog {
+  width: min(96vw, 84rem);
+  max-width: 96vw;
+  height: 94dvh;
+  max-height: 94dvh;
+  padding: 0.75rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+}
+.photoDialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.photoDialog::backdrop {
+  background: rgb(10 25 36 / 80%);
+}
+.photoToolbar {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.photoViewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.photoViewport img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+.photoViewport[data-zoom='true'] img {
+  width: 200%;
+  height: 200%;
+}

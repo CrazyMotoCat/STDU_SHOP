@@ -505,7 +505,10 @@ async function assertTestSiteBoundary() {
                 900,
               );
               await assertProductLayout(page, width);
-              assert.equal(await page.locator('table tbody tr').count(), 20);
+              assert.equal(
+                await page.locator('table tbody th[scope="row"]').count(),
+                20,
+              );
               if ([375, 1440].includes(width))
                 await page.screenshot({
                   path: resolve(screenshots, `${product.slug}-${width}.png`),
@@ -1232,7 +1235,10 @@ async function main() {
                   (image) => image.complete && image.naturalWidth > 0,
                 ),
               );
-              assert.equal(await page.locator('table tbody tr').count(), 20);
+              assert.equal(
+                await page.locator('table tbody th[scope="row"]').count(),
+                20,
+              );
               await page
                 .getByRole('button', { name: 'Несколько ракурсов' })
                 .focus();
@@ -1244,6 +1250,31 @@ async function main() {
                 })
                 .waitFor();
               assert.match(await primary.getAttribute('src'), /group.webp$/);
+              const enlarge = page.getByRole('button', {
+                name: 'Увеличить фото',
+              });
+              await enlarge.click();
+              const viewer = page.getByRole('dialog', {
+                name: 'Просмотр фотографии',
+              });
+              await viewer.waitFor();
+              assert.match(
+                await viewer.locator('img').getAttribute('src'),
+                /group.webp$/,
+              );
+              await viewer
+                .getByRole('button', { name: 'Масштаб 200%' })
+                .click();
+              assert.ok(
+                await viewer
+                  .getByRole('region')
+                  .evaluate((el) => el.scrollWidth > el.clientWidth),
+              );
+              await page.keyboard.press('Escape');
+              await viewer.waitFor({ state: 'hidden' });
+              assert.ok(
+                await enlarge.evaluate((el) => el === document.activeElement),
+              );
               if ([375, 1440].includes(width)) {
                 await page.screenshot({
                   path: resolve(
