@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import { getPublicPageRobots } from '../lib/seo';
+import { getPublicPageMetadata } from '../lib/seo';
 import './home.css';
 import { PublicLayout } from '../components/layouts/page-layouts';
 import { CatalogSearch } from '../components/site/catalog-search';
@@ -14,7 +14,7 @@ import {
 } from '../components/ui/primitives';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/'),
 };
 
 const directions = [

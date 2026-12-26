@@ -656,6 +656,8 @@ async function main() {
       NEXT_TELEMETRY_DISABLED: '1',
       APP_ENV: 'test',
       CATALOG_TEST_SITE_ENABLED: 'false',
+      PUBLIC_WEB_ORIGIN: 'https://seo-fixture.example',
+      PUBLIC_SITE_INDEXING_ENABLED: 'true',
     },
     quiet: true,
   };
@@ -672,6 +674,32 @@ async function main() {
             viewport: { width: 1440, height: 1000 },
           });
           page.on('pageerror', (error) => pageErrors.push(error.message));
+          const requestsBeforeSitemap = observedQueries.length;
+          const sitemapResponse = await page.request.get(
+            `${baseUrl}/sitemap.xml`,
+          );
+          assert.equal(sitemapResponse.status(), 200);
+          assert.doesNotMatch(await sitemapResponse.text(), /<loc>/);
+          assert.equal(observedQueries.length, requestsBeforeSitemap);
+          const robotsResponse = await page.request.get(
+            `${baseUrl}/robots.txt`,
+          );
+          assert.equal(robotsResponse.status(), 200);
+          assert.match(await robotsResponse.text(), /Disallow: \/\s*$/m);
+          await page.goto(`${baseUrl}/catalog?view=grid`, {
+            waitUntil: 'networkidle',
+          });
+          assert.equal(
+            await page.locator('link[rel="canonical"]').getAttribute('href'),
+            'https://seo-fixture.example/catalog',
+          );
+          assert.match(
+            (await page
+              .locator('meta[name="robots"]')
+              .last()
+              .getAttribute('content')) ?? '',
+            /noindex/i,
+          );
           await page.goto(`${baseUrl}/catalog`, { waitUntil: 'networkidle' });
           await page
             .getByRole('heading', { name: 'Инженерное оборудование' })

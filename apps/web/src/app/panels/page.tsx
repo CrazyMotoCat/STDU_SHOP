@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getPublicPageRobots } from '../../lib/seo';
+import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
@@ -10,7 +10,7 @@ import {
 } from '../../components/content/directions';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/panels'),
   title: 'Проектирование и изготовление электрощитов | SHOP-STDU',
   description:
     'Электрощиты автоматизации, мониторинга и распределения. Состав работ, компонентная база и этапы инженерной проработки по техническому заданию.',

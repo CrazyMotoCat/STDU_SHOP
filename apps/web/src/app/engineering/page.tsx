@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { getPublicPageRobots } from '../../lib/seo';
+import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
@@ -7,7 +7,7 @@ import styles from './page.module.css';
 import { directionHref } from '../../components/content/directions';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/engineering'),
   title: 'Проектирование и программирование автоматики | SHOP-STDU',
   description:
     'Электротехническое проектирование, промышленная автоматизация, программирование контроллеров, испытания и пусконаладка инженерных систем.',

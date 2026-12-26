@@ -5,6 +5,12 @@ import { resolveCategoryPath } from '../../../../lib/catalog/api';
 import { categoryAncestorsFromSearchParams } from '../../../../lib/catalog/query';
 import type { PageSearchParams } from '../../../../lib/catalog/query';
 
+import {
+  getPublicPageMetadata,
+  isCatalogListingVariant,
+  NO_INDEX_ROBOTS,
+} from '../../../../lib/seo';
+
 type RouteProps = {
   params: Promise<{ slug: string }>;
   searchParams: Promise<PageSearchParams>;
@@ -22,6 +28,12 @@ export async function generateMetadata({
   if (!result.ok && result.kind === 'not-found') notFound();
   const category = result.ok ? result.path.at(-1) : undefined;
   return {
+    ...(category
+      ? getPublicPageMetadata(
+          '/catalog/category/' + encodeURIComponent(category.slug),
+          isCatalogListingVariant(query),
+        )
+      : { robots: NO_INDEX_ROBOTS }),
     title: category
       ? `${category.name} — каталог оборудования | STDU SHOP`
       : 'Категория оборудования | STDU SHOP',
