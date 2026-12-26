@@ -193,7 +193,7 @@ export function ProductImage({
   compact = false,
 }: {
   label: string;
-  state?: 'loading' | 'unavailable';
+  state?: 'loading' | 'unavailable' | 'error';
   compact?: boolean;
 }) {
   return (
@@ -204,7 +204,9 @@ export function ProductImage({
       aria-label={
         state === 'loading'
           ? `Загрузка изображения: ${label}`
-          : `Изображение товара не предоставлено: ${label}`
+          : state === 'error'
+            ? `Не удалось загрузить фото: ${label}`
+            : `Изображение товара не предоставлено: ${label}`
       }
       aria-busy={state === 'loading'}
     >
@@ -219,9 +221,11 @@ export function ProductImage({
       <span>
         {state === 'loading'
           ? 'Загрузка изображения'
-          : compact
-            ? 'Фото нет'
-            : 'Фотография пока недоступна'}
+          : state === 'error'
+            ? 'Не удалось загрузить фото'
+            : compact
+              ? 'Фото нет'
+              : 'Фотография пока недоступна'}
       </span>
     </div>
   );
@@ -238,7 +242,11 @@ function ProductMedia({
 }) {
   const demo = getDemoMedia(product);
   const fallback = (
-    <ProductImage compact={compact} label={product.displayName} />
+    <ProductImage
+      state={demo?.images.length ? 'error' : 'unavailable'}
+      compact={compact}
+      label={product.displayName}
+    />
   );
   return demo ? (
     <DemoProductPhoto
@@ -649,6 +657,12 @@ export function TechnicalSummary({
           attributeCode: attribute.attributeCode,
           label: attribute.label,
           value: formatAttributeValue(attribute),
+          group:
+            attribute.unitLabel?.trim() || attribute.unitCode?.trim()
+              ? 'Величины с единицами измерения'
+              : typeof attribute.value === 'boolean'
+                ? 'Признаки'
+                : 'Параметры без единиц измерения',
         }))}
       />
     </section>
@@ -662,12 +676,17 @@ export function ProductRelations({ product }: { product: PublicProduct }) {
   const compatible = product.relations.filter(
     ({ relationType }) => relationType === 'COMPATIBLE_EQUIPMENT',
   );
-  if (!accessories.length && !compatible.length) return null;
+  if (!accessories.length && !compatible.length)
+    return (
+      <p className={styles.inlineNote}>
+        Аксессуары и совместимое оборудование пока не указаны.
+      </p>
+    );
 
   const groups = [
     { title: 'Аксессуары', items: accessories },
     { title: 'Совместимое оборудование', items: compatible },
-  ].filter(({ items }) => items.length);
+  ];
 
   return (
     <div className={styles.relationGroups}>
@@ -675,28 +694,38 @@ export function ProductRelations({ product }: { product: PublicProduct }) {
         <section className={styles.detailSection} key={group.title}>
           <div className={styles.sectionHeading}>
             <div>
-              <p className={styles.eyebrow}>РУЧНАЯ СВЯЗЬ КАТАЛОГА</p>
               <h2>{group.title}</h2>
             </div>
           </div>
-          <ul className={styles.relationList}>
-            {group.items.map(({ target }) => (
-              <li key={target.slug}>
-                <Link
-                  href={`/catalog/product/${encodeURIComponent(target.slug)}`}
-                >
-                  <span>{target.brand?.name ?? 'Бренд не указан'}</span>
-                  <strong>{target.displayName}</strong>
-                  <small>
-                    {target.originalPartNumber ?? 'Артикул не указан'}
-                  </small>
-                  <span className={styles.priceDisplay}>
-                    {target.priceDisplay.label}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {group.items.length === 0 ? (
+            <p className={styles.inlineNote}>Нет опубликованных связей.</p>
+          ) : (
+            <ul className={styles.relationList}>
+              {group.items.map(({ target }) => (
+                <li key={target.slug}>
+                  <Link
+                    href={`/catalog/product/${encodeURIComponent(target.slug)}`}
+                  >
+                    <span>
+                      {target.brand?.name?.trim() ||
+                        target.manufacturerName?.trim() ||
+                        'Бренд не указан'}
+                    </span>
+                    <strong>{target.displayName}</strong>
+                    <small>
+                      Артикул · {target.originalPartNumber || 'не указан'}
+                    </small>
+                    {target.modification?.trim() && (
+                      <small>Модификация · {target.modification}</small>
+                    )}
+                    <span className={styles.priceDisplay}>
+                      {target.priceDisplay.label}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       ))}
     </div>
@@ -896,10 +925,6 @@ export function ProductDetailView({
   const categoryLink = categoryHref([product.category.slug]);
   const brand = product.brand?.name.trim();
   const manufacturer = product.manufacturerName?.trim();
-  const productNames =
-    brand && brand.toLowerCase() === manufacturer?.toLowerCase()
-      ? brand
-      : [brand, manufacturer].filter(Boolean).join(' · ');
   const productHint = product.originalPartNumber
     ? `${product.originalPartNumber} — ${product.displayName}`
     : product.displayName;
@@ -929,9 +954,7 @@ export function ProductDetailView({
             aria-label="Идентификация товара"
           >
             <h1 className={styles.productTitle}>{product.displayName}</h1>
-            {productNames ? (
-              <p className={styles.productSubtitle}>{productNames}</p>
-            ) : null}
+            {brand && <p className={styles.productSubtitle}>Бренд · {brand}</p>}
             <dl className={styles.productFacts}>
               <div>
                 <dt>Артикул</dt>
@@ -946,12 +969,14 @@ export function ProductDetailView({
                   )}
                 </dd>
               </div>
-              {product.modification ? (
-                <div>
-                  <dt>Модификация</dt>
-                  <dd>{product.modification}</dd>
-                </div>
-              ) : null}
+              <div>
+                <dt>Модификация</dt>
+                <dd>{product.modification?.trim() || 'Не указана'}</dd>
+              </div>
+              <div>
+                <dt>Производитель</dt>
+                <dd>{manufacturer || 'Не указан'}</dd>
+              </div>
               <div>
                 <dt>Категория</dt>
                 <dd>
@@ -975,7 +1000,7 @@ export function ProductDetailView({
             <ProductMedia gallery product={product} />
             <p className={styles.mediaNote}>
               {getDemoMedia(product)
-                ? 'Фото предоставлены владельцем. Основной вид и составное изображение.'
+                ? 'Источник фото — владелец каталога.'
                 : 'Материалы и документы для этой позиции пока не опубликованы.'}
             </p>
           </section>

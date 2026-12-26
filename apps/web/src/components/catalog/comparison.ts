@@ -44,6 +44,13 @@ export function comparisonRows(products: PublicProduct[]) {
       const value = cell?.value;
       return typeof value === 'object' ? value.code : value;
     });
-    return { key, label, cells, different: new Set(values).size > 1 };
+    const known = values.filter((value) => value !== undefined);
+    return {
+      key,
+      label,
+      cells,
+      incomplete: known.length !== cells.length,
+      different: new Set(known).size > 1,
+    };
   });
 }

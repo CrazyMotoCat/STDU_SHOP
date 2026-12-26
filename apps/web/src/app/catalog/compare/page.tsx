@@ -39,6 +39,11 @@ export default async function ComparePage({ searchParams }: Props) {
       <p>
         Можно выбрать до четырёх товаров. Сравнивайте модели одной категории.
       </p>
+      {!items.length && (
+        <p>
+          Список пуст. <a href="/catalog">Выберите товары в каталоге</a>.
+        </p>
+      )}
       {results.map(({ slug, result }) =>
         result.ok ? null : (
           <p key={slug} className={styles.notice}>
@@ -53,6 +58,7 @@ export default async function ComparePage({ searchParams }: Props) {
         const rows = comparisonRows(products);
         const title = products[0]?.category.name;
         const differences = rows.filter((row) => row.different).length;
+        const incomplete = rows.some((row) => row.incomplete);
         return (
           <section key={category} className={styles.group}>
             <h2>{title}</h2>
@@ -62,18 +68,25 @@ export default async function ComparePage({ searchParams }: Props) {
               <p>
                 Отличия выделены цветом и знаком ≠. Прочерк означает отсутствие
                 данных.
+                {incomplete && ' Пропуски сами по себе не считаются отличиями.'}
               </p>
             )}
             {products.length > 1 && rows.length > 0 && (
               <div className={styles.controls}>
                 <label>
-                  <input type="checkbox" disabled={differences === 0} />
+                  <input
+                    key={JSON.stringify([category, differences, items])}
+                    type="checkbox"
+                    disabled={differences === 0}
+                  />
                   Только отличия
                 </label>
                 <span>
                   {differences
                     ? `Параметры с отличиями · ${differences} из ${rows.length}`
-                    : 'Сравниваемые характеристики совпадают'}
+                    : incomplete
+                      ? 'По доступным значениям различий не выявлено'
+                      : 'Сравниваемые характеристики совпадают'}
                 </span>
               </div>
             )}
@@ -99,11 +112,15 @@ export default async function ComparePage({ searchParams }: Props) {
                 </thead>
                 <tbody>
                   <tr>
+                    <th scope="row">Бренд</th>
+                    {products.map((p) => (
+                      <td key={p.slug}>{p.brand?.name?.trim() || '—'}</td>
+                    ))}
+                  </tr>
+                  <tr>
                     <th scope="row">Производитель</th>
                     {products.map((p) => (
-                      <td key={p.slug}>
-                        {p.manufacturerName ?? p.brand?.name ?? '—'}
-                      </td>
+                      <td key={p.slug}>{p.manufacturerName?.trim() || '—'}</td>
                     ))}
                   </tr>
                   <tr>
@@ -115,7 +132,7 @@ export default async function ComparePage({ searchParams }: Props) {
                   <tr>
                     <th scope="row">Модификация</th>
                     {products.map((p) => (
-                      <td key={p.slug}>{p.modification ?? '—'}</td>
+                      <td key={p.slug}>{p.modification?.trim() || '—'}</td>
                     ))}
                   </tr>
                   {rows.map((row) => (

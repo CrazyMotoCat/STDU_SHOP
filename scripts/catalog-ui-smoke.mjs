@@ -105,6 +105,7 @@ const sampleProduct = {
       target: {
         ...sampleCards[1],
         displayName: 'Расцепитель для MCB-32',
+        modification: '230 В',
       },
     },
     {
@@ -253,6 +254,14 @@ const fixtureServer = createHttpServer((request, response) => {
           attributes: [
             { ...sampleProduct.attributes[0], value: '32' },
             sampleProduct.attributes[1],
+            {
+              ...sampleProduct.attributes[0],
+              attributeCode: 'frequency',
+              label: 'Частота',
+              value: '50',
+              unitCode: 'Hz',
+              unitLabel: null,
+            },
           ],
         },
         {},
@@ -661,8 +670,15 @@ async function main() {
             name: 'Только отличия',
           });
           await same.waitFor();
+          const frequency = page.getByRole('row', { name: /Частота/ });
+          assert.deepEqual(await frequency.locator('td').allTextContents(), [
+            '—',
+            '50 Hz',
+          ]);
+          assert.doesNotMatch(await frequency.innerText(), /≠/);
           await differences.check();
           assert.equal(await same.count(), 0);
+          assert.equal(await frequency.count(), 0);
           const currentRow = page.getByRole('row', { name: /Номинальный ток/ });
           assert.deepEqual(await currentRow.locator('td').allTextContents(), [
             '100 А',
@@ -680,6 +696,7 @@ async function main() {
           );
           await differences.uncheck();
           await same.waitFor();
+          await frequency.waitFor();
           await page.getByRole('link', { name: 'Убрать' }).first().click();
           await page.getByText(/Для сравнения добавьте/).waitFor();
           await page.goto(
@@ -1039,6 +1056,16 @@ async function main() {
             })
             .waitFor();
           await page.getByText('100 А').waitFor();
+          await page.getByText('Модификация · 230 В').waitFor();
+          await page.getByText('Признаки · 2').waitFor();
+          await page
+            .getByText('Acme Electrical Systems', { exact: true })
+            .waitFor();
+          await page
+            .getByRole('img', {
+              name: `Изображение товара не предоставлено: ${sampleProduct.displayName}`,
+            })
+            .waitFor();
           await page.getByRole('heading', { name: 'Аксессуары' }).waitFor();
           await page
             .getByRole('heading', { name: 'Совместимое оборудование' })
@@ -1280,6 +1307,7 @@ async function main() {
             name: 'Поиск по характеристикам',
           });
           await parameters.fill('100А');
+          assert.equal(await page.getByText('Признаки · 2').count(), 0);
           assert.equal(
             await page.getByRole('row', { name: /Номинальный ток/ }).count(),
             1,
@@ -1315,7 +1343,7 @@ async function main() {
           );
           await page
             .getByRole('img', {
-              name: `Изображение товара не предоставлено: ${demoProducts[0].displayName}`,
+              name: `Не удалось загрузить фото: ${demoProducts[0].displayName}`,
             })
             .waitFor();
           await page.unroute('**/images/catalog/demo/iek-armat/**');

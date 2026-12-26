@@ -59,3 +59,17 @@
     width: 58%;
   }
 }
+
+.parameters tbody th.group {
+  background: var(--color-soft-petrol);
+  color: var(--color-accent-hover);
+  font-size: 0.875rem;
+  padding-block: 0.6rem;
+}
+.parameters td {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.parameters {
+  overflow-wrap: anywhere;
+}

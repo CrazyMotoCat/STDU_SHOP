@@ -3,7 +3,12 @@ import { useRef, useState } from 'react';
 import styles from './catalog.module.css';
 import tools from './product-tools.module.css';
 
-type Parameter = { attributeCode: string; label: string; value: string };
+type Parameter = {
+  group: string;
+  attributeCode: string;
+  label: string;
+  value: string;
+};
 function normalize(text: string) {
   return text
     .toLocaleLowerCase('ru')
@@ -26,6 +31,12 @@ export function ParameterTable({
     ({ label, value }) =>
       normalize(label).includes(term) || normalize(value).includes(term),
   );
+  const groups = new Map<string, Parameter[]>();
+  for (const parameter of matches) {
+    const rows = groups.get(parameter.group) ?? [];
+    rows.push(parameter);
+    groups.set(parameter.group, rows);
+  }
   function clear() {
     setQuery('');
     input.current?.focus();
@@ -62,14 +73,23 @@ export function ParameterTable({
                 <th scope="col">Значение</th>
               </tr>
             </thead>
-            <tbody>
-              {matches.map((attribute) => (
-                <tr key={attribute.attributeCode}>
-                  <th scope="row">{attribute.label}</th>
-                  <td>{attribute.value}</td>
-                </tr>
-              ))}
-            </tbody>
+            {Array.from(groups, ([group, rows]) => (
+              <tbody key={group}>
+                {groups.size > 1 && (
+                  <tr>
+                    <th scope="rowgroup" colSpan={2} className={tools.group}>
+                      {group} · {rows.length}
+                    </th>
+                  </tr>
+                )}
+                {rows.map((attribute) => (
+                  <tr key={attribute.attributeCode}>
+                    <th scope="row">{attribute.label}</th>
+                    <td>{attribute.value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           </table>
         </div>
       )}

@@ -976,7 +976,7 @@
   gap: 0.75rem;
 }
 
-.productFacts div {
+.productFacts > div {
   min-width: 0;
   padding: 0.8rem;
   border-left: 2px solid var(--color-accent);
@@ -1078,6 +1078,7 @@
 }
 
 .relationList {
+  overflow-wrap: anywhere;
   display: grid;
   margin: 1rem 0 0;
   padding: 0;
@@ -1944,7 +1945,7 @@
 }
 
 .productFacts {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .productFacts > div:last-child:nth-child(odd) {
@@ -1978,7 +1979,7 @@
   gap: 0.6rem;
 }
 
-.productFacts div {
+.productFacts > div {
   padding: 0.7rem 0.75rem;
   border-left-width: 2px;
   background: #f2f6f6;
