@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import CatalogProductsWorkspace from './workspace';
 
 export const metadata: Metadata = {
-  title: 'Управление товарами | SHOP-STDU',
+  title: 'Товары | Рабочее место каталога | SHOP-STDU',
   robots: { index: false, follow: false },
 };
 

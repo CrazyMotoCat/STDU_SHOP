@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import CatalogNav from '../navigation';
 import styles from './workspace.module.css';
 
 type RecordValue = Record<string, unknown>;
@@ -540,21 +541,18 @@ export default function CatalogImportsWorkspace() {
     <main className={styles.shell}>
       <header className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>STDU · CATALOG OPERATIONS</p>
-          <Link href="/staff/catalog/products">Управление товарами</Link>
+          <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Ручной импорт</h1>
           <p>
             Загрузка, проверка и поштучные решения. Публикация остаётся
             отдельным действием.
           </p>
         </div>
-        <button
-          className={styles.secondary}
-          disabled={busy}
-          onClick={() => void logout()}
-        >
-          Выйти
-        </button>
+        <CatalogNav
+          active="imports"
+          onLogout={() => void logout()}
+          logoutDisabled={busy}
+        />
       </header>
       {error && (
         <p role="alert" className={styles.error}>

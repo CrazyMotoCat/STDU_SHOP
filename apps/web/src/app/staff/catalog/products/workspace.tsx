@@ -17,6 +17,7 @@ import {
   type Revision,
 } from './api';
 import ProductEditor, { LocalDraft, type DraftInput } from './editor';
+import CatalogNav from '../navigation';
 import styles from '../imports/workspace.module.css';
 import layout from './products.module.css';
 
@@ -293,15 +294,31 @@ export default function CatalogProductsWorkspace() {
           <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Управление товарами</h1>
         </div>
-        <nav className={layout.actions} aria-label="Рабочее место каталога">
-          <Link
-            href="/staff/catalog/imports"
-            onNavigate={(event) => {
-              if (!confirmDiscard()) event.preventDefault();
-            }}
-          >
-            Импорт
-          </Link>
+        <CatalogNav
+          active="products"
+          guard={(event) => {
+            if (!confirmDiscard()) event.preventDefault();
+          }}
+          onLogout={
+            session
+              ? () => {
+                  if (!confirmDiscard()) return;
+                  void run(async () => {
+                    await mutate(auth + '/logout', 'POST', {});
+                    resetEditor();
+                    setSession(null);
+                    setSelected(null);
+                    setCreating(false);
+                    setProducts([]);
+                    setStaleId(null);
+                    setCategories([]);
+                    setBrands([]);
+                  });
+                }
+              : undefined
+          }
+          logoutDisabled={busy}
+        >
           <Link
             href="/catalog"
             onNavigate={(event) => {
@@ -310,29 +327,7 @@ export default function CatalogProductsWorkspace() {
           >
             Публичный каталог
           </Link>
-          {session && (
-            <button
-              disabled={busy}
-              type="button"
-              onClick={() => {
-                if (!confirmDiscard()) return;
-                void run(async () => {
-                  await mutate(auth + '/logout', 'POST', {});
-                  resetEditor();
-                  setSession(null);
-                  setSelected(null);
-                  setCreating(false);
-                  setProducts([]);
-                  setStaleId(null);
-                  setCategories([]);
-                  setBrands([]);
-                });
-              }}
-            >
-              Выйти
-            </button>
-          )}
-        </nav>
+        </CatalogNav>
       </header>
       {error && (
         <p className={styles.error} role="alert">

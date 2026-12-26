@@ -11,6 +11,7 @@ import {
 } from './model';
 import ReferenceEditor from './editor';
 import { useReferencePages } from './use-reference-pages';
+import CatalogNav from '../navigation';
 import styles from '../imports/workspace.module.css';
 import layout from './references.module.css';
 
@@ -227,34 +228,26 @@ export default function ReferencesWorkspace() {
           <h1>Справочники каталога</h1>
           <p>Категории, бренды и определения характеристик.</p>
         </div>
-        <nav className={layout.actions} aria-label="Навигация каталога">
-          <Link
-            href="/staff/catalog/imports"
-            onNavigate={(event) => {
-              if (!discardAllowed()) event.preventDefault();
-            }}
-          >
-            Импорт каталога
-          </Link>
-          {session && (
-            <button
-              disabled={busy}
-              type="button"
-              onClick={() => {
-                if (!discardAllowed()) return;
-                void run(async () => {
-                  await mutate(auth + '/logout', 'POST', {});
-                  open(null, false);
-                  setSession(null);
-                  setCategoryId('');
-                  setPinnedCategory(null);
-                });
-              }}
-            >
-              Выйти
-            </button>
-          )}
-        </nav>
+        <CatalogNav
+          active="references"
+          guard={(event) => {
+            if (!discardAllowed()) event.preventDefault();
+          }}
+          onLogout={
+            session
+              ? () => {
+                  if (!discardAllowed()) return;
+                  void run(async () => {
+                    await mutate(auth + '/logout', 'POST', {});
+                    open(null, false);
+                    setSession(null);
+                    setCategoryId('');
+                    setPinnedCategory(null);
+                  });
+                }
+              : undefined
+          }
+        />
       </header>
       {error && (
         <p className={styles.error} role="alert">
