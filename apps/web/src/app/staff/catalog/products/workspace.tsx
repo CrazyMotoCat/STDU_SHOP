@@ -1,5 +1,7 @@
 'use client';
 
+import CatalogNavigation, { SessionHelp } from '../navigation';
+
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -76,6 +78,23 @@ function RevisionSummary({ revision }: { revision: Revision }) {
   );
 }
 
+// The API returns history newest first. A returned revision takes
+// precedence over the live one until a replacement is saved.
+function editableBase(item: Detail | null) {
+  if (!item || item.pendingRevision || item.publicationState === 'ARCHIVED')
+    return null;
+  const live = item.publishedRevision;
+  return (
+    item.editorRevision ??
+    item.revisionHistory.find(
+      (r) =>
+        (r.state === 'RETURNED' || r.state === 'REJECTED') &&
+        (!live || Date.parse(r.createdAt) > Date.parse(live.createdAt)),
+    ) ??
+    live
+  );
+}
+
 export default function CatalogProductsWorkspace() {
   const [session, setSession] = useState<PermissionSet | null>(null);
   const [checking, setChecking] = useState(true);
@@ -83,6 +102,9 @@ export default function CatalogProductsWorkspace() {
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [selected, setSelected] = useState<Detail | null>(null);
+  const [copy, setCopy] = useState<Revision | null>(null);
+  const [reason, setReason] = useState('');
+  const heading = useRef<HTMLHeadingElement>(null);
   const [creating, setCreating] = useState(false);
   const [search, setSearch] = useState('');
   const [state, setState] = useState('');
@@ -95,7 +117,7 @@ export default function CatalogProductsWorkspace() {
   const [conflict, setConflict] = useState(false);
   const [localCopy, setLocalCopy] = useState<DraftInput | null>(null);
   const [editorReset, setEditorReset] = useState(0);
-  const hasLocalChanges = dirty || Boolean(localCopy);
+  const hasLocalChanges = dirty || Boolean(localCopy) || Boolean(reason.trim());
 
   function confirmDiscard() {
     return (
@@ -104,16 +126,14 @@ export default function CatalogProductsWorkspace() {
   }
 
   useEffect(() => {
-    if (!hasLocalChanges) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [hasLocalChanges]);
+    if (error)
+      document
+        .getElementById('catalog-product-error')
+        ?.scrollIntoView({ block: 'nearest' });
+  }, [error]);
   const lock = useRef(false);
   const can = (permission: string) => session?.permissions.includes(permission);
-  const read = can('catalog.products.read');
+  const read = !session?.passwordChangeRequired && can('catalog.products.read');
   const edit =
     read && can('catalog.products.write') && can('catalog.references.read');
 
@@ -206,6 +226,8 @@ export default function CatalogProductsWorkspace() {
   }
 
   function resetEditor() {
+    setCopy(null);
+    setReason('');
     setDirty(false);
     setLatest(null);
     setConflict(false);
@@ -213,9 +235,22 @@ export default function CatalogProductsWorkspace() {
     setEditorReset((value) => value + 1);
   }
 
+  function create(source?: Revision) {
+    if (!confirmDiscard()) return;
+    resetEditor();
+    setCopy(source ?? null);
+    setDirty(Boolean(source));
+    setSelected(null);
+    setCreating(true);
+    setError('');
+    setNotice('');
+    requestAnimationFrame(() => heading.current?.focus());
+  }
+
   function showProduct(data: Detail) {
     resetEditor();
     setSelected(data);
+    requestAnimationFrame(() => heading.current?.focus());
     setCreating(false);
     setStaleId(null);
   }
@@ -275,14 +310,20 @@ export default function CatalogProductsWorkspace() {
   const rows = products.filter(
     (item) =>
       (!state || item.publicationState === state) &&
-      [item.slug, item.originalPartNumber, item.manufacturerName].some(
-        (value) => value?.toLocaleLowerCase().includes(query),
-      ),
+      [
+        item.slug,
+        item.originalPartNumber,
+        item.manufacturerName,
+        item.modification,
+      ].some((value) => value?.toLocaleLowerCase().includes(query)),
   );
+  const base = editableBase(selected);
   const revision =
     selected?.pendingRevision ??
-    selected?.editorRevision ??
-    selected?.publishedRevision;
+    base ??
+    selected?.publishedRevision ??
+    selected?.revisionHistory[0];
+  const latestBase = editableBase(latest);
   const pending = selected?.pendingRevision;
   const draft = selected?.editorRevision;
   const locked = busy || Boolean(staleId);
@@ -293,15 +334,7 @@ export default function CatalogProductsWorkspace() {
           <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Управление товарами</h1>
         </div>
-        <nav className={layout.actions} aria-label="Рабочее место каталога">
-          <Link
-            href="/staff/catalog/imports"
-            onNavigate={(event) => {
-              if (!confirmDiscard()) event.preventDefault();
-            }}
-          >
-            Импорт
-          </Link>
+        <div className={layout.actions}>
           <Link
             href="/catalog"
             onNavigate={(event) => {
@@ -332,11 +365,12 @@ export default function CatalogProductsWorkspace() {
               Выйти
             </button>
           )}
-        </nav>
+        </div>
       </header>
+      <CatalogNavigation current="products" dirty={hasLocalChanges} />
       {error && (
-        <p className={styles.error} role="alert">
-          {error}
+        <p id="catalog-product-error" className={styles.error} role="alert">
+          {error} {session && <SessionHelp message={error} />}
         </p>
       )}
       {notice && (
@@ -346,6 +380,8 @@ export default function CatalogProductsWorkspace() {
       )}
       {checking ? (
         <p role="status">Проверка сессии…</p>
+      ) : !session && error.startsWith('HTTP 403.') ? (
+        <p className={styles.panel}>У вашей роли нет доступа к разделу.</p>
       ) : !session ? (
         <section className={styles.loginCard}>
           <h2>Вход сотрудника</h2>
@@ -391,14 +427,7 @@ export default function CatalogProductsWorkspace() {
                 <button
                   disabled={locked}
                   type="button"
-                  onClick={() => {
-                    if (!confirmDiscard()) return;
-                    resetEditor();
-                    setSelected(null);
-                    setCreating(true);
-                    setError('');
-                    setNotice('');
-                  }}
+                  onClick={() => create()}
                 >
                   Новый товар
                 </button>
@@ -406,7 +435,7 @@ export default function CatalogProductsWorkspace() {
             </div>
             <div className={styles.form}>
               <label>
-                Поиск по артикулу, производителю или URL-идентификатору
+                Артикул, производитель, модификация или URL
                 <input
                   type="search"
                   value={search}
@@ -459,9 +488,16 @@ export default function CatalogProductsWorkspace() {
                       }}
                     >
                       <strong>{item.originalPartNumber || item.slug}</strong>
-                      <span>{item.slug}</span>
+                      <span>
+                        {[item.manufacturerName, item.modification]
+                          .filter(Boolean)
+                          .join(' · ') || item.slug}
+                      </span>
                       <span>
                         {labels[item.publicationState]}
+                        {item.publicationState === 'PUBLISHED' &&
+                          item.currentDraftRevisionId &&
+                          ' · есть черновик'}
                         {item.publicationState === 'PUBLISHED' &&
                         item.pendingRevisionId
                           ? ' · новая редакция на проверке'
@@ -479,9 +515,11 @@ export default function CatalogProductsWorkspace() {
             className={styles.panel}
             aria-labelledby="product-detail-heading"
           >
-            <h2 id="product-detail-heading">
+            <h2 ref={heading} tabIndex={-1} id="product-detail-heading">
               {creating
-                ? 'Новый товар'
+                ? copy
+                  ? 'Черновик на основе товара'
+                  : 'Новый товар'
                 : selected
                   ? 'Карточка товара'
                   : 'Редактор'}
@@ -490,6 +528,7 @@ export default function CatalogProductsWorkspace() {
               <ProductEditor
                 key={editorReset}
                 product={null}
+                copy={copy}
                 onDirty={setDirty}
                 categories={categories}
                 brands={brands}
@@ -505,6 +544,51 @@ export default function CatalogProductsWorkspace() {
                   {labels[selected.publicationState]}
                 </p>
                 {revision && <RevisionSummary revision={revision} />}
+                {base?.decisionReason && (
+                  <p className={styles.notice}>
+                    Замечание проверяющего — {base.decisionReason}
+                  </p>
+                )}
+                {selected.publishedRevision &&
+                  (pending || draft || base !== selected.publishedRevision) && (
+                    <p className={styles.notice}>
+                      На витрине остаётся редакция{' '}
+                      {selected.publishedRevision.revisionNo} до публикации
+                      изменений.
+                    </p>
+                  )}
+                {edit && revision && (
+                  <button
+                    type="button"
+                    disabled={locked}
+                    onClick={() => create(revision)}
+                  >
+                    Создать на основе
+                  </button>
+                )}
+                {selected.revisionHistory.length > 0 && (
+                  <details className={layout.editor}>
+                    <summary>
+                      История редакций ({selected.revisionHistory.length})
+                    </summary>
+                    {selected.revisionHistory.map((r) => (
+                      <p key={r.id}>
+                        № {r.revisionNo} · {r.displayName} ·{' '}
+                        {
+                          {
+                            ...labels,
+                            RETURNED: 'На исправлении',
+                            REJECTED: 'Отклонена',
+                            WITHDRAWN: 'Отозвана',
+                            SUPERSEDED: 'Заменена',
+                          }[r.state]
+                        }{' '}
+                        · {new Date(r.createdAt).toLocaleString('ru-RU')} ·
+                        Автор {r.createdByUserId} {r.decisionReason}
+                      </p>
+                    ))}
+                  </details>
+                )}
                 {conflict && (
                   <p role="status" className={styles.error}>
                     Конфликт версий или состояния. Ваш ввод сохранён в форме.
@@ -522,11 +606,11 @@ export default function CatalogProductsWorkspace() {
                     {(() => {
                       const current =
                         latest.pendingRevision ??
-                        latest.editorRevision ??
+                        latestBase ??
                         latest.publishedRevision;
                       return current && <RevisionSummary revision={current} />;
                     })()}
-                    {(!latest.editorRevision || latest.pendingRevision) && (
+                    {!latestBase && (
                       <p>
                         Сейчас на сервере нет доступного для редактирования
                         черновика.
@@ -553,15 +637,24 @@ export default function CatalogProductsWorkspace() {
                     brands={brands}
                   />
                 )}
-                {edit && draft && !pending && (
-                  <details className={layout.editor} open>
-                    <summary>Редактировать черновик</summary>
+                {edit && base && (
+                  <details
+                    className={layout.editor}
+                    open={Boolean(draft || base.decisionReason || dirty)}
+                  >
+                    <summary>
+                      {draft
+                        ? 'Редактировать черновик'
+                        : base.decisionReason
+                          ? 'Исправить редакцию'
+                          : 'Редактировать опубликованный товар'}
+                    </summary>
                     <ProductEditor
                       key={editorReset}
                       onDirty={setDirty}
                       conflict={conflict}
                       onTransfer={
-                        latest?.editorRevision && !latest.pendingRevision
+                        latest && latestBase
                           ? (input) => {
                               if (
                                 localCopy &&
@@ -577,6 +670,7 @@ export default function CatalogProductsWorkspace() {
                           : undefined
                       }
                       product={selected}
+                      revision={base}
                       categories={categories}
                       brands={brands}
                       busy={locked}
@@ -630,8 +724,46 @@ export default function CatalogProductsWorkspace() {
                     </button>
                   )}
                   {pending && can('catalog.products.publish') && (
+                    <form
+                      className={styles.form}
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!reason.trim() || locked || conflict) return;
+                        void command(
+                          '/' + selected.id + '/review',
+                          'POST',
+                          {
+                            expectedVersion: selected.version,
+                            revisionId: pending.id,
+                            decision: 'RETURN_FOR_CHANGES',
+                            reason: reason.trim(),
+                          },
+                          'Редакция возвращена на исправление.',
+                        );
+                      }}
+                    >
+                      <label>
+                        Причина возврата
+                        <textarea
+                          required
+                          maxLength={1000}
+                          value={reason}
+                          disabled={locked}
+                          onChange={(event) => setReason(event.target.value)}
+                        />
+                      </label>
+                      <button
+                        type="submit"
+                        className={styles.secondary}
+                        disabled={locked || conflict || !reason.trim()}
+                      >
+                        Вернуть на исправление
+                      </button>
+                    </form>
+                  )}
+                  {pending && can('catalog.products.publish') && (
                     <button
-                      disabled={locked}
+                      disabled={locked || conflict || hasLocalChanges}
                       type="button"
                       onClick={() =>
                         void command(
@@ -649,11 +781,38 @@ export default function CatalogProductsWorkspace() {
                       Опубликовать редакцию {pending.revisionNo}
                     </button>
                   )}
+                  {selected.publicationState !== 'ARCHIVED' &&
+                    can('catalog.products.archive') && (
+                      <button
+                        className={styles.danger}
+                        type="button"
+                        disabled={locked || hasLocalChanges || conflict}
+                        onClick={() => {
+                          if (
+                            window.confirm(
+                              'Архивировать товар «' +
+                                selected.slug +
+                                '»? Карточка исчезнет с витрины, незавершённая проверка будет отменена.',
+                            )
+                          )
+                            void command(
+                              '/' + selected.id + '/archive',
+                              'POST',
+                              { expectedVersion: selected.version },
+                              'Товар архивирован.',
+                            );
+                        }}
+                      >
+                        Архивировать
+                      </button>
+                    )}
                   {selected.publishedRevision && (
                     <Link
                       onNavigate={(event) => {
                         if (!confirmDiscard()) event.preventDefault();
                       }}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       href={
                         '/catalog/product/' + encodeURIComponent(selected.slug)
                       }
@@ -671,7 +830,11 @@ export default function CatalogProductsWorkspace() {
                 </div>
               </>
             ) : (
-              <p>Выберите товар из списка или создайте черновик.</p>
+              <p>
+                {edit
+                  ? 'Выберите товар из списка или создайте черновик.'
+                  : 'Выберите товар из списка. Создание и редактирование недоступны.'}
+              </p>
             )}
           </section>
         </div>

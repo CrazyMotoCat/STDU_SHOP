@@ -8,7 +8,10 @@ import {
   type Category,
   type Definition,
   type Detail,
+  type Revision,
 } from './api';
+import { SessionHelp } from '../navigation';
+import { categoryTree } from '../references/model';
 import styles from '../imports/workspace.module.css';
 import layout from './products.module.css';
 
@@ -16,8 +19,7 @@ function nullable(value: FormDataEntryValue | null) {
   return String(value ?? '').trim() || null;
 }
 
-function draftFields(product: Detail | null) {
-  const revision = product?.editorRevision;
+function draftFields(revision?: Revision | null) {
   return {
     slug: '',
     categoryId: revision?.categoryId ?? '',
@@ -49,14 +51,12 @@ export type DraftInput = {
   attributes: Array<{ label: string; value: string }>;
 };
 
-function draftAttributes(product: Detail | null): Record<string, string> {
+function draftAttributes(revision?: Revision | null): Record<string, string> {
   return Object.fromEntries(
-    (product?.editorRevision?.attributes ?? []).map(
-      ({ attributeCode, value }) => [
-        attributeCode,
-        typeof value === 'object' ? value.code : String(value),
-      ],
-    ),
+    (revision?.attributes ?? []).map(({ attributeCode, value }) => [
+      attributeCode,
+      typeof value === 'object' ? value.code : String(value),
+    ]),
   );
 }
 
@@ -104,6 +104,8 @@ export function LocalDraft({
 
 export default function ProductEditor({
   product,
+  revision,
+  copy,
   categories,
   brands,
   busy,
@@ -113,6 +115,8 @@ export default function ProductEditor({
   conflict = false,
 }: {
   product: Detail | null;
+  revision?: Revision | null;
+  copy?: Revision | null;
   categories: Category[];
   brands: Brand[];
   busy: boolean;
@@ -121,16 +125,21 @@ export default function ProductEditor({
   onTransfer?: (input: DraftInput) => void;
   conflict?: boolean;
 }) {
-  const revision = product?.editorRevision;
-  const baseline = draftFields(product);
-  const [fields, setFields] = useState(baseline);
+  const baseline = draftFields(revision);
+  const [fields, setFields] = useState(() =>
+    copy
+      ? { ...draftFields(copy), originalPartNumber: '', modification: '' }
+      : baseline,
+  );
   const categoryId = fields.categoryId;
   const [definitions, setDefinitions] = useState<Definition[]>([]);
   const [loadedCategory, setLoadedCategory] = useState('');
   const [loadError, setLoadError] = useState('');
   const [attempt, retry] = useState(0);
-  const originalValues = draftAttributes(product);
-  const [values, setValues] = useState(originalValues);
+  const originalValues = draftAttributes(revision);
+  const [values, setValues] = useState(() =>
+    copy ? draftAttributes(copy) : originalValues,
+  );
   const attributesChanged =
     categoryId !== baseline.categoryId ||
     Array.from(
@@ -141,7 +150,8 @@ export default function ProductEditor({
     setFields(nextFields);
     setValues(nextValues);
     onDirty(
-      fieldKeys.some((key) => nextFields[key] !== baseline[key]) ||
+      Boolean(copy) ||
+        fieldKeys.some((key) => nextFields[key] !== baseline[key]) ||
         Array.from(
           new Set([...Object.keys(nextValues), ...Object.keys(originalValues)]),
         ).some(
@@ -183,13 +193,24 @@ export default function ProductEditor({
     return () => controller.abort();
   }, [categoryId, attempt]);
 
+  const unavailableBrand = Boolean(
+    copy &&
+    fields.brandId &&
+    !brands.some((b) => b.id === fields.brandId && b.state === 'ACTIVE'),
+  );
   const ready =
-    Boolean(categoryId) && categoryId === loadedCategory && !loadError;
+    Boolean(categoryId) &&
+    categoryId === loadedCategory &&
+    !loadError &&
+    !unavailableBrand &&
+    (!copy ||
+      categories.some((c) => c.id === categoryId && c.state === 'ACTIVE'));
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!ready || busy || conflict || onTransfer) return;
     const attributes = definitions.flatMap((definition) => {
+      if (copy && definition.state !== 'ACTIVE') return [];
       const value = values[definition.code]?.trim();
       if (!value) return [];
       return [
@@ -229,29 +250,49 @@ export default function ProductEditor({
 
   return (
     <form className={styles.form} onSubmit={submit}>
+      <p className={layout.hint}>
+        * Обязательные поля.{' '}
+        {copy &&
+          'Укажите новый адрес, артикул и модификацию. Проверьте название и характеристики.'}
+      </p>
       <fieldset className={layout.fields} disabled={busy}>
+        <legend>Основные сведения</legend>
         {!product && (
           <label>
-            URL-идентификатор
+            URL-идентификатор *
             <input
               {...fieldProps('slug')}
               required
               maxLength={160}
               pattern="[a-z0-9]+(-[a-z0-9]+)*"
-              placeholder="test-control-module"
+              placeholder="module-24v"
+              title="Строчные латинские буквы и цифры, между группами допустим дефис"
             />
           </label>
         )}
         <label>
-          Название
-          <input {...fieldProps('displayName')} required maxLength={240} />
+          Название *
+          <input
+            pattern=".*\S.*"
+            {...fieldProps('displayName')}
+            required
+            maxLength={240}
+          />
         </label>
         <label>
-          Категория
+          Категория *
           <select
             required
+            name="categoryId"
             value={categoryId}
             onChange={(event) => {
+              if (
+                Object.values(values).some(Boolean) &&
+                !window.confirm(
+                  'Смена категории сбросит введённые характеристики. Продолжить?',
+                )
+              )
+                return;
               update(
                 { ...fields, categoryId: event.target.value },
                 event.target.value === baseline.categoryId
@@ -263,22 +304,33 @@ export default function ProductEditor({
             }}
           >
             <option value="">Выберите категорию</option>
-            {categories
+            {categoryTree(categories)
               .filter(
-                (item) =>
+                ({ item }) =>
                   item.state === 'ACTIVE' || item.id === revision?.categoryId,
               )
-              .map((item) => (
+              .map(({ item, path }) => (
                 <option key={item.id} value={item.id}>
-                  {item.name} · {item.slug}
+                  {path} · {item.slug}
                 </option>
               ))}
           </select>
         </label>
+        {identityLocked && (
+          <p className={layout.fullWidth}>
+            После первой отправки на проверку бренд, производитель, артикул и
+            модификация закреплены за товаром.
+          </p>
+        )}
         <label>
           Бренд
           <select {...fieldProps('brandId')} disabled={identityLocked}>
             <option value="">Без бренда</option>
+            {unavailableBrand && (
+              <option value={fields.brandId} disabled>
+                Выберите действующий бренд
+              </option>
+            )}
             {brands
               .filter(
                 (item) =>
@@ -329,7 +381,9 @@ export default function ProductEditor({
           <legend>Характеристики</legend>
           {loadError ? (
             <div className={layout.fullWidth}>
-              <p role="alert">{loadError}</p>
+              <p role="alert">
+                {loadError} <SessionHelp message={loadError} />
+              </p>
               <button
                 type="button"
                 onClick={() => {
@@ -340,12 +394,15 @@ export default function ProductEditor({
                 Повторить загрузку
               </button>
             </div>
-          ) : !ready ? (
+          ) : loadedCategory !== categoryId ? (
             <p role="status">Загрузка определений…</p>
           ) : null}
           {ready &&
             definitions
-              .filter((item) => item.state === 'ACTIVE' || values[item.code])
+              .filter(
+                (item) =>
+                  item.state === 'ACTIVE' || (!copy && values[item.code]),
+              )
               .map((item) => {
                 const value = values[item.code] ?? '';
                 const change = (next: string) => {
@@ -450,6 +507,14 @@ export default function ProductEditor({
           >
             Перенести правки вручную
           </button>
+        )}
+        {copy &&
+          categoryId &&
+          !categories.some(
+            (c) => c.id === categoryId && c.state === 'ACTIVE',
+          ) && <span>Выберите действующую категорию.</span>}
+        {!categoryId && (
+          <span>Выберите категорию для загрузки характеристик.</span>
         )}
         <button
           disabled={busy || !ready || conflict || Boolean(onTransfer)}

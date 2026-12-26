@@ -1,6 +1,13 @@
 'use client';
 
-import Link from 'next/link';
+import CatalogNavigation, { SessionHelp } from '../navigation';
+import {
+  request as staffRequest,
+  readAll,
+  type Page,
+  auth,
+  type PermissionSet,
+} from '../products/api';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from './workspace.module.css';
 
@@ -38,15 +45,6 @@ type SheetMap = {
   }[];
 };
 
-const apiBase = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://127.0.0.1:3001';
-function apiUrl(path: string) {
-  if (apiBase.startsWith('/'))
-    return new URL(
-      `${apiBase.replace(/\/$/, '')}${path}`,
-      window.location.origin,
-    );
-  return new URL(path, apiBase);
-}
 const targets = [
   ['displayName', 'Название'],
   ['summary', 'Краткое описание'],
@@ -68,8 +66,11 @@ function getData<T>(value: unknown): T {
 export default function CatalogImportsWorkspace() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [authenticated, setAuthenticated] = useState(false);
-  const [csrf, setCsrf] = useState('');
+  const [permissions, setPermissions] = useState<string[] | null>(null);
+  const [checking, setChecking] = useState(true);
+  const read = permissions?.includes('catalog.products.read');
+  const write = permissions?.includes('catalog.products.write');
+  const references = permissions?.includes('catalog.references.read');
   const [runs, setRuns] = useState<Run[]>([]);
   const [run, setRun] = useState<Run | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
@@ -87,58 +88,57 @@ export default function CatalogImportsWorkspace() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
-  const request = useCallback(
-    async (path: string, init: RequestInit = {}) => {
-      const headers = new Headers(init.headers);
-      headers.set('Accept', 'application/json');
-      if (
-        csrf &&
-        init.method &&
-        !['GET', 'HEAD'].includes(init.method.toUpperCase())
-      )
-        headers.set('X-CSRF-Token', csrf);
-      const response = await fetch(apiUrl(path), {
-        ...init,
-        headers,
-        credentials: 'include',
-        cache: 'no-store',
-      });
-      const body = (await response.json().catch(() => ({}))) as RecordValue;
-      if (!response.ok)
-        throw new Error(
-          typeof body.message === 'string'
-            ? `${body.code ?? response.status}: ${body.message}`
-            : `HTTP ${response.status}`,
-        );
-      return body;
-    },
-    [csrf],
-  );
-
-  const refreshCsrf = useCallback(async () => {
-    const result = getData<{ token: string }>(
-      await request('/v1/staff/auth/csrf'),
+  const canProcess = write && references;
+  const counts = run?.rowCounts as RecordValue | undefined;
+  const canMap = canProcess && !counts?.applied && !counts?.rejected;
+  const [mappingDirty, setMappingDirty] = useState(false);
+  const canDecide =
+    canProcess &&
+    !mappingDirty &&
+    run &&
+    ['PREVIEW_READY', 'PREVIEW_PARTIAL', 'COMPLETED_WITH_ISSUES'].includes(
+      run.state,
     );
-    setCsrf(result.token);
-    return result.token;
-  }, [request]);
+  const canPreview =
+    canProcess &&
+    !mappingDirty &&
+    run &&
+    run.mappingVersion > 0 &&
+    (run.state === 'MAPPED' || canDecide);
+  function discardMapping() {
+    return (
+      !mappingDirty ||
+      window.confirm('Сбросить несохранённое сопоставление колонок?')
+    );
+  }
 
+  const request = useCallback(async (path: string, init: RequestInit = {}) => {
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/json');
+    if (init.method && !['GET', 'HEAD'].includes(init.method.toUpperCase())) {
+      const { data } = await staffRequest<{ data: { token: string } }>(
+        auth + '/csrf',
+      );
+      headers.set('X-CSRF-Token', data.token);
+    }
+    return staffRequest<RecordValue>(path, { ...init, headers });
+  }, []);
+  const checkSession = useCallback(async (signal?: AbortSignal) => {
+    const { data } = await staffRequest<{ data: PermissionSet }>(
+      auth + '/me/permissions',
+      { signal },
+    );
+    if (!signal?.aborted)
+      setPermissions(data.passwordChangeRequired ? [] : data.permissions);
+  }, []);
   const loadReferences = useCallback(async () => {
-    const [categoryResponse, brandResponse] = await Promise.all([
-      request('/v1/staff/catalog/categories?limit=100'),
-      request('/v1/staff/catalog/brands?limit=100'),
+    const [categories, brands] = await Promise.all([
+      readAll<Reference>('/v1/staff/catalog/categories'),
+      readAll<Reference>('/v1/staff/catalog/brands'),
     ]);
-    setCategories(
-      (getData<Reference[]>(categoryResponse) ?? []).filter(
-        (item) => item.state === 'ACTIVE',
-      ),
-    );
-    setBrands(
-      (getData<Reference[]>(brandResponse) ?? []).filter(
-        (item) => item.state === 'ACTIVE',
-      ),
-    );
-  }, [request]);
+    setCategories(categories.filter((item) => item.state === 'ACTIVE'));
+    setBrands(brands.filter((item) => item.state === 'ACTIVE'));
+  }, []);
 
   const loadRuns = useCallback(async () => {
     const result = getData<Run[]>(
@@ -148,7 +148,7 @@ export default function CatalogImportsWorkspace() {
   }, [request]);
 
   const loadRun = useCallback(
-    async (id: string) => {
+    async (id: string, switching = false) => {
       setBusy(true);
       setError('');
       try {
@@ -165,8 +165,12 @@ export default function CatalogImportsWorkspace() {
         );
         setRun(selected);
         setRows(listed);
+        if (switching) {
+          setReferenceDraft({});
+          setMappingDirty(false);
+        }
         setSheetMaps((prior) => {
-          const next = { ...prior };
+          const next: Record<number, SheetMap> = switching ? {} : { ...prior };
           for (const row of listed)
             if (!(row.sheetIndex in next))
               next[row.sheetIndex] = {
@@ -220,56 +224,49 @@ export default function CatalogImportsWorkspace() {
   }, [loadRun, loadRuns, run]);
 
   useEffect(() => {
-    if (!authenticated) return;
-    void Promise.all([loadRuns(), loadReferences()]).catch((caught: unknown) =>
-      setError(
-        caught instanceof Error
-          ? caught.message
-          : 'Не удалось загрузить данные.',
-      ),
+    if (!read) return;
+    void Promise.all([loadRuns(), references && loadReferences()]).catch(
+      (caught: unknown) =>
+        setError(
+          caught instanceof Error
+            ? caught.message
+            : 'Не удалось загрузить данные.',
+        ),
     );
-  }, [authenticated, loadReferences, loadRuns]);
+  }, [read, references, loadReferences, loadRuns]);
 
   useEffect(() => {
-    let current = true;
-    void request('/v1/staff/auth/me')
-      .then(async () => {
-        if (!current) return;
-        await refreshCsrf();
-        if (current) setAuthenticated(true);
+    const controller = new AbortController();
+    void staffRequest(auth + '/me', { signal: controller.signal })
+      .then(() => checkSession(controller.signal))
+      .catch((error) => {
+        if (!controller.signal.aborted && error.status !== 401)
+          setError(error.message);
       })
-      .catch(() => undefined);
-    return () => {
-      current = false;
-    };
-  }, [refreshCsrf, request]);
+      .finally(() => {
+        if (!controller.signal.aborted) setChecking(false);
+      });
+    return () => controller.abort();
+  }, [checkSession]);
 
   async function login(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError('');
     try {
-      const token = await refreshCsrf();
-      const response = await fetch(apiUrl('/v1/staff/auth/login'), {
+      await request(auth + '/login', {
         method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          Origin: window.location.origin,
-          'X-CSRF-Token': token,
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email, password }),
       });
-      const body = (await response.json().catch(() => ({}))) as RecordValue;
-      if (!response.ok)
-        throw new Error(
-          typeof body.message === 'string' ? body.message : 'Вход не выполнен.',
-        );
-      setAuthenticated(true);
       setPassword('');
-      await refreshCsrf();
+      await checkSession();
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Вход не выполнен.');
+      setError(
+        caught instanceof Error && !caught.message.startsWith('HTTP 401.')
+          ? caught.message
+          : 'Вход не выполнен.',
+      );
     } finally {
       setBusy(false);
     }
@@ -277,7 +274,8 @@ export default function CatalogImportsWorkspace() {
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file) return;
+    if (!file || !discardMapping()) return;
+    const uploadForm = event.currentTarget;
     setBusy(true);
     setError('');
     setMessage('');
@@ -296,7 +294,13 @@ export default function CatalogImportsWorkspace() {
         }),
       );
       setRun(result);
+      uploadForm.reset();
       setFile(null);
+      setSheetMaps({});
+      setReferenceDraft({});
+      setMappingDirty(false);
+      setRows([]);
+      setRowCursor(null);
       await Promise.all([loadRuns(), loadRun(result.id)]);
       setMessage(
         'Источник сохранён приватно; его статус безопасности остался UNCHECKED.',
@@ -354,7 +358,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function saveMapping() {
-    if (!run) return;
+    if (!run || !canMap || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -393,6 +397,7 @@ export default function CatalogImportsWorkspace() {
         }),
       );
       setRun(result);
+      setMappingDirty(false);
       setMessage('Mapping сохранён с контролем версии.');
       await loadRun(run.id);
     } catch (caught) {
@@ -405,7 +410,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function preview() {
-    if (!run) return;
+    if (!run || !canPreview || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -429,7 +434,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function decide(row: Row, action: string) {
-    if (!run) return;
+    if (!run || !canDecide || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -485,54 +490,66 @@ export default function CatalogImportsWorkspace() {
     } finally {
       setBusy(false);
     }
-    setAuthenticated(false);
+    setMappingDirty(false);
+    setPermissions(null);
+    setFile(null);
+    setCategories([]);
+    setBrands([]);
+    setMessage('');
+    setError('');
     setRun(null);
     setRows([]);
     setRuns([]);
-    setCsrf('');
+
     setSheetMaps({});
     setReferenceDraft({});
   }
 
-  if (!authenticated)
+  if (checking) return <main className={styles.shell}>Проверка сессии…</main>;
+  if (!permissions)
     return (
       <main className={styles.shell}>
-        <section className={styles.loginCard}>
-          <p className={styles.eyebrow}>STDU · STAFF WORKSPACE</p>
-          <h1>Импорт каталога</h1>
-          <p>
-            Войдите в защищённую рабочую область. Доступ к исходным строкам
-            проверяется сервером.
-          </p>
-          <form onSubmit={login} className={styles.form}>
-            <label>
-              Email
-              <input
-                autoComplete="username"
-                type="email"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                required
-              />
-            </label>
-            <label>
-              Пароль
-              <input
-                autoComplete="current-password"
-                type="password"
-                value={password}
-                onChange={(event) => setPassword(event.target.value)}
-                required
-              />
-            </label>
-            <button disabled={busy}>{busy ? 'Проверка…' : 'Войти'}</button>
-          </form>
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
+        <CatalogNavigation current="imports" dirty={false} />
+        {error.startsWith('HTTP 403.') ? (
+          <p role="alert">У вашей роли нет доступа к импорту. {error}</p>
+        ) : (
+          <section className={styles.loginCard}>
+            <p className={styles.eyebrow}>STDU · STAFF WORKSPACE</p>
+            <h1>Импорт каталога</h1>
+            <p>
+              Войдите в защищённую рабочую область. Доступ к исходным строкам
+              проверяется сервером.
             </p>
-          )}
-        </section>
+            <form onSubmit={login} className={styles.form}>
+              <label>
+                Email
+                <input
+                  autoComplete="username"
+                  type="email"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Пароль
+                <input
+                  autoComplete="current-password"
+                  type="password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  required
+                />
+              </label>
+              <button disabled={busy}>{busy ? 'Проверка…' : 'Войти'}</button>
+            </form>
+            {error && (
+              <p role="alert" className={styles.error}>
+                {error}
+              </p>
+            )}
+          </section>
+        )}
       </main>
     );
 
@@ -540,8 +557,7 @@ export default function CatalogImportsWorkspace() {
     <main className={styles.shell}>
       <header className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>STDU · CATALOG OPERATIONS</p>
-          <Link href="/staff/catalog/products">Управление товарами</Link>
+          <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Ручной импорт</h1>
           <p>
             Загрузка, проверка и поштучные решения. Публикация остаётся
@@ -551,14 +567,24 @@ export default function CatalogImportsWorkspace() {
         <button
           className={styles.secondary}
           disabled={busy}
-          onClick={() => void logout()}
+          onClick={() => {
+            if (
+              discardMapping() &&
+              (!file || window.confirm('Отменить выбор файла и выйти?'))
+            )
+              void logout();
+          }}
         >
           Выйти
         </button>
       </header>
+      <CatalogNavigation
+        current="imports"
+        dirty={mappingDirty || Boolean(file)}
+      />
       {error && (
         <p role="alert" className={styles.error}>
-          {error}
+          {error} <SessionHelp message={error} />
         </p>
       )}
       {message && (
@@ -566,151 +592,186 @@ export default function CatalogImportsWorkspace() {
           {message}
         </p>
       )}
-      <section className={styles.panel}>
-        <h2>Новый источник</h2>
-        <form onSubmit={upload} className={styles.uploadForm}>
-          <label>
-            CSV или XLSX
-            <input
-              data-testid="import-file"
-              type="file"
-              accept=".csv,.xlsx"
-              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-              required
-            />
-          </label>
-          {file?.name.toLowerCase().endsWith('.csv') && (
-            <>
-              <label>
-                Кодировка
-                <select
-                  value={csvEncoding}
-                  onChange={(event) => setCsvEncoding(event.target.value)}
-                >
-                  <option>UTF-8</option>
-                  <option>WINDOWS-1251</option>
-                </select>
-              </label>
-              <label>
-                Разделитель
-                <select
-                  value={csvDelimiter}
-                  onChange={(event) => setCsvDelimiter(event.target.value)}
-                >
-                  <option value="">Определить однозначно</option>
-                  <option value=",">Запятая</option>
-                  <option value=";">Точка с запятой</option>
-                  <option value="\t">Табуляция</option>
-                </select>
-              </label>
-            </>
-          )}
-          <button disabled={busy || !file}>
-            {busy ? 'Загрузка…' : 'Загрузить приватно'}
-          </button>
-        </form>
-      </section>
-      <div className={styles.columns}>
+      {!read ? <p role="status">У вашей роли нет доступа к импорту.</p> : null}
+      {read && !write && (
+        <p>
+          Только просмотр. Для загрузки и обработки строк нужны права записи
+          товаров.
+        </p>
+      )}
+      {read && write && !references && (
+        <p>
+          Для сопоставления, проверки и решений нужен доступ к справочникам.
+        </p>
+      )}
+      {read && write && (
         <section className={styles.panel}>
-          <div className={styles.panelTitle}>
-            <h2>Импорты</h2>
-            <button
-              className={styles.secondary}
-              onClick={() => void loadRuns()}
-            >
-              Обновить
-            </button>
-          </div>
-          {runs.length === 0 ? (
-            <p className={styles.muted}>Пока нет импортов.</p>
-          ) : (
-            <ul className={styles.runList}>
-              {runs.map((item) => (
-                <li key={item.id}>
-                  <button
-                    className={item.id === run?.id ? styles.selectedRun : ''}
-                    onClick={() => void loadRun(item.id)}
+          <h2>Новый источник</h2>
+          <form onSubmit={upload} className={styles.uploadForm}>
+            <label>
+              CSV или XLSX
+              <input
+                disabled={busy}
+                data-testid="import-file"
+                type="file"
+                accept=".csv,.xlsx"
+                onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                required
+              />
+            </label>
+            {file?.name.toLowerCase().endsWith('.csv') && (
+              <>
+                <label>
+                  Кодировка
+                  <select
+                    value={csvEncoding}
+                    onChange={(event) => setCsvEncoding(event.target.value)}
                   >
-                    <strong>{String(item.originalFilename)}</strong>
-                    <span>
-                      {item.state} · {String(item.uploadedAt)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+                    <option>UTF-8</option>
+                    <option>WINDOWS-1251</option>
+                  </select>
+                </label>
+                <label>
+                  Разделитель
+                  <select
+                    value={csvDelimiter}
+                    onChange={(event) => setCsvDelimiter(event.target.value)}
+                  >
+                    <option value="">Определить однозначно</option>
+                    <option value=",">Запятая</option>
+                    <option value=";">Точка с запятой</option>
+                    <option value="\t">Табуляция</option>
+                  </select>
+                </label>
+              </>
+            )}
+            <button disabled={busy || !file}>
+              {busy ? 'Загрузка…' : 'Загрузить приватно'}
+            </button>
+          </form>
         </section>
-        {run && (
+      )}
+      {read && (
+        <div className={styles.columns}>
           <section className={styles.panel}>
             <div className={styles.panelTitle}>
-              <div>
-                <h2>{String(run.originalFilename)}</h2>
-                <p className={styles.muted}>
-                  {run.state} · версия {run.version} · mapping{' '}
-                  {run.mappingVersion}
-                </p>
-              </div>
+              <h2>Импорты</h2>
               <button
                 className={styles.secondary}
-                onClick={() => void loadRun(run.id)}
+                disabled={busy}
+                onClick={() =>
+                  void loadRuns().catch((error) => setError(error.message))
+                }
               >
-                Перечитать
+                Обновить
               </button>
             </div>
-            <div className={styles.summary}>
-              <span>
-                Строк:{' '}
-                {String(
-                  (run.rowCounts as RecordValue | undefined)?.total ??
-                    rows.length,
-                )}
-              </span>
-              <span>
-                Готово:{' '}
-                {String((run.rowCounts as RecordValue | undefined)?.ready ?? 0)}
-              </span>
-              <span>
-                Применено:{' '}
-                {String(
-                  (run.rowCounts as RecordValue | undefined)?.applied ?? 0,
-                )}
-              </span>
-            </div>
-            <p className={styles.muted}>
-              SHA-256: <code>{String(run.sourceSha256)}</code>
-            </p>
+            {runs.length === 0 ? (
+              <p className={styles.muted}>Пока нет импортов.</p>
+            ) : (
+              <ul className={styles.runList}>
+                {runs.map((item) => (
+                  <li key={item.id}>
+                    <button
+                      className={item.id === run?.id ? styles.selectedRun : ''}
+                      disabled={busy}
+                      onClick={() => {
+                        const switching = item.id !== run?.id;
+                        if (!switching || discardMapping())
+                          void loadRun(item.id, switching);
+                      }}
+                    >
+                      <strong>{String(item.originalFilename)}</strong>
+                      <span>
+                        {item.state} · {String(item.uploadedAt)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
           </section>
-        )}
-      </div>
-      {run && (
+          {run && (
+            <section className={styles.panel}>
+              <div className={styles.panelTitle}>
+                <div>
+                  <h2>{String(run.originalFilename)}</h2>
+                  <p className={styles.muted}>
+                    {run.state} · версия {run.version} · mapping{' '}
+                    {run.mappingVersion}
+                  </p>
+                </div>
+                <button
+                  className={styles.secondary}
+                  disabled={busy}
+                  onClick={() => void loadRun(run.id)}
+                >
+                  Перечитать
+                </button>
+              </div>
+              <div className={styles.summary}>
+                <span>
+                  Строк:{' '}
+                  {String(
+                    (run.rowCounts as RecordValue | undefined)?.total ??
+                      rows.length,
+                  )}
+                </span>
+                <span>
+                  Готово:{' '}
+                  {String(
+                    (run.rowCounts as RecordValue | undefined)?.ready ?? 0,
+                  )}
+                </span>
+                <span>
+                  Применено:{' '}
+                  {String(
+                    (run.rowCounts as RecordValue | undefined)?.applied ?? 0,
+                  )}
+                </span>
+              </div>
+              <p className={styles.muted}>
+                SHA-256: <code>{String(run.sourceSha256 ?? '—')}</code>
+              </p>
+            </section>
+          )}
+        </div>
+      )}
+      {read && run && (
         <>
           <section className={styles.panel}>
             <div className={styles.panelTitle}>
               <div>
-                <h2>Mapping и предпросмотр</h2>
+                <h2>Сопоставление и предпросмотр</h2>
                 <p className={styles.muted}>
                   Выберите заголовок и назначьте поля. Фиксированные справочники
                   действуют только на этот лист.
                 </p>
               </div>
+              {mappingDirty && (
+                <p role="status">Сохраните изменения перед проверкой строк.</p>
+              )}
               <div className={styles.actions}>
                 <button
                   className={styles.secondary}
-                  disabled={busy}
+                  disabled={busy || !canMap}
                   onClick={() => void saveMapping()}
                 >
                   Сохранить mapping
                 </button>
                 <button
-                  disabled={busy || run.mappingVersion === 0}
+                  disabled={busy || !canPreview}
                   onClick={() => void preview()}
                 >
                   Проверить строки
                 </button>
               </div>
             </div>
-            <div className={styles.sheetGrid}>
+            <fieldset
+              disabled={busy || !canMap}
+              className={styles.sheetGrid}
+              onChange={() => setMappingDirty(true)}
+            >
               {sheets.map((index) => {
                 const sheet = sheetMaps[index];
                 const header = rows.find(
@@ -875,7 +936,7 @@ export default function CatalogImportsWorkspace() {
                   </article>
                 );
               })}
-            </div>
+            </fieldset>
           </section>
           <section className={styles.panel}>
             <div className={styles.panelTitle}>
@@ -917,45 +978,48 @@ export default function CatalogImportsWorkspace() {
                       Проверки: {JSON.stringify(row.validationIssues)}
                     </p>
                   )}
-                <div className={styles.actions}>
-                  {row.candidateState === 'NEW' ||
-                  row.candidateState === 'NO_DEDUP_KEY' ? (
-                    <button
-                      disabled={busy}
-                      onClick={() => void decide(row, 'ACCEPT_CREATE')}
-                    >
-                      Создать DRAFT
-                    </button>
-                  ) : null}
-                  {row.candidateState === 'EXACT_MATCH' ? (
-                    <button
-                      disabled={busy}
-                      onClick={() => void decide(row, 'ACCEPT_REVISION')}
-                    >
-                      Создать DRAFT-редакцию
-                    </button>
-                  ) : null}
-                  {!['APPLIED', 'REJECTED', 'HEADER', 'IGNORED'].includes(
-                    row.candidateState,
-                  ) && (
-                    <>
+                <RowHistory key={row.version} runId={run.id} rowId={row.id} />
+                {canDecide && (
+                  <div className={styles.actions}>
+                    {row.candidateState === 'NEW' ||
+                    row.candidateState === 'NO_DEDUP_KEY' ? (
                       <button
-                        className={styles.secondary}
                         disabled={busy}
-                        onClick={() => void decide(row, 'HOLD')}
+                        onClick={() => void decide(row, 'ACCEPT_CREATE')}
                       >
-                        Отложить
+                        Создать DRAFT
                       </button>
+                    ) : null}
+                    {row.candidateState === 'EXACT_MATCH' ? (
                       <button
-                        className={styles.danger}
                         disabled={busy}
-                        onClick={() => void decide(row, 'REJECT')}
+                        onClick={() => void decide(row, 'ACCEPT_REVISION')}
                       >
-                        Отклонить строку
+                        Создать DRAFT-редакцию
                       </button>
-                    </>
-                  )}
-                </div>
+                    ) : null}
+                    {!['APPLIED', 'REJECTED', 'HEADER', 'IGNORED'].includes(
+                      row.candidateState,
+                    ) && (
+                      <>
+                        <button
+                          className={styles.secondary}
+                          disabled={busy}
+                          onClick={() => void decide(row, 'HOLD')}
+                        >
+                          Отложить
+                        </button>
+                        <button
+                          className={styles.danger}
+                          disabled={busy}
+                          onClick={() => void decide(row, 'REJECT')}
+                        >
+                          Отклонить строку
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
               </article>
             ))}
             {rowCursor && (
@@ -999,4 +1063,69 @@ export default function CatalogImportsWorkspace() {
       };
     });
   }
+}
+
+type Decision = {
+  id: string;
+  action: string;
+  outcome: string;
+  createdAt: string;
+  mappingVersion: number;
+  conflictCode?: string | null;
+};
+function RowHistory({ runId, rowId }: { runId: string; rowId: string }) {
+  const [entries, setEntries] = useState<Decision[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ pageSize: '50' });
+      if (cursor) params.set('cursor', cursor);
+      const { data, meta } = await staffRequest<Page<Decision>>(
+        '/v1/staff/catalog/imports/' +
+          runId +
+          '/rows/' +
+          rowId +
+          '/history?' +
+          params,
+      );
+      setEntries((prior) => [...(prior ?? []), ...data]);
+      setCursor(meta.nextCursor);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'История недоступна.');
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open && !entries && !loading) void load();
+      }}
+    >
+      <summary>История решений</summary>
+      {entries?.length === 0 && <p>Решений пока нет.</p>}
+      {entries?.map((entry) => (
+        <p key={entry.id}>
+          {new Date(entry.createdAt).toLocaleString('ru-RU')} · {entry.action} →{' '}
+          {entry.outcome} · Версия сопоставления {entry.mappingVersion}{' '}
+          {entry.conflictCode}
+        </p>
+      ))}
+      {loading && <p role="status">Загрузка истории…</p>}
+      {error && (
+        <p role="alert">
+          {error} <SessionHelp message={error} />
+        </p>
+      )}
+      {(cursor || error) && (
+        <button type="button" disabled={loading} onClick={() => void load()}>
+          {error ? 'Повторить' : 'Загрузить ещё решения'}
+        </button>
+      )}
+    </details>
+  );
 }
