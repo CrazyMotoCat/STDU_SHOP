@@ -1229,7 +1229,9 @@ async function main() {
                 900,
               );
               await assertProductLayout(page, width);
-              const primary = page.locator('[class*="detailMedia"] img');
+              const primary = page.locator(
+                '[class*="detailMedia"] img:not(dialog img)',
+              );
               assert.ok(
                 await primary.evaluate(
                   (image) => image.complete && image.naturalWidth > 0,
@@ -1272,6 +1274,9 @@ async function main() {
               );
               await page.keyboard.press('Escape');
               await viewer.waitFor({ state: 'hidden' });
+              await page
+                .locator('[class*="detailMedia"] dialog img')
+                .waitFor({ state: 'detached' });
               assert.ok(
                 await enlarge.evaluate((el) => el === document.activeElement),
               );

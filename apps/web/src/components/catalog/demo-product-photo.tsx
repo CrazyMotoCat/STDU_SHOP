@@ -42,7 +42,9 @@ function PhotoViewer({ photo }: { photo: Photo }) {
         ref={dialog}
         className={styles.photoDialog}
         aria-label="Просмотр фотографии"
-        onClose={() => setOpen(false)}
+        onClose={(event) => {
+          if (!event.currentTarget.open) setOpen(false);
+        }}
       >
         <div className={styles.photoToolbar}>
           <button
