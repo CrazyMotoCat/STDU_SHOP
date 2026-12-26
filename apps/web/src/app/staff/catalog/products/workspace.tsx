@@ -1,6 +1,6 @@
 'use client';
 
-import CatalogNavigation from '../navigation';
+import CatalogNavigation, { SessionHelp } from '../navigation';
 
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
@@ -105,17 +105,9 @@ export default function CatalogProductsWorkspace() {
     );
   }
 
-  useEffect(() => {
-    if (!hasLocalChanges) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [hasLocalChanges]);
   const lock = useRef(false);
   const can = (permission: string) => session?.permissions.includes(permission);
-  const read = can('catalog.products.read');
+  const read = !session?.passwordChangeRequired && can('catalog.products.read');
   const edit =
     read && can('catalog.products.write') && can('catalog.references.read');
 
@@ -328,10 +320,10 @@ export default function CatalogProductsWorkspace() {
           )}
         </div>
       </header>
-      <CatalogNavigation current="products" canLeave={confirmDiscard} />
+      <CatalogNavigation current="products" dirty={hasLocalChanges} />
       {error && (
         <p className={styles.error} role="alert">
-          {error}
+          {error} {session && <SessionHelp message={error} />}
         </p>
       )}
       {notice && (
@@ -341,6 +333,8 @@ export default function CatalogProductsWorkspace() {
       )}
       {checking ? (
         <p role="status">Проверка сессии…</p>
+      ) : !session && error.startsWith('HTTP 403.') ? (
+        <p className={styles.panel}>У вашей роли нет доступа к разделу.</p>
       ) : !session ? (
         <section className={styles.loginCard}>
           <h2>Вход сотрудника</h2>

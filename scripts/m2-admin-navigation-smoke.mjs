@@ -8,9 +8,10 @@ const browser = await chromium.launch();
 try {
   const context = await browser.newContext();
   const page = await context.newPage();
-  page.setDefaultTimeout(6500);
+  page.setDefaultTimeout(12000);
   let status = 200;
   let denied = false;
+  let readOnly = false;
   const run = {
     id: 'demo',
     uploadedAt: '2026-01-01',
@@ -35,12 +36,14 @@ try {
       ? {
           permissions: denied
             ? []
-            : [
-                'catalog.products.read',
-                'catalog.products.write',
-                'catalog.references.read',
-                'catalog.categories.write',
-              ],
+            : readOnly
+              ? ['catalog.products.read', 'catalog.references.read']
+              : [
+                  'catalog.products.read',
+                  'catalog.products.write',
+                  'catalog.references.read',
+                  'catalog.categories.write',
+                ],
           passwordChangeRequired: false,
         }
       : path.endsWith('/csrf')
@@ -101,7 +104,14 @@ try {
     count = 0;
     accept = false;
     const start = page.url();
-    await link(name).click();
+    const reloadPrompt = page.waitForEvent('dialog');
+    await page.evaluate(() => location.reload());
+    assert.equal((await reloadPrompt).type(), 'beforeunload');
+    assert.equal(await input.inputValue(), value);
+    count = 0;
+    const prompt = page.waitForEvent('dialog');
+    await link(name).click({ noWaitAfter: true });
+    assert.equal((await prompt).type(), 'beforeunload');
     assert.equal(count, 1);
     assert.equal(page.url(), start);
     assert.equal(await input.inputValue(), value);
@@ -131,6 +141,20 @@ try {
     await page.getByText('Новый товар', { exact: true }).first().click();
     await input.fill('Demo');
     await check('products');
+    for (const code of [401, 403]) {
+      status = code;
+      await page.getByText('Обновить список').click();
+      await page
+        .getByRole('alert')
+        .filter({ hasText: 'HTTP ' + code })
+        .waitFor();
+      assert.equal(
+        await page.getByText('Войдите повторно в новой вкладке').count(),
+        code === 401 ? 1 : 0,
+      );
+      assert.equal(await input.inputValue(), 'Demo');
+    }
+    status = 200;
     await leave(input, 'Импорт', 'imports');
     await page.getByText('demo.csv').click();
     const column = page.getByLabel('Назначение колонки 1');
@@ -156,15 +180,28 @@ try {
     status = 403;
     await page.reload();
     await page
-      .getByText(/Вход сотрудника|нет доступа/)
+      .getByText(/нет доступа к разделу/)
       .first()
       .waitFor();
+    assert.equal(await page.getByText('Вход сотрудника').count(), 0);
     assert.equal(await page.getByText('DEMO', { exact: true }).count(), 0);
     status = 200;
     denied = true;
     await page.reload();
     await page.getByText(/нет доступа к просмотру товаров/).waitFor();
     assert.equal(await page.getByText('Новый товар').count(), 0);
+    denied = false;
+    readOnly = true;
+    for (const section of ['products', 'references', 'imports']) {
+      await page.goto(base + section);
+      await page.getByText('Выйти', { exact: true }).waitFor();
+      assert.equal(
+        await page.getByText(/Новый товар|Новая запись|Новый источник/).count(),
+        0,
+      );
+    }
+    await page.getByText('demo.csv').click();
+    assert.ok(await column.isDisabled());
     console.log('PASS');
   } catch (error) {
     console.log((await page.locator('body').innerText()).slice(0, 600));

@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import { useEffect } from 'react';
 import styles from './navigation.module.css';
 
 const sections = {
@@ -9,11 +9,18 @@ const sections = {
 
 export default function CatalogNavigation({
   current,
-  canLeave,
+  dirty,
 }: {
   current: keyof typeof sections;
-  canLeave: () => boolean;
+  dirty: boolean;
 }) {
+  // Document navigation also protects Back, Forward and refresh.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [dirty]);
   return (
     <nav aria-label="Разделы каталога" className={styles.nav}>
       {Object.entries(sections).map(([id, label]) =>
@@ -22,17 +29,29 @@ export default function CatalogNavigation({
             {label}
           </span>
         ) : (
-          <Link
-            key={id}
-            href={'/staff/catalog/' + id}
-            onNavigate={(event) => {
-              if (!canLeave()) event.preventDefault();
-            }}
-          >
+          <a key={id} href={'/staff/catalog/' + id}>
             {label}
-          </Link>
+          </a>
         ),
       )}
     </nav>
+  );
+}
+
+export function SessionHelp({ message }: { message: string }) {
+  if (!message.startsWith('HTTP 401.')) return null;
+  return (
+    <>
+      {' '}
+      Ввод остался в этой вкладке.{' '}
+      <a
+        href="/staff/catalog/products"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        Войдите повторно в новой вкладке
+      </a>{' '}
+      и повторите действие здесь.
+    </>
   );
 }

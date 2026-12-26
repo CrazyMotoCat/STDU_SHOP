@@ -100,7 +100,7 @@
 }
 .shell button:disabled {
   opacity: 0.55;
-  cursor: wait;
+  cursor: not-allowed;
 }
 .secondary {
   background: #e6f1f2;
@@ -271,4 +271,34 @@ fieldset.sheetGrid {
   padding: 0;
   border: none;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}
+
+.shell :is(input, select, textarea, label, .panel, .actions, .rowData > div) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.shell :is(.actions, .panelTitle, .rowHeading) {
+  flex-wrap: wrap;
+}
+.shell .secondary {
+  background: #e6f1f2;
+  color: #173d47;
+}
+.shell .danger {
+  background: #a63835;
+  color: white;
+}
+.shell .runList button:hover:not(:disabled) span {
+  color: white;
+}
+.shell .runList button:hover:not(:disabled) {
+  color: white;
+}
+@media (max-width: 560px) {
+  .panel {
+    padding: 0.875rem;
+  }
+  .shell :is(input, select, textarea) {
+    font-size: 1rem;
+  }
 }

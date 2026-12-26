@@ -1,6 +1,6 @@
 'use client';
 
-import CatalogNavigation from '../navigation';
+import CatalogNavigation, { SessionHelp } from '../navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { auth, catalog, mutate, request, StaffRequestError } from './api';
 import {
@@ -47,7 +47,9 @@ export default function ReferencesWorkspace() {
   const lock = useRef(false);
   const editorHeading = useRef<HTMLHeadingElement>(null);
   const read =
-    session?.permissions.includes('catalog.references.read') ?? false;
+    (!session?.passwordChangeRequired &&
+      session?.permissions.includes('catalog.references.read')) ??
+    false;
   const section = sections.find((item) => item.kind === kind)!;
   const writable = session?.permissions.includes(section.permission) ?? false;
   const categories = useReferencePages<Reference>(
@@ -96,15 +98,6 @@ export default function ReferencesWorkspace() {
       });
     return () => controller.abort();
   }, []);
-
-  useEffect(() => {
-    if (!dirty) return;
-    function warn(event: BeforeUnloadEvent) {
-      event.preventDefault();
-    }
-    window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [dirty]);
 
   function discardAllowed() {
     return !dirty || window.confirm('Сбросить несохранённые изменения?');
@@ -248,10 +241,10 @@ export default function ReferencesWorkspace() {
           )}
         </div>
       </header>
-      <CatalogNavigation current="references" canLeave={discardAllowed} />
+      <CatalogNavigation current="references" dirty={dirty} />
       {error && (
         <p className={styles.error} role="alert">
-          {error}
+          {error} {session && <SessionHelp message={error} />}
         </p>
       )}
       {notice && (
@@ -261,6 +254,8 @@ export default function ReferencesWorkspace() {
       )}
       {checking ? (
         <p role="status">Проверка сессии…</p>
+      ) : !session && error.startsWith('HTTP 403.') ? (
+        <p className={styles.panel}>У вашей роли нет доступа к разделу.</p>
       ) : !session ? (
         <section className={styles.loginCard}>
           <h2>Вход сотрудника</h2>
@@ -520,7 +515,7 @@ function PageControls({
     <div className={layout.actions}>
       {page.error && (
         <p role="alert" className={styles.error}>
-          {page.error}
+          {page.error} <SessionHelp message={page.error} />
         </p>
       )}
       {page.windowed && (

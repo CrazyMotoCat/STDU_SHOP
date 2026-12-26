@@ -9,6 +9,7 @@ import {
   type Definition,
   type Detail,
 } from './api';
+import { SessionHelp } from '../navigation';
 import styles from '../imports/workspace.module.css';
 import layout from './products.module.css';
 
@@ -329,7 +330,9 @@ export default function ProductEditor({
           <legend>Характеристики</legend>
           {loadError ? (
             <div className={layout.fullWidth}>
-              <p role="alert">{loadError}</p>
+              <p role="alert">
+                {loadError} <SessionHelp message={loadError} />
+              </p>
               <button
                 type="button"
                 onClick={() => {
