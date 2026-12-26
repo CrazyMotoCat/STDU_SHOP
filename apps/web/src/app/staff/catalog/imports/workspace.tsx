@@ -3,6 +3,8 @@
 import CatalogNavigation, { SessionHelp } from '../navigation';
 import {
   request as staffRequest,
+  readAll,
+  type Page,
   auth,
   type PermissionSet,
 } from '../products/api';
@@ -86,7 +88,23 @@ export default function CatalogImportsWorkspace() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const canProcess = write && references;
+  const counts = run?.rowCounts as RecordValue | undefined;
+  const canMap = canProcess && !counts?.applied && !counts?.rejected;
   const [mappingDirty, setMappingDirty] = useState(false);
+  const canDecide =
+    canProcess &&
+    !mappingDirty &&
+    run &&
+    ['PREVIEW_READY', 'PREVIEW_PARTIAL', 'COMPLETED_WITH_ISSUES'].includes(
+      run.state,
+    );
+  const canPreview =
+    canProcess &&
+    !mappingDirty &&
+    run &&
+    run.mappingVersion > 0 &&
+    (run.state === 'MAPPED' || canDecide);
   function discardMapping() {
     return (
       !mappingDirty ||
@@ -114,21 +132,13 @@ export default function CatalogImportsWorkspace() {
       setPermissions(data.passwordChangeRequired ? [] : data.permissions);
   }, []);
   const loadReferences = useCallback(async () => {
-    const [categoryResponse, brandResponse] = await Promise.all([
-      request('/v1/staff/catalog/categories?limit=100'),
-      request('/v1/staff/catalog/brands?limit=100'),
+    const [categories, brands] = await Promise.all([
+      readAll<Reference>('/v1/staff/catalog/categories'),
+      readAll<Reference>('/v1/staff/catalog/brands'),
     ]);
-    setCategories(
-      (getData<Reference[]>(categoryResponse) ?? []).filter(
-        (item) => item.state === 'ACTIVE',
-      ),
-    );
-    setBrands(
-      (getData<Reference[]>(brandResponse) ?? []).filter(
-        (item) => item.state === 'ACTIVE',
-      ),
-    );
-  }, [request]);
+    setCategories(categories.filter((item) => item.state === 'ACTIVE'));
+    setBrands(brands.filter((item) => item.state === 'ACTIVE'));
+  }, []);
 
   const loadRuns = useCallback(async () => {
     const result = getData<Run[]>(
@@ -227,7 +237,8 @@ export default function CatalogImportsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
-    void checkSession(controller.signal)
+    void staffRequest(auth + '/me', { signal: controller.signal })
+      .then(() => checkSession(controller.signal))
       .catch((error) => {
         if (!controller.signal.aborted && error.status !== 401)
           setError(error.message);
@@ -264,6 +275,7 @@ export default function CatalogImportsWorkspace() {
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!file || !discardMapping()) return;
+    const uploadForm = event.currentTarget;
     setBusy(true);
     setError('');
     setMessage('');
@@ -282,6 +294,7 @@ export default function CatalogImportsWorkspace() {
         }),
       );
       setRun(result);
+      uploadForm.reset();
       setFile(null);
       setSheetMaps({});
       setReferenceDraft({});
@@ -345,7 +358,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function saveMapping() {
-    if (!run) return;
+    if (!run || !canMap || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -397,7 +410,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function preview() {
-    if (!run) return;
+    if (!run || !canPreview || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -421,7 +434,7 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function decide(row: Row, action: string) {
-    if (!run) return;
+    if (!run || !canDecide || busy) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -586,6 +599,11 @@ export default function CatalogImportsWorkspace() {
           товаров.
         </p>
       )}
+      {read && write && !references && (
+        <p>
+          Для сопоставления, проверки и решений нужен доступ к справочникам.
+        </p>
+      )}
       {read && write && (
         <section className={styles.panel}>
           <h2>Новый источник</h2>
@@ -593,6 +611,7 @@ export default function CatalogImportsWorkspace() {
             <label>
               CSV или XLSX
               <input
+                disabled={busy}
                 data-testid="import-file"
                 type="file"
                 accept=".csv,.xlsx"
@@ -712,7 +731,7 @@ export default function CatalogImportsWorkspace() {
                 </span>
               </div>
               <p className={styles.muted}>
-                SHA-256: <code>{String(run.sourceSha256)}</code>
+                SHA-256: <code>{String(run.sourceSha256 ?? '—')}</code>
               </p>
             </section>
           )}
@@ -735,15 +754,13 @@ export default function CatalogImportsWorkspace() {
               <div className={styles.actions}>
                 <button
                   className={styles.secondary}
-                  disabled={busy || !write}
+                  disabled={busy || !canMap}
                   onClick={() => void saveMapping()}
                 >
-                  Сохранить сопоставление
+                  Сохранить mapping
                 </button>
                 <button
-                  disabled={
-                    busy || !write || mappingDirty || run.mappingVersion === 0
-                  }
+                  disabled={busy || !canPreview}
                   onClick={() => void preview()}
                 >
                   Проверить строки
@@ -751,7 +768,7 @@ export default function CatalogImportsWorkspace() {
               </div>
             </div>
             <fieldset
-              disabled={busy || !write}
+              disabled={busy || !canMap}
               className={styles.sheetGrid}
               onChange={() => setMappingDirty(true)}
             >
@@ -961,7 +978,8 @@ export default function CatalogImportsWorkspace() {
                       Проверки: {JSON.stringify(row.validationIssues)}
                     </p>
                   )}
-                {write && !mappingDirty && (
+                <RowHistory key={row.version} runId={run.id} rowId={row.id} />
+                {canDecide && (
                   <div className={styles.actions}>
                     {row.candidateState === 'NEW' ||
                     row.candidateState === 'NO_DEDUP_KEY' ? (
@@ -1045,4 +1063,69 @@ export default function CatalogImportsWorkspace() {
       };
     });
   }
+}
+
+type Decision = {
+  id: string;
+  action: string;
+  outcome: string;
+  createdAt: string;
+  mappingVersion: number;
+  conflictCode?: string | null;
+};
+function RowHistory({ runId, rowId }: { runId: string; rowId: string }) {
+  const [entries, setEntries] = useState<Decision[] | null>(null);
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  async function load() {
+    setLoading(true);
+    setError('');
+    try {
+      const params = new URLSearchParams({ pageSize: '50' });
+      if (cursor) params.set('cursor', cursor);
+      const { data, meta } = await staffRequest<Page<Decision>>(
+        '/v1/staff/catalog/imports/' +
+          runId +
+          '/rows/' +
+          rowId +
+          '/history?' +
+          params,
+      );
+      setEntries((prior) => [...(prior ?? []), ...data]);
+      setCursor(meta.nextCursor);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'История недоступна.');
+    } finally {
+      setLoading(false);
+    }
+  }
+  return (
+    <details
+      onToggle={(event) => {
+        if (event.currentTarget.open && !entries && !loading) void load();
+      }}
+    >
+      <summary>История решений</summary>
+      {entries?.length === 0 && <p>Решений пока нет.</p>}
+      {entries?.map((entry) => (
+        <p key={entry.id}>
+          {new Date(entry.createdAt).toLocaleString('ru-RU')} · {entry.action} →{' '}
+          {entry.outcome} · Версия сопоставления {entry.mappingVersion}{' '}
+          {entry.conflictCode}
+        </p>
+      ))}
+      {loading && <p role="status">Загрузка истории…</p>}
+      {error && (
+        <p role="alert">
+          {error} <SessionHelp message={error} />
+        </p>
+      )}
+      {(cursor || error) && (
+        <button type="button" disabled={loading} onClick={() => void load()}>
+          {error ? 'Повторить' : 'Загрузить ещё решения'}
+        </button>
+      )}
+    </details>
+  );
 }

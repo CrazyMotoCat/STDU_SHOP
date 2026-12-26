@@ -16,12 +16,22 @@ try {
     id: 'demo',
     uploadedAt: '2026-01-01',
     originalFilename: 'demo.csv',
-    state: 'UPLOADED',
+    state: 'SOURCE_READY',
+    sourceSha256: 'a1'.repeat(32),
     version: 1,
     mappingVersion: 0,
   };
+  const workbook = {
+    ...run,
+    id: 'book',
+    originalFilename: 'demo.xlsx',
+    mappingVersion: 1,
+    state: 'PREVIEW_PARTIAL',
+  };
+  let noReferences = false;
   const product = {
     id: 'example',
+    revisionHistory: [],
     slug: 'example',
     publicationState: 'PUBLISHED',
     originalPartNumber: 'DEMO',
@@ -32,40 +42,76 @@ try {
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
     if (!path.startsWith('/fixture/')) return route.continue();
-    const data = path.endsWith('/permissions')
-      ? {
-          permissions: denied
-            ? []
-            : readOnly
-              ? ['catalog.products.read', 'catalog.references.read']
-              : [
-                  'catalog.products.read',
-                  'catalog.products.write',
-                  'catalog.references.read',
-                  'catalog.categories.write',
-                ],
-          passwordChangeRequired: false,
-        }
-      : path.endsWith('/csrf')
-        ? { token: 'fixture' }
-        : path.endsWith('/imports')
-          ? [run]
-          : path.endsWith('/demo')
-            ? run
-            : path.endsWith('/rows')
-              ? [
-                  {
-                    id: 'one',
-                    sourceRowNumber: 1,
-                    sheetIndex: 0,
-                    sourceCells: [{ columnIndex: 0, value: 'Название' }],
-                  },
-                ]
-              : path.endsWith('/products')
-                ? [product]
-                : path.endsWith('/example')
-                  ? product
-                  : [];
+    if (path.endsWith('/history'))
+      return route.fulfill({
+        json: {
+          data: [
+            {
+              id: 'review',
+              action: 'HOLD',
+              outcome: 'HELD',
+              createdAt: '2026-01-02',
+              mappingVersion: 1,
+            },
+          ],
+          meta: { nextCursor: null },
+        },
+      });
+    const data = path.endsWith('/book')
+      ? workbook
+      : path.endsWith('/permissions')
+        ? {
+            permissions: noReferences
+              ? ['catalog.products.read', 'catalog.products.write']
+              : denied
+                ? []
+                : readOnly
+                  ? ['catalog.products.read', 'catalog.references.read']
+                  : [
+                      'catalog.products.read',
+                      'catalog.products.write',
+                      'catalog.references.read',
+                      'catalog.categories.write',
+                    ],
+            passwordChangeRequired: false,
+          }
+        : path.endsWith('/csrf')
+          ? { token: 'fixture' }
+          : path.endsWith('/imports')
+            ? [run, workbook]
+            : path.endsWith('/demo')
+              ? run
+              : path.endsWith('/rows')
+                ? [
+                    {
+                      id: 'one',
+                      candidateState: 'HEADER',
+                      sheetName: path.includes('/book/') ? 'Лист 1' : null,
+                      sourceRowNumber: 1,
+                      sheetIndex: 0,
+                      sourceCells: [{ columnIndex: 0, value: 'Название' }],
+                      normalizedCandidate: null,
+                      version: 1,
+                    },
+                    {
+                      id: 'bad',
+                      version: 2,
+                      sheetIndex: 0,
+                      sourceRowNumber: 2,
+                      sheetName: path.includes('/book/') ? 'Лист 1' : null,
+                      sourceCells: [{ columnIndex: 0, value: '' }],
+                      candidateState: 'INVALID',
+                      validationIssues: [
+                        { field: 'displayName', code: 'REQUIRED' },
+                      ],
+                      normalizedCandidate: null,
+                    },
+                  ]
+                : path.endsWith('/products')
+                  ? [product]
+                  : path.endsWith('/example')
+                    ? product
+                    : [];
     return route.fulfill({
       status,
       json: { data, meta: { nextCursor: null } },
@@ -91,6 +137,7 @@ try {
       console.log(section, width, overflow);
       if (process.env.M2_SCREENSHOTS)
         await page.screenshot({
+          style: 'nextjs-portal {display:none!important}',
           fullPage: true,
           path:
             process.env.M2_SCREENSHOTS + '/' + section + '-' + width + '.png',
@@ -119,6 +166,7 @@ try {
     await link(name).click({ modifiers: ['Control'] });
     const tab = await popup;
     await tab.waitForURL(base + target);
+    await tab.getByRole('navigation', { name: 'Разделы каталога' }).waitFor();
     await tab.close();
     await page.bringToFront();
     assert.equal(await input.inputValue(), value);
@@ -130,7 +178,11 @@ try {
     assert.equal(count, 2);
   }
   try {
-    await page.goto(base + 'references');
+    // Warm lazy Next dev routes before testing browser unload dialogs.
+    for (const section of ['products', 'imports', 'references']) {
+      await page.goto(base + section);
+      await page.getByText('Выйти', { exact: true }).waitFor();
+    }
     await page.getByText('Новая запись', { exact: true }).click();
     const input = page
       .locator('form input:not([type=hidden]):not([type=checkbox])')
@@ -158,11 +210,31 @@ try {
     await leave(input, 'Импорт', 'imports');
     await page.getByText('demo.csv').click();
     const column = page.getByLabel('Назначение колонки 1');
+    await page.getByText(/REQUIRED/).waitFor();
+    await page.getByText('demo.xlsx').click();
+    await page.getByText('Лист 1 · Лист 1').waitFor();
+    await page.getByText(/REQUIRED/).waitFor();
+    assert.equal(await page.getByText('Создать DRAFT').count(), 0);
+    await page.getByText('История решений').last().click();
+    await page.getByText(/HOLD → HELD/).waitFor();
+    await column.selectOption('displayName');
+    assert.ok(await page.getByText('Проверить строки').isDisabled());
+    assert.equal(await page.getByText('Отклонить строку').count(), 0);
+    await page.getByText('demo.csv').click();
+    await page.getByText('Лист 1 · CSV').waitFor();
     await column.selectOption('displayName');
     await check('imports');
     await leave(column, 'Товары', 'products');
     await page.getByText('DEMO', { exact: true }).first().click();
-    await page.locator('a[href="/catalog/product/example"]').waitFor();
+    const card = page.locator('a[href="/catalog/product/example"]');
+    await context.route(origin + '/catalog/product/example', (route) =>
+      route.fulfill({ contentType: 'text/html', body: '<h1>Образец</h1>' }),
+    );
+    const opened = context.waitForEvent('page');
+    await card.click();
+    const publicPage = await opened;
+    await publicPage.waitForURL(origin + '/catalog/product/example');
+    await publicPage.close();
     for (const section of ['imports', 'products', 'references']) {
       await page.goto(base + section);
       await nav.locator('[aria-current=page]').waitFor();
@@ -202,6 +274,12 @@ try {
     }
     await page.getByText('demo.csv').click();
     assert.ok(await column.isDisabled());
+    noReferences = true;
+    await page.reload();
+    await page.getByText('demo.xlsx').click();
+    assert.ok(await column.isDisabled());
+    assert.ok(await page.getByText('Проверить строки').isDisabled());
+    assert.equal(await page.getByText('Отклонить строку').count(), 0);
     console.log('PASS');
   } catch (error) {
     console.log((await page.locator('body').innerText()).slice(0, 600));
