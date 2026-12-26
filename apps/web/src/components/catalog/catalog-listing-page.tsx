@@ -5,6 +5,7 @@ import { catalogTestSiteEnabled } from '../../lib/catalog/test-site-config';
 import { notFound } from 'next/navigation';
 import type { PageSearchParams } from '../../lib/catalog/query';
 import {
+  browseCategoryHref,
   categoryAncestorsFromSearchParams,
   firstValue,
   hrefWithQuery,
@@ -149,18 +150,15 @@ export async function CatalogListingPage({
       {categoryNames.length ? (
         <CatalogBreadcrumbs
           items={[
-            { label: 'Каталог', href: '/catalog' },
+            { label: 'Каталог', href: browseCategoryHref([], searchParams) },
             ...path.map((category, index) => ({
               label: category.name,
               href:
                 index < path.length - 1
-                  ? `/catalog/category/${encodeURIComponent(category.slug)}?${new URLSearchParams(
-                      path
-                        .slice(0, index)
-                        .map(
-                          ({ slug }) => ['ancestor', slug] as [string, string],
-                        ),
-                    ).toString()}`
+                  ? browseCategoryHref(
+                      path.slice(0, index + 1).map(({ slug }) => slug),
+                      searchParams,
+                    )
                   : undefined,
             })),
           ]}
@@ -173,6 +171,7 @@ export async function CatalogListingPage({
               categories={categories.data.data}
               path={path.map(({ slug }) => slug)}
               nextCursor={categories.data.meta.nextCursor}
+              total={products.ok ? products.data.meta.total : undefined}
               searchParams={searchParams}
               heading={
                 currentCategory
@@ -188,7 +187,7 @@ export async function CatalogListingPage({
             }
           />
         )}
-        <div className={styles.browseBand}>
+        <div className={styles.browseBand} id="catalog-selection" tabIndex={-1}>
           <CatalogFilterPanel
             activeCount={activeCount}
             key={JSON.stringify([pathname, searchParams])}

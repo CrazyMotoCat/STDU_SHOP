@@ -65,6 +65,18 @@ export function categoryHref(slugs: string[]) {
   return query ? `${pathname}?${query}` : pathname;
 }
 
+// A new category has its own attribute definitions, ancestry and cursors.
+export function browseCategoryHref(slugs: string[], params: PageSearchParams) {
+  const path = categoryHref(slugs);
+  const query = new URLSearchParams();
+  for (const key of ['q', 'brandSlug', 'view', 'sort', 'pageSize']) {
+    const value = firstValue(params, key);
+    if (value) query.set(key, value);
+  }
+  if (!query.size) return path;
+  return path + (path.includes('?') ? '&' : '?') + query.toString();
+}
+
 export type ProductSort = NonNullable<
   NonNullable<
     operations['searchPublicCatalogProducts']['parameters']['query']

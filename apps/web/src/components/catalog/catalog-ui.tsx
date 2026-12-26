@@ -14,6 +14,7 @@ import type {
 } from '../../lib/catalog/api';
 import { formatAttributeValue } from '../../lib/catalog/api';
 import {
+  browseCategoryHref,
   categoryHref,
   productLinkSuffix,
   hrefWithQuery,
@@ -116,12 +117,14 @@ export function CategoryCollection({
   path,
   nextCursor,
   searchParams,
+  total,
   heading = 'Категории оборудования',
 }: {
   categories: PublicCategory[];
   path: string[];
   nextCursor: string | null;
   searchParams: PageSearchParams;
+  total?: number;
   heading?: string;
 }) {
   return (
@@ -134,15 +137,28 @@ export function CategoryCollection({
           <p className={styles.eyebrow}>НАВИГАЦИЯ ПО КАТАЛОГУ</p>
           <h2 id="category-heading">{heading}</h2>
         </div>
-        <span className={styles.sectionIndex}>РАЗДЕЛЫ КАТАЛОГА</span>
+        <div className={styles.catalogShortcuts}>
+          <a href="#catalog-selection">К подбору ↓</a>
+          {total !== undefined && (
+            <a href="#products-heading">К результатам ({total}) ↓</a>
+          )}
+        </div>
       </div>
+      {searchParams.filter && categories.length > 0 && (
+        <p className={styles.inlineNote}>
+          При смене раздела технические фильтры сбросятся.
+        </p>
+      )}
       {categories.length ? (
         <ul className={styles.categoryGrid}>
           {categories.map((category, index) => (
             <li key={category.slug}>
               <Link
                 className={styles.categoryCard}
-                href={categoryHref([...path, category.slug])}
+                href={browseCategoryHref(
+                  [...path, category.slug],
+                  searchParams,
+                )}
               >
                 <span className={styles.categoryNumber}>
                   {String(index + 1).padStart(2, '0')}
@@ -157,9 +173,7 @@ export function CategoryCollection({
                   </svg>
                 </span>
                 <span className={styles.categoryName}>{category.name}</span>
-                <span className={styles.categoryArrow} aria-hidden="true">
-                  ↗
-                </span>
+                <span className={styles.categoryArrow} aria-hidden="true" />
               </Link>
             </li>
           ))}
@@ -176,7 +190,7 @@ export function CategoryCollection({
             path.length ? categoryHref(path).split('?')[0]! : '/catalog',
             searchParams,
             { categoryCursor: nextCursor },
-            { omit: ['categoryCursor'], resetPage: true },
+            { omit: ['categoryCursor'] },
           )}
         >
           Загрузить следующую страницу категорий{' '}
@@ -531,7 +545,7 @@ export function ProductSearchForm({
             aria-label="Поиск по каталогу"
             maxLength={128}
             name="q"
-            placeholder="Название, артикул, бренд, параметр"
+            placeholder="Название, артикул или бренд"
             type="search"
             defaultValue={query.q ?? ''}
           />
@@ -890,7 +904,9 @@ export function CatalogResults({
     >
       <div className={styles.resultsHeader}>
         <div>
-          <h2 id="products-heading">Оборудование</h2>
+          <h2 id="products-heading" tabIndex={-1}>
+            Оборудование
+          </h2>
           <p className={styles.resultCount}>
             Найдено: {meta.total} · страница {meta.page} из{' '}
             {Math.max(meta.totalPages, 1)}
@@ -915,8 +931,9 @@ export function CatalogResults({
           href={resetHref}
           linkLabel="Показать без фильтров"
         >
-          Измените запрос или сбросьте фильтры, чтобы увидеть опубликованные
-          товары.
+          {searchParams.q
+            ? 'Проверьте артикул или попробуйте часть названия без числовых характеристик.'
+            : 'Измените условия или сбросьте фильтры, чтобы увидеть опубликованные товары.'}
         </EmptyCatalog>
       )}
       {meta.totalPages > 1 ? (

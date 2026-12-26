@@ -318,6 +318,30 @@ async function captureAndCheck(page, url, name, width, height) {
   assert.equal(response?.status(), 200, `${url} must render successfully.`);
   assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
   assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+  const overlapping = await page
+    .locator('[class*="categoryCard"]')
+    .evaluateAll((cards) =>
+      cards.some((card) => {
+        const icon = card
+          .querySelector('[class*="categoryVisual"]')
+          ?.getBoundingClientRect();
+        const label = card
+          .querySelector('[class*="categoryName"]')
+          ?.getBoundingClientRect();
+        return (
+          icon &&
+          label &&
+          icon.width > 0 &&
+          icon.bottom > label.top &&
+          icon.left < label.right
+        );
+      }),
+    );
+  assert.equal(
+    overlapping,
+    false,
+    `Category icon overlaps the label at ${width}px`,
+  );
   const dimensions = await page.evaluate(() => ({
     viewport: innerWidth,
     document: document.documentElement.scrollWidth,
@@ -816,6 +840,47 @@ async function main() {
             .waitFor();
 
           const categoryUrl = `${baseUrl}/catalog/category/breakers?ancestor=switchgear`;
+          await page.goto(
+            `${baseUrl}/catalog/category/switchgear?q=ACB-100&brandSlug=acme-electric&view=list&sort=name_desc&pageSize=12&page=2&includeDescendants=false&filter=rated_current%3Agte%3A50&debug=discard`,
+            { waitUntil: 'networkidle' },
+          );
+          await page.getByRole('link', { name: /К подбору ↓/ }).click();
+          await page.waitForURL(/#catalog-selection$/);
+          await page
+            .locator('a[href^="/catalog/category/breakers?"]')
+            .filter({ hasText: breakers.name })
+            .first()
+            .click();
+          await page.waitForURL(
+            (url) => url.pathname === '/catalog/category/breakers',
+          );
+          const childQuery = new URL(page.url()).searchParams;
+          assert.equal(childQuery.get('ancestor'), 'switchgear');
+          assert.equal(childQuery.get('q'), 'ACB-100');
+          assert.equal(childQuery.get('brandSlug'), 'acme-electric');
+          assert.equal(childQuery.get('view'), 'list');
+          assert.equal(childQuery.get('sort'), 'name_desc');
+          assert.equal(childQuery.get('pageSize'), '12');
+          for (const key of [
+            'page',
+            'filter',
+            'categorySlug',
+            'includeDescendants',
+            'debug',
+          ])
+            assert.equal(childQuery.has(key), false);
+          await page
+            .getByRole('navigation', { name: 'Навигационная цепочка' })
+            .getByRole('link', { name: categories[0].name })
+            .click();
+          await page.waitForURL(
+            (url) => url.pathname === '/catalog/category/switchgear',
+          );
+          const parentQuery = new URL(page.url()).searchParams;
+          assert.equal(parentQuery.has('ancestor'), false);
+          assert.equal(parentQuery.get('q'), 'ACB-100');
+          await page.getByRole('link', { name: /К результатам \(1\)/ }).click();
+          await page.waitForURL(/#products-heading$/);
           const navCase =
             categoryUrl +
             '&view=table&q=ACB-100&brandSlug=acme-electric&includeDescendants=false&filter=rated_current%3Agte%3A50&filter=rated_current%3Alte%3A125&debug=discard';
