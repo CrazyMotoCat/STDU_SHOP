@@ -102,3 +102,30 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.rows {
+  max-height: min(65vh, 44rem);
+  overflow: auto;
+  padding: 0.2rem;
+}
+.rows button:hover:not(:disabled) {
+  color: white;
+}
+.hint {
+  color: #52616d;
+  font-size: 0.9rem;
+  margin: 0.25rem 0;
+}
+.editor summary {
+  color: #11636b;
+  padding: 0.6rem 0;
+}
+.workspace h2:focus {
+  outline: none;
+  scroll-margin-top: 1rem;
+}
+@media (max-width: 850px) {
+  .rows {
+    max-height: 14rem;
+  }
+}
