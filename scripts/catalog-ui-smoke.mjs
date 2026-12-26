@@ -783,6 +783,51 @@ async function main() {
             .waitFor();
 
           const categoryUrl = `${baseUrl}/catalog/category/breakers?ancestor=switchgear`;
+          const navCase =
+            categoryUrl +
+            '&view=table&q=ACB-100&brandSlug=acme-electric&includeDescendants=false&filter=rated_current%3Agte%3A50&filter=rated_current%3Alte%3A125&debug=discard';
+          await page.goto(navCase, { waitUntil: 'domcontentloaded' });
+          const openProduct = page.getByRole('link', {
+            name: 'Автоматический выключатель ACB-100',
+            exact: true,
+          });
+          await openProduct.click();
+          const back = page.getByRole('link', { name: /К результатам поиска/ });
+          await back.waitFor();
+          assert.equal(new URL(page.url()).searchParams.has('debug'), false);
+          await back.click();
+          await page.waitForURL(/#products-heading$/);
+          const restored = new URL(page.url());
+          assert.equal(restored.pathname, '/catalog/category/breakers');
+          assert.equal(restored.searchParams.get('ancestor'), 'switchgear');
+          assert.equal(restored.searchParams.get('q'), 'ACB-100');
+          assert.equal(restored.searchParams.get('brandSlug'), 'acme-electric');
+          assert.equal(restored.searchParams.get('view'), 'table');
+          assert.deepEqual(restored.searchParams.getAll('filter'), [
+            'rated_current:gte:50',
+            'rated_current:lte:125',
+          ]);
+          await page
+            .getByRole('link', { name: 'Снять условие: rated_current ≥ 50' })
+            .click();
+          await page.waitForURL(
+            (url) => url.searchParams.getAll('filter').length === 1,
+          );
+          assert.deepEqual(new URL(page.url()).searchParams.getAll('filter'), [
+            'rated_current:lte:125',
+          ]);
+          await page.goto(categoryUrl + '&view=list&q=no-such-item', {
+            waitUntil: 'domcontentloaded',
+          });
+          await page
+            .getByRole('link', { name: /Показать без фильтров/ })
+            .click();
+          await page.waitForURL((url) => !url.searchParams.has('q'));
+          assert.equal(
+            new URL(page.url()).pathname,
+            '/catalog/category/breakers',
+          );
+          assert.equal(new URL(page.url()).searchParams.get('view'), 'list');
           await page.goto(`${baseUrl}/catalog/category/breakers`, {
             waitUntil: 'networkidle',
           });

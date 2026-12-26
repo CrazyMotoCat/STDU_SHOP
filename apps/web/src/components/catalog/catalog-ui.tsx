@@ -15,6 +15,7 @@ import type {
 import { formatAttributeValue } from '../../lib/catalog/api';
 import {
   categoryHref,
+  productLinkSuffix,
   hrefWithQuery,
   type PageSearchParams,
   type ProductSort,
@@ -252,7 +253,8 @@ function ProductMedia({
   );
 }
 
-function ProductIdentity({ product }: { product: PublicProductCard }) {
+type ListingItemProps = { product: PublicProductCard; suffix: string };
+function ProductIdentity({ product, suffix }: ListingItemProps) {
   return (
     <div className={styles.productIdentity}>
       <div className={styles.productKicker}>
@@ -260,7 +262,9 @@ function ProductIdentity({ product }: { product: PublicProductCard }) {
         <span>{product.category.name}</span>
       </div>
       <h3 className={styles.productName}>
-        <Link href={`/catalog/product/${encodeURIComponent(product.slug)}`}>
+        <Link
+          href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
+        >
           {product.displayName}
         </Link>
       </h3>
@@ -305,17 +309,17 @@ function PriceDisplay({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductTile({ product }: { product: PublicProductCard }) {
+function ProductTile({ product, suffix }: ListingItemProps) {
   return (
     <article className={styles.productTile}>
       <ProductMedia product={product} />
       <div className={styles.productTileBody}>
-        <ProductIdentity product={product} />
+        <ProductIdentity product={product} suffix={suffix} />
         <div className={styles.productTileFooter}>
           <PriceDisplay product={product} />
           <Link
             className={styles.detailsLink}
-            href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+            href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
           >
             Технические данные <span aria-hidden="true">→</span>
           </Link>
@@ -325,15 +329,15 @@ function ProductTile({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductListItem({ product }: { product: PublicProductCard }) {
+function ProductListItem({ product, suffix }: ListingItemProps) {
   return (
     <article className={styles.productListItem}>
       <ProductMedia compact product={product} />
-      <ProductIdentity product={product} />
+      <ProductIdentity product={product} suffix={suffix} />
       <PriceDisplay product={product} />
       <Link
         className={styles.detailsLink}
-        href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+        href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
       >
         Открыть <span aria-hidden="true">→</span>
       </Link>
@@ -341,7 +345,13 @@ function ProductListItem({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductTable({ products }: { products: PublicProductCard[] }) {
+function ProductTable({
+  products,
+  suffix,
+}: {
+  products: PublicProductCard[];
+  suffix: string;
+}) {
   return (
     <div
       className={styles.tableScroll}
@@ -367,7 +377,7 @@ function ProductTable({ products }: { products: PublicProductCard[] }) {
               <td>
                 <Link
                   className={styles.tableProductLink}
-                  href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+                  href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
                 >
                   {product.displayName}
                 </Link>
@@ -406,18 +416,25 @@ function ProductTable({ products }: { products: PublicProductCard[] }) {
 }
 
 export function ProductCollection({
+  suffix = '',
   products,
   view,
 }: {
   products: PublicProductCard[];
+  suffix?: string;
   view: 'grid' | 'list' | 'table';
 }) {
-  if (view === 'table') return <ProductTable products={products} />;
+  if (view === 'table')
+    return <ProductTable products={products} suffix={suffix} />;
   if (view === 'list')
     return (
       <div className={styles.productList}>
         {products.map((product) => (
-          <ProductListItem key={product.slug} product={product} />
+          <ProductListItem
+            key={product.slug}
+            product={product}
+            suffix={suffix}
+          />
         ))}
       </div>
     );
@@ -432,7 +449,7 @@ export function ProductCollection({
       }`}
     >
       {products.map((product) => (
-        <ProductTile key={product.slug} product={product} />
+        <ProductTile key={product.slug} product={product} suffix={suffix} />
       ))}
     </div>
   );
@@ -809,6 +826,7 @@ export function ProductPagination({
 }
 
 export function CatalogResults({
+  resetHref,
   products,
   meta,
   pathname,
@@ -816,6 +834,7 @@ export function CatalogResults({
 }: {
   products: PublicProductCard[];
   meta: components['schemas']['PublicPageMeta'];
+  resetHref: string;
   pathname: string;
   searchParams: PageSearchParams;
 }) {
@@ -841,9 +860,17 @@ export function CatalogResults({
       </div>
       <ComparisonSummary />
       {products.length ? (
-        <ProductCollection products={products} view={requestedView} />
+        <ProductCollection
+          products={products}
+          view={requestedView}
+          suffix={productLinkSuffix(pathname, searchParams)}
+        />
       ) : (
-        <EmptyCatalog title="Ничего не найдено">
+        <EmptyCatalog
+          title="Ничего не найдено"
+          href={resetHref}
+          linkLabel="Показать без фильтров"
+        >
           Измените запрос или сбросьте фильтры, чтобы увидеть опубликованные
           товары.
         </EmptyCatalog>
@@ -859,7 +886,13 @@ export function CatalogResults({
   );
 }
 
-export function ProductDetailView({ product }: { product: PublicProduct }) {
+export function ProductDetailView({
+  product,
+  backHref,
+}: {
+  product: PublicProduct;
+  backHref?: string;
+}) {
   const categoryLink = categoryHref([product.category.slug]);
   const brand = product.brand?.name.trim();
   const manufacturer = product.manufacturerName?.trim();
@@ -885,6 +918,11 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
         ]}
       />
       <main id="main" className={styles.content}>
+        {backHref && (
+          <Link className={styles.detailsLink} href={backHref}>
+            ← К результатам поиска
+          </Link>
+        )}
         <div className={styles.productDetailHeader}>
           <section
             className={styles.detailIdentity}

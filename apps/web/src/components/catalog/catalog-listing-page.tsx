@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { ActiveFilters } from './active-filters';
 import { CatalogFilterPanel } from './catalog-filter-panel';
 import { catalogTestSiteEnabled } from '../../lib/catalog/test-site-config';
 import { notFound } from 'next/navigation';
@@ -188,7 +189,10 @@ export async function CatalogListingPage({
           />
         )}
         <div className={styles.browseBand}>
-          <CatalogFilterPanel activeCount={activeCount}>
+          <CatalogFilterPanel
+            activeCount={activeCount}
+            key={JSON.stringify([pathname, searchParams])}
+          >
             <div className={styles.filterPanelHeading}>
               <p className={styles.eyebrow}>БЫСТРЫЙ ПОДБОР</p>
               <h2>Поиск и фильтры</h2>
@@ -250,8 +254,14 @@ export async function CatalogListingPage({
             ) : null}
           </CatalogFilterPanel>
           <div>
+            <ActiveFilters
+              params={searchParams}
+              pathname={pathname}
+              brands={brands}
+            />
             {products.ok ? (
               <CatalogResults
+                resetHref={resetHref}
                 products={products.data.data}
                 meta={products.data.meta}
                 pathname={pathname}

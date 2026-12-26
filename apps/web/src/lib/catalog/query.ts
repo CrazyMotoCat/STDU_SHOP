@@ -161,3 +161,38 @@ export function technicalFilterHref(
 export function safeProductQueryKeys() {
   return productQueryKeys;
 }
+
+const listingKeys = [...productQueryKeys, 'view', 'ancestor', 'categoryCursor'];
+
+// Only copy catalog state. Never accept a URL as the return destination.
+export function listingQuery(params: PageSearchParams) {
+  const values = new URLSearchParams();
+  for (const name of listingKeys) {
+    for (const value of valuesFor(params, name)) values.append(name, value);
+  }
+  return values;
+}
+
+export function productLinkSuffix(pathname: string, params: PageSearchParams) {
+  const values = listingQuery(params);
+  const category = pathname.match(
+    /^\/catalog\/category\/([a-z0-9]+(?:-[a-z0-9]+)*)$/,
+  )?.[1];
+  if (category) values.set('fromCategory', category);
+  if (!values.size) return '';
+  values.set('from', 'listing');
+  return '?' + values.toString();
+}
+
+export function backToListing(params: PageSearchParams) {
+  if (firstValue(params, 'from') !== 'listing') return undefined;
+  const category = firstValue(params, 'fromCategory');
+  const path =
+    category.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(category)
+      ? categoryHref([category])
+      : '/catalog';
+  const query = listingQuery(params);
+  return (
+    path + (query.size ? '?' + query.toString() : '') + '#products-heading'
+  );
+}

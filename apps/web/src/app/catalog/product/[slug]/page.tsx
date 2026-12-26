@@ -6,7 +6,16 @@ import {
 } from '../../../../components/catalog/catalog-ui';
 import { getPublicProduct } from '../../../../lib/catalog/api';
 
-type RouteProps = { params: Promise<{ slug: string }> };
+import {
+  backToListing,
+  type PageSearchParams,
+} from '../../../../lib/catalog/query';
+import { getPublicSeoConfig } from '../../../../lib/seo';
+
+type RouteProps = {
+  params: Promise<{ slug: string }>;
+  searchParams: Promise<PageSearchParams>;
+};
 
 export async function generateMetadata({
   params,
@@ -21,7 +30,18 @@ export async function generateMetadata({
   }
   if (!result.ok) return { title: 'Карточка оборудования | STDU SHOP' };
   const product = result.data.data;
+  const { origin } = getPublicSeoConfig();
   return {
+    ...(origin
+      ? {
+          alternates: {
+            canonical: new URL(
+              '/catalog/product/' + encodeURIComponent(product.slug),
+              origin,
+            ).href,
+          },
+        }
+      : {}),
     title: `${product.displayName} — ${product.originalPartNumber ?? product.category.name} | STDU SHOP`,
     description:
       product.summary ??
@@ -29,7 +49,10 @@ export async function generateMetadata({
   };
 }
 
-export default async function ProductPage({ params }: RouteProps) {
+export default async function ProductPage({
+  params,
+  searchParams,
+}: RouteProps) {
   const { slug } = await params;
   const result = await getPublicProduct(slug);
   if (
@@ -39,7 +62,10 @@ export default async function ProductPage({ params }: RouteProps) {
     notFound();
   }
   return result.ok ? (
-    <ProductDetailView product={result.data.data} />
+    <ProductDetailView
+      product={result.data.data}
+      backHref={backToListing(await searchParams)}
+    />
   ) : (
     <main id="main" className="container">
       <CatalogError
