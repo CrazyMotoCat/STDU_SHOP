@@ -1,5 +1,7 @@
 'use client';
 
+import CatalogNavigation from '../navigation';
+
 import Link from 'next/link';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {
@@ -293,15 +295,7 @@ export default function CatalogProductsWorkspace() {
           <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Управление товарами</h1>
         </div>
-        <nav className={layout.actions} aria-label="Рабочее место каталога">
-          <Link
-            href="/staff/catalog/imports"
-            onNavigate={(event) => {
-              if (!confirmDiscard()) event.preventDefault();
-            }}
-          >
-            Импорт
-          </Link>
+        <div className={layout.actions}>
           <Link
             href="/catalog"
             onNavigate={(event) => {
@@ -332,8 +326,9 @@ export default function CatalogProductsWorkspace() {
               Выйти
             </button>
           )}
-        </nav>
+        </div>
       </header>
+      <CatalogNavigation current="products" canLeave={confirmDiscard} />
       {error && (
         <p className={styles.error} role="alert">
           {error}

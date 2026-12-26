@@ -265,3 +265,10 @@
     grid-column: auto;
   }
 }
+fieldset.sheetGrid {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+}

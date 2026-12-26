@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import CatalogNavigation from '../navigation';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { auth, catalog, mutate, request, StaffRequestError } from './api';
 import {
@@ -227,15 +227,7 @@ export default function ReferencesWorkspace() {
           <h1>Справочники каталога</h1>
           <p>Категории, бренды и определения характеристик.</p>
         </div>
-        <nav className={layout.actions} aria-label="Навигация каталога">
-          <Link
-            href="/staff/catalog/imports"
-            onNavigate={(event) => {
-              if (!discardAllowed()) event.preventDefault();
-            }}
-          >
-            Импорт каталога
-          </Link>
+        <div className={layout.actions}>
           {session && (
             <button
               disabled={busy}
@@ -254,8 +246,9 @@ export default function ReferencesWorkspace() {
               Выйти
             </button>
           )}
-        </nav>
+        </div>
       </header>
+      <CatalogNavigation current="references" canLeave={discardAllowed} />
       {error && (
         <p className={styles.error} role="alert">
           {error}

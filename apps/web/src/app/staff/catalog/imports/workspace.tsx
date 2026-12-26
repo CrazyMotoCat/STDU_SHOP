@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import CatalogNavigation from '../navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import styles from './workspace.module.css';
 
@@ -87,6 +87,20 @@ export default function CatalogImportsWorkspace() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
 
+  const [mappingDirty, setMappingDirty] = useState(false);
+  function discardMapping() {
+    return (
+      !mappingDirty ||
+      window.confirm('Сбросить несохранённое сопоставление колонок?')
+    );
+  }
+  useEffect(() => {
+    if (!mappingDirty) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [mappingDirty]);
+
   const request = useCallback(
     async (path: string, init: RequestInit = {}) => {
       const headers = new Headers(init.headers);
@@ -148,7 +162,7 @@ export default function CatalogImportsWorkspace() {
   }, [request]);
 
   const loadRun = useCallback(
-    async (id: string) => {
+    async (id: string, switching = false) => {
       setBusy(true);
       setError('');
       try {
@@ -165,8 +179,12 @@ export default function CatalogImportsWorkspace() {
         );
         setRun(selected);
         setRows(listed);
+        if (switching) {
+          setReferenceDraft({});
+          setMappingDirty(false);
+        }
         setSheetMaps((prior) => {
-          const next = { ...prior };
+          const next: Record<number, SheetMap> = switching ? {} : { ...prior };
           for (const row of listed)
             if (!(row.sheetIndex in next))
               next[row.sheetIndex] = {
@@ -277,7 +295,7 @@ export default function CatalogImportsWorkspace() {
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!file) return;
+    if (!file || !discardMapping()) return;
     setBusy(true);
     setError('');
     setMessage('');
@@ -297,6 +315,11 @@ export default function CatalogImportsWorkspace() {
       );
       setRun(result);
       setFile(null);
+      setSheetMaps({});
+      setReferenceDraft({});
+      setMappingDirty(false);
+      setRows([]);
+      setRowCursor(null);
       await Promise.all([loadRuns(), loadRun(result.id)]);
       setMessage(
         'Источник сохранён приватно; его статус безопасности остался UNCHECKED.',
@@ -393,6 +416,7 @@ export default function CatalogImportsWorkspace() {
         }),
       );
       setRun(result);
+      setMappingDirty(false);
       setMessage('Mapping сохранён с контролем версии.');
       await loadRun(run.id);
     } catch (caught) {
@@ -485,6 +509,7 @@ export default function CatalogImportsWorkspace() {
     } finally {
       setBusy(false);
     }
+    setMappingDirty(false);
     setAuthenticated(false);
     setRun(null);
     setRows([]);
@@ -540,8 +565,7 @@ export default function CatalogImportsWorkspace() {
     <main className={styles.shell}>
       <header className={styles.header}>
         <div>
-          <p className={styles.eyebrow}>STDU · CATALOG OPERATIONS</p>
-          <Link href="/staff/catalog/products">Управление товарами</Link>
+          <p className={styles.eyebrow}>SHOP-STDU · РАБОЧЕЕ МЕСТО</p>
           <h1>Ручной импорт</h1>
           <p>
             Загрузка, проверка и поштучные решения. Публикация остаётся
@@ -551,11 +575,14 @@ export default function CatalogImportsWorkspace() {
         <button
           className={styles.secondary}
           disabled={busy}
-          onClick={() => void logout()}
+          onClick={() => {
+            if (discardMapping()) void logout();
+          }}
         >
           Выйти
         </button>
       </header>
+      <CatalogNavigation current="imports" canLeave={discardMapping} />
       {error && (
         <p role="alert" className={styles.error}>
           {error}
@@ -629,7 +656,12 @@ export default function CatalogImportsWorkspace() {
                 <li key={item.id}>
                   <button
                     className={item.id === run?.id ? styles.selectedRun : ''}
-                    onClick={() => void loadRun(item.id)}
+                    disabled={busy}
+                    onClick={() => {
+                      const switching = item.id !== run?.id;
+                      if (!switching || discardMapping())
+                        void loadRun(item.id, switching);
+                    }}
                   >
                     <strong>{String(item.originalFilename)}</strong>
                     <span>
@@ -710,7 +742,11 @@ export default function CatalogImportsWorkspace() {
                 </button>
               </div>
             </div>
-            <div className={styles.sheetGrid}>
+            <fieldset
+              disabled={busy}
+              className={styles.sheetGrid}
+              onChange={() => setMappingDirty(true)}
+            >
               {sheets.map((index) => {
                 const sheet = sheetMaps[index];
                 const header = rows.find(
@@ -875,7 +911,7 @@ export default function CatalogImportsWorkspace() {
                   </article>
                 );
               })}
-            </div>
+            </fieldset>
           </section>
           <section className={styles.panel}>
             <div className={styles.panelTitle}>
