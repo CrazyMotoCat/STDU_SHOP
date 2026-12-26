@@ -725,6 +725,74 @@ async function measureMobilePerformance(browser, baseUrl) {
   }
 }
 
+async function assertDirectionPages(page, baseUrl) {
+  const cases = [
+    [
+      '/panels',
+      ['automation', 'monitoring', 'distribution', 'building-systems'],
+    ],
+    ['/engineering', ['design', 'programming', 'commissioning']],
+  ];
+  for (const [section, slugs] of cases) {
+    await page.goto(new URL(section, baseUrl).href, {
+      waitUntil: 'networkidle',
+    });
+    const main = page.locator('main');
+    const request = main.getByRole('link', { name: 'Открыть форму запроса' });
+    assert.equal(
+      await request.getAttribute('href'),
+      '/request-quote?kind=' + section.slice(1),
+    );
+    for (const slug of slugs) {
+      const href = section + '/' + slug;
+      const link = main.locator(`a[href="${href}"]`);
+      await link.click();
+      await page.waitForURL(new URL(href, baseUrl).href);
+      await page.getByRole('heading', { name: 'Исходные данные' }).waitFor();
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.match(
+        await page
+          .locator('meta[name="robots"]')
+          .last()
+          .getAttribute('content'),
+        /noindex/,
+      );
+      assert.equal(
+        await request.getAttribute('href'),
+        '/request-quote?kind=' + section.slice(1),
+      );
+      await page
+        .getByRole('heading', { name: 'Документация', exact: true })
+        .waitFor();
+      for (const width of [320, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          href + ' overflow ' + width,
+        );
+        if (width !== 768)
+          await page.screenshot({
+            path: resolve(artifacts, `direction-${slug}-${width}.png`),
+            fullPage: true,
+          });
+      }
+      await request.click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === '/request-quote' &&
+          url.searchParams.get('kind') === section.slice(1),
+      );
+      await page.goto(new URL(section, baseUrl).href, {
+        waitUntil: 'networkidle',
+      });
+    }
+    const missing = await fetch(new URL(section + '/not-published', baseUrl));
+    assert.equal(missing.status, 404);
+  }
+}
+
 async function captureAndCheckViewports(page, baseUrl) {
   for (const viewport of [
     ...viewports.slice(0, 2),
@@ -856,6 +924,7 @@ async function main() {
         await assertMenuKeyboardAndPointer(page);
         await assertMobileNavigation(browser, baseUrl);
         await assertEngineeringMobileHero(page, baseUrl);
+        await assertDirectionPages(page, baseUrl);
         await assertShowcaseTouch(browser, baseUrl);
         await captureAndCheckViewports(page, baseUrl);
 

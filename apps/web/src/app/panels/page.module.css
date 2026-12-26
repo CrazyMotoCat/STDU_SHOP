@@ -686,18 +686,24 @@
   line-height: 1.6;
 }
 
-.requestAction button {
+.requestAction .primaryLink {
   width: 100%;
   min-height: 3rem;
-  padding: 0.7rem 1rem;
-  border: 1px solid rgb(213 230 230 / 25%);
-  border-radius: 0.35rem;
-  background: rgb(255 255 255 / 7%);
-  color: #aebfc1;
-  font: inherit;
-  font-size: 0.88rem;
-  font-weight: 700;
-  cursor: not-allowed;
+  justify-content: center;
+  text-align: center;
+}
+.detailLink {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--color-accent);
+  text-underline-offset: 0.2em;
+}
+.detailLink:hover {
+  color: var(--color-accent-hover);
+}
+.detailLink:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 4px;
 }
 
 .requestAction p {
