@@ -1046,11 +1046,68 @@ async function main() {
             await filterForm
               .getByPlaceholder('например voltage')
               .fill('rated_current');
+            const condition = filterForm.getByRole('combobox');
+            await condition.selectOption('range');
+            const lower = filterForm.getByLabel('От', { exact: true });
+            const upper = filterForm.getByLabel('До', { exact: true });
+            const submit = filterForm.getByRole('button', {
+              name: /Применить фильтры/,
+            });
+            await lower.fill('125');
+            await upper.fill('6,50');
+            await submit.click();
+            await filterForm
+              .getByRole('alert')
+              .filter({ hasText: /Верхняя граница/ })
+              .waitFor();
+            await filterForm
+              .locator('input[aria-invalid="true"]:focus')
+              .waitFor();
+            assert.equal(await upper.getAttribute('aria-invalid'), 'true');
+            assert.equal(new URL(page.url()).searchParams.has('filter'), false);
+            await lower.fill('006,50');
+            await upper.fill('125.0');
+            assert.ok(
+              await filterForm
+                .locator('fieldset')
+                .evaluate((el) => el.scrollWidth <= el.clientWidth),
+            );
+            await submit.click();
+            await page.waitForURL(
+              (url) => url.searchParams.getAll('filter').length === 2,
+            );
+            assert.deepEqual(
+              new URL(page.url()).searchParams.getAll('filter'),
+              ['rated_current:gte:6.5', 'rated_current:lte:125'],
+            );
+            await page.waitForLoadState('networkidle');
+            if (width === 320)
+              await page.getByRole('button', { name: /^Фильтры/ }).click();
+            assert.equal(await lower.inputValue(), '6.5');
+            assert.equal(await upper.inputValue(), '125');
+            await lower.fill('');
+            await submit.click();
+            await page.waitForURL(
+              (url) => url.searchParams.getAll('filter').length === 1,
+            );
+            assert.deepEqual(
+              new URL(page.url()).searchParams.getAll('filter'),
+              ['rated_current:lte:125'],
+            );
+            await page.waitForLoadState('networkidle');
+            if (width === 320)
+              await page.getByRole('button', { name: /^Фильтры/ }).click();
+            assert.equal(await lower.inputValue(), '');
+            assert.equal(await upper.inputValue(), '125');
+            await condition.selectOption('eq');
             await filterForm.getByPlaceholder('значение параметра').fill('100');
             await filterForm
               .getByRole('button', { name: /Применить фильтры/ })
               .click();
-            await page.waitForURL(/includeDescendants=false/);
+            await page.waitForURL(
+              (url) =>
+                url.searchParams.get('filter') === 'rated_current:eq:100',
+            );
             await page
               .getByText('Автоматический выключатель ACB-100')
               .first()

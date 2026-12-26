@@ -1,31 +1,16 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { technicalFilterHref } from '../../lib/catalog/query';
+import {
+  buildFilters,
+  emptyFilter,
+  filterLimit,
+  readFilters,
+  type FilterError,
+  type FilterRow,
+} from './technical-filters';
 import styles from './catalog.module.css';
-
-type FilterOperator = 'eq' | 'contains' | 'gte' | 'lte';
-type FilterRow = { code: string; operator: FilterOperator; value: string };
-
-const operators: Array<{ value: FilterOperator; label: string }> = [
-  { value: 'eq', label: 'равно' },
-  { value: 'contains', label: 'содержит текст' },
-  { value: 'gte', label: 'не меньше' },
-  { value: 'lte', label: 'не больше' },
-];
-
-function parseFilter(value: string): FilterRow | undefined {
-  const first = value.indexOf(':');
-  const second = value.indexOf(':', first + 1);
-  if (first < 1 || second < first + 2) return undefined;
-  const operator = value.slice(first + 1, second);
-  if (!operators.some((option) => option.value === operator)) return undefined;
-  return {
-    code: value.slice(0, first),
-    operator: operator as FilterOperator,
-    value: value.slice(second + 1),
-  };
-}
 
 export function TechnicalFilterForm({
   action,
@@ -40,15 +25,30 @@ export function TechnicalFilterForm({
   initialFilters: string[];
   preservedQuery: string;
 }) {
-  const [rows, setRows] = useState<FilterRow[]>(
-    initialFilters
-      .map(parseFilter)
-      .filter((row): row is FilterRow => Boolean(row)),
-  );
-  const [error, setError] = useState('');
+  const [rows, setRows] = useState(() => readFilters(initialFilters));
+  const [error, setError] = useState<FilterError>();
   const [isApplying, setIsApplying] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    function restore() {
+      setIsApplying(false);
+    }
+    window.addEventListener('pageshow', restore);
+    return () => window.removeEventListener('pageshow', restore);
+  }, []);
+
+  function focus(index: number, field: keyof FilterRow) {
+    requestAnimationFrame(() => {
+      const input = form.current?.querySelector<HTMLInputElement>(
+        `[id="tech-${index}-${field}"]`,
+      );
+      (input ?? add.current)?.focus();
+    });
+  }
 
   function update(index: number, patch: Partial<FilterRow>) {
+    setError(undefined);
     setRows((current) =>
       current.map((row, rowIndex) =>
         rowIndex === index ? { ...row, ...patch } : row,
@@ -58,40 +58,15 @@ export function TechnicalFilterForm({
 
   function apply(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setError('');
-    const filters: string[] = [];
-    for (const row of rows) {
-      if (!row.code.trim() && !row.value.trim()) continue;
-      if (!row.code.trim() || !row.value.trim()) {
-        setError(
-          'Заполните код атрибута и значение или удалите пустую строку.',
-        );
-        return;
-      }
-      const filter = `${row.code.trim()}:${row.operator}:${row.value.trim()}`;
-      if (filter.length > 240) {
-        setError('Длина одного фильтра не должна превышать 240 символов.');
-        return;
-      }
-      filters.push(filter);
-    }
-    if (filters.length > 40) {
-      setError('Можно применить не более 40 фильтров.');
+    const result = buildFilters(rows);
+    if ('error' in result) {
+      setError(result.error);
+      focus(result.error.index, result.error.field);
       return;
     }
-    const uniqueKeys = filters.map((filter) => {
-      const first = filter.indexOf(':');
-      const second = filter.indexOf(':', first + 1);
-      return filter.slice(0, second);
-    });
-    if (new Set(uniqueKeys).size !== uniqueKeys.length) {
-      setError('Один код атрибута и оператор можно указать только один раз.');
-      return;
-    }
-
     setIsApplying(true);
     window.location.assign(
-      technicalFilterHref(action, preservedQuery, categorySlug, filters),
+      technicalFilterHref(action, preservedQuery, categorySlug, result.filters),
     );
   }
 
@@ -104,72 +79,140 @@ export function TechnicalFilterForm({
         <p className={styles.eyebrow}>ТОЧНАЯ КАТЕГОРИЯ</p>
         <h3 id="technical-filter-title">Технический фильтр</h3>
         <p>
-          Фильтрация применяется к определениям «{pathLabel}» без наследования.
-          Введите код атрибута из спецификации.
+          Поиск в разделе «{pathLabel}» без подкатегорий. Введите код
+          характеристики из спецификации.
         </p>
       </div>
-      <form onSubmit={apply}>
+      <form ref={form} onSubmit={apply}>
         {rows.length ? (
           <div className={styles.filterRows}>
-            {rows.map((row, index) => (
-              <fieldset className={styles.filterRow} key={index}>
-                <legend className={styles.visuallyHidden}>
-                  Параметр {index + 1}
-                </legend>
-                <label className={styles.field}>
-                  <span>Код</span>
-                  <input
-                    autoComplete="off"
-                    maxLength={64}
-                    onChange={(event) =>
-                      update(index, { code: event.target.value })
-                    }
-                    placeholder="например voltage"
-                    value={row.code}
-                  />
-                </label>
-                <label className={styles.field}>
-                  <span>Условие</span>
-                  <select
-                    onChange={(event) =>
-                      update(index, {
-                        operator: event.target.value as FilterOperator,
-                      })
-                    }
-                    value={row.operator}
+            {rows.map((row, index) => {
+              const issue = error?.index === index ? error : undefined;
+              function inputProps(field: keyof FilterRow) {
+                const invalid = issue?.field === field;
+                return {
+                  id: `tech-${index}-${field}`,
+                  'aria-invalid': invalid,
+                  'aria-describedby': invalid ? 'technical-error' : undefined,
+                };
+              }
+              return (
+                <fieldset className={styles.filterRow} key={index}>
+                  <legend className={styles.visuallyHidden}>
+                    Параметр {index + 1}
+                  </legend>
+                  <label className={styles.field}>
+                    <span>Код</span>
+                    <input
+                      {...inputProps('code')}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      maxLength={80}
+                      onChange={(event) =>
+                        update(index, { code: event.target.value })
+                      }
+                      placeholder="например voltage"
+                      value={row.code}
+                    />
+                  </label>
+                  <label className={styles.field}>
+                    <span>Условие</span>
+                    <select
+                      onChange={(event) => {
+                        const operator = event.target
+                          .value as FilterRow['operator'];
+                        update(index, {
+                          operator,
+                          value:
+                            row.operator === 'range'
+                              ? row.value || row.upper
+                              : row.value,
+                          upper: '',
+                        });
+                      }}
+                      value={row.operator}
+                    >
+                      <option value="eq">Равно</option>
+                      <option value="contains">Содержит текст</option>
+                      <option value="range">Диапазон</option>
+                    </select>
+                  </label>
+                  {row.operator === 'range' ? (
+                    <div className={styles.rangeFields}>
+                      <label className={styles.field}>
+                        <span>От</span>
+                        <input
+                          {...inputProps('value')}
+                          inputMode="decimal"
+                          maxLength={240}
+                          placeholder="мин."
+                          value={row.value}
+                          onChange={(event) =>
+                            update(index, { value: event.target.value })
+                          }
+                        />
+                      </label>
+                      <label className={styles.field}>
+                        <span>До</span>
+                        <input
+                          {...inputProps('upper')}
+                          inputMode="decimal"
+                          maxLength={240}
+                          placeholder="макс."
+                          value={row.upper}
+                          onChange={(event) =>
+                            update(index, { upper: event.target.value })
+                          }
+                        />
+                      </label>
+                      <small>
+                        Границы включены. Можно заполнить только одно поле.
+                      </small>
+                    </div>
+                  ) : (
+                    <label className={styles.field}>
+                      <span>Значение</span>
+                      <input
+                        {...inputProps('value')}
+                        maxLength={240}
+                        onChange={(event) =>
+                          update(index, { value: event.target.value })
+                        }
+                        placeholder="значение параметра"
+                        value={row.value}
+                      />
+                    </label>
+                  )}
+                  <button
+                    aria-label={`Удалить параметр ${index + 1}`}
+                    className={styles.removeFilter}
+                    onClick={() => {
+                      setError(undefined);
+                      setRows((current) =>
+                        current.filter((_, i) => i !== index),
+                      );
+                      focus(
+                        Math.max(0, Math.min(index, rows.length - 2)),
+                        'code',
+                      );
+                    }}
+                    type="button"
                   >
-                    {operators.map((operator) => (
-                      <option key={operator.value} value={operator.value}>
-                        {operator.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className={styles.field}>
-                  <span>Значение</span>
-                  <input
-                    maxLength={180}
-                    onChange={(event) =>
-                      update(index, { value: event.target.value })
-                    }
-                    placeholder="значение параметра"
-                    value={row.value}
-                  />
-                </label>
-                <button
-                  aria-label={`Удалить параметр ${index + 1}`}
-                  className={styles.removeFilter}
-                  onClick={() =>
-                    setRows((current) =>
-                      current.filter((_, rowIndex) => rowIndex !== index),
-                    )
-                  }
-                  type="button"
-                >
-                  ×
-                </button>
-              </fieldset>
-            ))}
+                    ×
+                  </button>
+                  {issue && (
+                    <p
+                      className={styles.formError}
+                      role="alert"
+                      id="technical-error"
+                    >
+                      {issue.message}
+                    </p>
+                  )}
+                </fieldset>
+              );
+            })}
           </div>
         ) : (
           <p className={styles.inlineNote}>
@@ -178,37 +221,32 @@ export function TechnicalFilterForm({
         )}
         <div className={styles.filterActions}>
           <button
+            ref={add}
             className={styles.secondaryButton}
-            disabled={rows.length >= 40}
-            onClick={() =>
-              setRows((current) => [
-                ...current,
-                { code: '', operator: 'eq', value: '' },
-              ])
-            }
+            disabled={rows.length >= filterLimit}
+            onClick={() => {
+              setRows((current) => [...current, emptyFilter]);
+              focus(rows.length, 'code');
+            }}
             type="button"
           >
             Добавить условие
           </button>
-          <button
-            className={styles.applyButton}
-            disabled={isApplying}
-            type="submit"
-          >
-            {isApplying ? 'Загрузка товаров…' : 'Применить фильтры'}{' '}
-            <span aria-hidden="true">{isApplying ? '◌' : '→'}</span>
-          </button>
+          {(rows.length > 0 || initialFilters.length > 0) && (
+            <button
+              className={styles.applyButton}
+              disabled={isApplying}
+              type="submit"
+            >
+              {isApplying
+                ? 'Загрузка товаров…'
+                : rows.length
+                  ? 'Применить фильтры'
+                  : 'Снять технические фильтры'}{' '}
+              <span aria-hidden="true">{isApplying ? '◌' : '→'}</span>
+            </button>
+          )}
         </div>
-        {error ? (
-          <p className={styles.formError} role="alert">
-            {error}
-          </p>
-        ) : null}
-        <p className={styles.formNote}>
-          Поддерживаются: равно для всех типов, текст содержит, числовые не
-          меньше и не больше. При любом фильтре запрос явно ограничивается этой
-          категорией.
-        </p>
       </form>
     </section>
   );
