@@ -82,6 +82,15 @@ const sampleProduct = {
     },
     {
       valueType: 'CatalogAttributeValueBOOLEAN',
+      attributeCode: 'aux_contact',
+      label: 'Вспомогательный контакт',
+      value: false,
+      unitCode: null,
+      unitLabel: null,
+      comparable: true,
+    },
+    {
+      valueType: 'CatalogAttributeValueBOOLEAN',
       attributeCode: 'remote_trip',
       label: 'Дистанционное отключение',
       value: true,
@@ -96,6 +105,7 @@ const sampleProduct = {
       target: {
         ...sampleCards[1],
         displayName: 'Расцепитель для MCB-32',
+        modification: '230 В',
       },
     },
     {
@@ -112,6 +122,8 @@ const longSampleProduct = {
   relations: [],
 };
 const observedQueries = [];
+const observedCategoryQueries = [];
+const observedDetails = [];
 
 async function reservePort() {
   const server = createServer();
@@ -154,6 +166,7 @@ const fixtureServer = createHttpServer((request, response) => {
   }
 
   if (url.pathname === '/v1/public/catalog/categories') {
+    observedCategoryQueries.push(new URLSearchParams(url.searchParams));
     const parent = url.searchParams.get('parentSlug');
     const cursor = url.searchParams.get('cursor');
     if (cursor === 'fixture-category-outage') {
@@ -174,7 +187,10 @@ const fixtureServer = createHttpServer((request, response) => {
 
   if (url.pathname === '/v1/public/catalog/products') {
     observedQueries.push(new URLSearchParams(url.searchParams));
-    if (url.searchParams.get('q') === 'fixture-api-outage') {
+    if (
+      url.searchParams.get('q') === 'fixture-api-outage' ||
+      url.searchParams.get('brandSlug') === 'fixture-brand-outage'
+    ) {
       response.writeHead(503).end();
       return;
     }
@@ -221,6 +237,7 @@ const fixtureServer = createHttpServer((request, response) => {
     return;
   }
 
+  observedDetails.push(url.pathname);
   const demo = demoProducts.find(
     (product) => url.pathname === `/v1/public/catalog/products/${product.slug}`,
   );
@@ -232,6 +249,33 @@ const fixtureServer = createHttpServer((request, response) => {
   const slug = /^\/v1\/public\/catalog\/products\/([^/]+)$/.exec(
     url.pathname,
   )?.[1];
+  if (slug === sampleCards[1].slug) {
+    json(
+      response,
+      envelope(
+        {
+          ...sampleCards[1],
+          summary: null,
+          description: null,
+          relations: [],
+          attributes: [
+            { ...sampleProduct.attributes[0], value: '32' },
+            sampleProduct.attributes[1],
+            {
+              ...sampleProduct.attributes[0],
+              attributeCode: 'frequency',
+              label: 'Частота',
+              value: '50',
+              unitCode: 'Hz',
+              unitLabel: null,
+            },
+          ],
+        },
+        {},
+      ),
+    );
+    return;
+  }
   if (slug === 'invalid-slug') {
     response.writeHead(400).end();
     return;
@@ -281,6 +325,30 @@ async function captureAndCheck(page, url, name, width, height) {
   assert.equal(response?.status(), 200, `${url} must render successfully.`);
   assert.equal(await page.locator('html').getAttribute('lang'), 'ru');
   assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+  const overlapping = await page
+    .locator('[class*="categoryCard"]')
+    .evaluateAll((cards) =>
+      cards.some((card) => {
+        const icon = card
+          .querySelector('[class*="categoryVisual"]')
+          ?.getBoundingClientRect();
+        const label = card
+          .querySelector('[class*="categoryName"]')
+          ?.getBoundingClientRect();
+        return (
+          icon &&
+          label &&
+          icon.width > 0 &&
+          icon.bottom > label.top &&
+          icon.left < label.right
+        );
+      }),
+    );
+  assert.equal(
+    overlapping,
+    false,
+    `Category icon overlaps the label at ${width}px`,
+  );
   const dimensions = await page.evaluate(() => ({
     viewport: innerWidth,
     document: document.documentElement.scrollWidth,
@@ -468,7 +536,10 @@ async function assertTestSiteBoundary() {
                 900,
               );
               await assertProductLayout(page, width);
-              assert.equal(await page.locator('table tbody tr').count(), 20);
+              assert.equal(
+                await page.locator('table tbody th[scope="row"]').count(),
+                20,
+              );
               if ([375, 1440].includes(width))
                 await page.screenshot({
                   path: resolve(screenshots, `${product.slug}-${width}.png`),
@@ -589,6 +660,8 @@ async function main() {
       NEXT_TELEMETRY_DISABLED: '1',
       APP_ENV: 'test',
       CATALOG_TEST_SITE_ENABLED: 'false',
+      PUBLIC_WEB_ORIGIN: 'https://seo-fixture.example',
+      PUBLIC_SITE_INDEXING_ENABLED: 'true',
     },
     quiet: true,
   };
@@ -605,6 +678,55 @@ async function main() {
             viewport: { width: 1440, height: 1000 },
           });
           page.on('pageerror', (error) => pageErrors.push(error.message));
+          // Metadata and body share a render, but not a persistent cache.
+          const detailPath =
+            '/v1/public/catalog/products/' + sampleProduct.slug;
+          for (let render = 0; render < 2; render += 1) {
+            const before = observedDetails.length;
+            const response = await page.request.get(
+              `${baseUrl}/catalog/product/${sampleProduct.slug}`,
+            );
+            assert.equal(response.status(), 200);
+            assert.deepEqual(observedDetails.slice(before), [detailPath]);
+          }
+          const categoryBefore = observedCategoryQueries.length;
+          const categoryResponse = await page.request.get(
+            `${baseUrl}/catalog/category/breakers?ancestor=switchgear`,
+          );
+          assert.equal(categoryResponse.status(), 200);
+          const pathRequests = observedCategoryQueries
+            .slice(categoryBefore)
+            .filter((params) => params.get('pageSize') === '100');
+          assert.deepEqual(
+            pathRequests.map((params) => params.get('parentSlug')),
+            [null, 'switchgear'],
+          );
+          const requestsBeforeSitemap = observedQueries.length;
+          const sitemapResponse = await page.request.get(
+            `${baseUrl}/sitemap.xml`,
+          );
+          assert.equal(sitemapResponse.status(), 200);
+          assert.doesNotMatch(await sitemapResponse.text(), /<loc>/);
+          assert.equal(observedQueries.length, requestsBeforeSitemap);
+          const robotsResponse = await page.request.get(
+            `${baseUrl}/robots.txt`,
+          );
+          assert.equal(robotsResponse.status(), 200);
+          assert.match(await robotsResponse.text(), /Disallow: \/\s*$/m);
+          await page.goto(`${baseUrl}/catalog?view=grid`, {
+            waitUntil: 'networkidle',
+          });
+          assert.equal(
+            await page.locator('link[rel="canonical"]').getAttribute('href'),
+            'https://seo-fixture.example/catalog',
+          );
+          assert.match(
+            (await page
+              .locator('meta[name="robots"]')
+              .last()
+              .getAttribute('content')) ?? '',
+            /noindex/i,
+          );
           await page.goto(`${baseUrl}/catalog`, { waitUntil: 'networkidle' });
           await page
             .getByRole('heading', { name: 'Инженерное оборудование' })
@@ -613,6 +735,82 @@ async function main() {
             .getByText('Автоматический выключатель ACB-100')
             .first()
             .waitFor();
+          const compareButtons = page.getByRole('button', {
+            name: /^Сравнить:/,
+          });
+          await compareButtons.first().click();
+          await page.getByRole('link', { name: 'Открыть сравнение' }).waitFor();
+          await compareButtons.nth(1).click();
+          await page
+            .getByRole('link', { name: 'К сравнению (2)' })
+            .first()
+            .click();
+          await page
+            .getByRole('heading', { name: 'Сравнение оборудования' })
+            .waitFor();
+          const same = page.getByRole('row', {
+            name: /Вспомогательный контакт/,
+          });
+          const differences = page.getByRole('checkbox', {
+            name: 'Только отличия',
+          });
+          await same.waitFor();
+          const frequency = page.getByRole('row', { name: /Частота/ });
+          assert.deepEqual(await frequency.locator('td').allTextContents(), [
+            '—',
+            '50 Hz',
+          ]);
+          assert.doesNotMatch(await frequency.innerText(), /≠/);
+          await differences.check();
+          assert.equal(await same.count(), 0);
+          assert.equal(await frequency.count(), 0);
+          const currentRow = page.getByRole('row', { name: /Номинальный ток/ });
+          assert.deepEqual(await currentRow.locator('td').allTextContents(), [
+            '100 А',
+            '32 А',
+          ]);
+          assert.equal(
+            await page.getByText('Дистанционное отключение').count(),
+            0,
+          );
+          await page.setViewportSize({ width: 360, height: 800 });
+          assert.ok(
+            await page.evaluate(
+              () => document.documentElement.scrollWidth <= window.innerWidth,
+            ),
+          );
+          const columns = page.getByRole('group', { name: /Столбцы ·/ });
+          const scrollArea = page.getByRole('region', {
+            name: breakers.name,
+            exact: true,
+          });
+          await columns.getByRole('button', { name: /Далее/ }).click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('main [role="region"]')?.scrollLeft > 0,
+          );
+          assert.equal(await same.count(), 0);
+          await columns.getByRole('button', { name: /Назад/ }).click();
+          assert.equal(await scrollArea.evaluate((el) => el.scrollLeft), 0);
+          await differences.uncheck();
+          await same.waitFor();
+          await frequency.waitFor();
+          await page.getByRole('link', { name: 'Убрать' }).first().click();
+          await page.getByText(/Для сравнения добавьте/).waitFor();
+          await page.goto(
+            `${baseUrl}/catalog/compare?item=breaker-acb-100&item=api-outage&item=breaker-acb-100`,
+            { waitUntil: 'networkidle' },
+          );
+          await page.getByText(/Не удалось загрузить товар/).waitFor();
+          assert.equal(
+            await page.getByRole('row', { name: /Номинальный ток/ }).count(),
+            1,
+          );
+          await page.setViewportSize({ width: 1440, height: 1000 });
+          await page.goto(`${baseUrl}/catalog`, { waitUntil: 'networkidle' });
+          await page
+            .getByRole('button', { name: /^Сравнить: Модульный выключатель/ })
+            .click();
           assert.equal(await page.getByText('Цена по запросу').count(), 3);
           await page
             .getByText('VIS-CAT-01-DEMO-4P-RCD-125A-SELECTIVE-REFERENCE-2026')
@@ -637,9 +835,34 @@ async function main() {
             );
           }
 
-          await page
-            .getByLabel('Поиск по каталогу', { exact: true })
-            .fill('MCB-32');
+          const catalogInput = page.getByLabel('Поиск по каталогу', {
+            exact: true,
+          });
+          const hints = page.getByRole('list', {
+            name: 'Подсказки по товарам',
+          });
+          await catalogInput.fill('M');
+          assert.equal(await hints.count(), 0);
+          await catalogInput.fill('mcb-32');
+          const hint = hints.getByRole('link', {
+            name: /Модульный выключатель/,
+          });
+          await hint.waitFor();
+          assert.equal(
+            await hint.getAttribute('href'),
+            '/catalog/product/breaker-mcb-32',
+          );
+          await catalogInput.press('ArrowDown');
+          assert.ok(await hint.evaluate((el) => el === document.activeElement));
+          await page.keyboard.press('Escape');
+          assert.equal(await hints.count(), 0);
+          assert.equal(await catalogInput.inputValue(), 'mcb-32');
+          assert.ok(
+            await catalogInput.evaluate((el) => el === document.activeElement),
+          );
+          await catalogInput.fill('Northstar');
+          await hint.waitFor();
+          await catalogInput.fill('MCB-32');
           await page.getByRole('button', { name: /^Найти$/ }).click();
           await page.waitForURL(/q=MCB-32/);
           await page
@@ -668,6 +891,19 @@ async function main() {
             390,
             844,
           );
+          await page.setViewportSize({ width: 1440, height: 900 });
+          await page.goto(`${baseUrl}/catalog?pageSize=1`, {
+            waitUntil: 'networkidle',
+          });
+          await page.locator('#catalog-search-options summary').click();
+          const brandSelect = page.locator('select[name="brandSlug"]');
+          await brandSelect.selectOption({ label: 'Northstar' });
+          await page.getByRole('button', { name: /^Найти$/ }).click();
+          await page.waitForURL(/brandSlug=northstar/);
+          assert.equal(await brandSelect.inputValue(), 'northstar');
+          await brandSelect.selectOption({ label: 'Все бренды' });
+          await page.getByRole('button', { name: /^Найти$/ }).click();
+          await page.waitForURL((url) => !url.searchParams.get('brandSlug'));
           await page.goto(`${baseUrl}/catalog?brandSlug=northstar`, {
             waitUntil: 'networkidle',
           });
@@ -687,6 +923,145 @@ async function main() {
             .waitFor();
 
           const categoryUrl = `${baseUrl}/catalog/category/breakers?ancestor=switchgear`;
+          await page.goto(
+            `${baseUrl}/catalog/category/switchgear?q=ACB-100&brandSlug=acme-electric&view=list&sort=name_desc&pageSize=12&page=2&includeDescendants=false&filter=rated_current%3Agte%3A50&debug=discard`,
+            { waitUntil: 'networkidle' },
+          );
+          await page.getByRole('link', { name: /К подбору ↓/ }).click();
+          await page.waitForURL(/#catalog-selection$/);
+          await page
+            .locator('a[href^="/catalog/category/breakers?"]')
+            .filter({ hasText: breakers.name })
+            .first()
+            .click();
+          await page.waitForURL(
+            (url) => url.pathname === '/catalog/category/breakers',
+          );
+          const childQuery = new URL(page.url()).searchParams;
+          assert.equal(childQuery.get('ancestor'), 'switchgear');
+          assert.equal(childQuery.get('q'), 'ACB-100');
+          assert.equal(childQuery.get('brandSlug'), 'acme-electric');
+          assert.equal(childQuery.get('view'), 'list');
+          assert.equal(childQuery.get('sort'), 'name_desc');
+          assert.equal(childQuery.get('pageSize'), '12');
+          for (const key of [
+            'page',
+            'filter',
+            'categorySlug',
+            'includeDescendants',
+            'debug',
+          ])
+            assert.equal(childQuery.has(key), false);
+          await page
+            .getByRole('navigation', { name: 'Навигационная цепочка' })
+            .getByRole('link', { name: categories[0].name })
+            .click();
+          await page.waitForURL(
+            (url) => url.pathname === '/catalog/category/switchgear',
+          );
+          const parentQuery = new URL(page.url()).searchParams;
+          assert.equal(parentQuery.has('ancestor'), false);
+          assert.equal(parentQuery.get('q'), 'ACB-100');
+          await page.getByRole('link', { name: /К результатам \(1\)/ }).click();
+          await page.waitForURL(/#products-heading$/);
+          const navCase =
+            categoryUrl +
+            '&view=table&q=ACB-100&brandSlug=acme-electric&includeDescendants=false&filter=rated_current%3Agte%3A50&filter=rated_current%3Alte%3A125&debug=discard';
+          await page.goto(navCase, { waitUntil: 'domcontentloaded' });
+          const openProduct = page.getByRole('link', {
+            name: 'Автоматический выключатель ACB-100',
+            exact: true,
+          });
+          await openProduct.click();
+          const back = page.getByRole('link', { name: /К результатам поиска/ });
+          await back.waitFor();
+          assert.equal(new URL(page.url()).searchParams.has('debug'), false);
+          await page
+            .getByRole('button', {
+              name: /^Сравнить: Автоматический выключатель ACB-100/,
+            })
+            .click();
+          await page.getByRole('link', { name: 'К сравнению (1)' }).click();
+          await page
+            .getByRole('heading', { name: 'Сравнение оборудования' })
+            .waitFor();
+          assert.equal(new URL(page.url()).searchParams.has('debug'), false);
+          const expectedBack = await back.getAttribute('href');
+          await page
+            .getByRole('link', { name: sampleProduct.displayName, exact: true })
+            .click();
+          await back.waitFor();
+          assert.equal(await back.getAttribute('href'), expectedBack);
+          const accessory = page.getByRole('link', {
+            name: /Расцепитель для MCB-32/,
+          });
+          await accessory.click();
+          await page
+            .getByRole('heading', {
+              name: sampleCards[1].displayName,
+              level: 1,
+            })
+            .waitFor();
+          assert.equal(await back.getAttribute('href'), expectedBack);
+          await back.click();
+          await page.waitForURL(/#products-heading$/);
+          await page.getByRole('link', { name: 'Открыть сравнение' }).click();
+          await page.getByRole('link', { name: 'Убрать' }).click();
+          await page.waitForURL(/#products-heading$/);
+          const restored = new URL(page.url());
+          assert.equal(restored.pathname, '/catalog/category/breakers');
+          assert.equal(restored.searchParams.get('ancestor'), 'switchgear');
+          assert.equal(restored.searchParams.get('q'), 'ACB-100');
+          assert.equal(restored.searchParams.get('brandSlug'), 'acme-electric');
+          assert.equal(restored.searchParams.get('view'), 'table');
+          assert.deepEqual(restored.searchParams.getAll('filter'), [
+            'rated_current:gte:50',
+            'rated_current:lte:125',
+          ]);
+          await page
+            .getByRole('link', { name: 'Снять условие: rated_current ≥ 50' })
+            .click();
+          await page.waitForURL(
+            (url) => url.searchParams.getAll('filter').length === 1,
+          );
+          assert.deepEqual(new URL(page.url()).searchParams.getAll('filter'), [
+            'rated_current:lte:125',
+          ]);
+          await page.goto(categoryUrl + '&view=list&q=no-such-item', {
+            waitUntil: 'domcontentloaded',
+          });
+          await page
+            .getByRole('link', { name: /Показать без фильтров/ })
+            .click();
+          await page.waitForURL((url) => !url.searchParams.has('q'));
+          assert.equal(
+            new URL(page.url()).pathname,
+            '/catalog/category/breakers',
+          );
+          assert.equal(new URL(page.url()).searchParams.get('view'), 'list');
+          await page.setViewportSize({ width: 360, height: 800 });
+          await page.getByRole('button', { name: 'Открыть меню' }).click();
+          const panelsTrigger = page.locator('[data-menu-trigger="panels"]');
+          await panelsTrigger.focus();
+          await page.keyboard.press('ArrowDown');
+          await page.locator('[data-menu-link="panels"]:focus').waitFor();
+          await page.keyboard.press('End');
+          await page.locator('[data-menu-index="1"]:focus').waitFor();
+          await page.keyboard.press('Escape');
+          await page.locator('[data-menu-trigger="panels"]:focus').waitFor();
+          assert.equal(
+            await panelsTrigger.getAttribute('aria-expanded'),
+            'false',
+          );
+          await page.keyboard.press('Escape');
+          await page.locator('.mobile-menu-toggle:focus').waitFor();
+          assert.equal(
+            await page
+              .locator('.mobile-menu-toggle')
+              .getAttribute('aria-expanded'),
+            'false',
+          );
+          await page.setViewportSize({ width: 1440, height: 900 });
           await page.goto(`${baseUrl}/catalog/category/breakers`, {
             waitUntil: 'networkidle',
           });
@@ -754,11 +1129,68 @@ async function main() {
             await filterForm
               .getByPlaceholder('например voltage')
               .fill('rated_current');
+            const condition = filterForm.getByRole('combobox');
+            await condition.selectOption('range');
+            const lower = filterForm.getByLabel('От', { exact: true });
+            const upper = filterForm.getByLabel('До', { exact: true });
+            const submit = filterForm.getByRole('button', {
+              name: /Применить фильтры/,
+            });
+            await lower.fill('125');
+            await upper.fill('6,50');
+            await submit.click();
+            await filterForm
+              .getByRole('alert')
+              .filter({ hasText: /Верхняя граница/ })
+              .waitFor();
+            await filterForm
+              .locator('input[aria-invalid="true"]:focus')
+              .waitFor();
+            assert.equal(await upper.getAttribute('aria-invalid'), 'true');
+            assert.equal(new URL(page.url()).searchParams.has('filter'), false);
+            await lower.fill('006,50');
+            await upper.fill('125.0');
+            assert.ok(
+              await filterForm
+                .locator('fieldset')
+                .evaluate((el) => el.scrollWidth <= el.clientWidth),
+            );
+            await submit.click();
+            await page.waitForURL(
+              (url) => url.searchParams.getAll('filter').length === 2,
+            );
+            assert.deepEqual(
+              new URL(page.url()).searchParams.getAll('filter'),
+              ['rated_current:gte:6.5', 'rated_current:lte:125'],
+            );
+            await page.waitForLoadState('networkidle');
+            if (width === 320)
+              await page.getByRole('button', { name: /^Фильтры/ }).click();
+            assert.equal(await lower.inputValue(), '6.5');
+            assert.equal(await upper.inputValue(), '125');
+            await lower.fill('');
+            await submit.click();
+            await page.waitForURL(
+              (url) => url.searchParams.getAll('filter').length === 1,
+            );
+            assert.deepEqual(
+              new URL(page.url()).searchParams.getAll('filter'),
+              ['rated_current:lte:125'],
+            );
+            await page.waitForLoadState('networkidle');
+            if (width === 320)
+              await page.getByRole('button', { name: /^Фильтры/ }).click();
+            assert.equal(await lower.inputValue(), '');
+            assert.equal(await upper.inputValue(), '125');
+            await condition.selectOption('eq');
             await filterForm.getByPlaceholder('значение параметра').fill('100');
             await filterForm
               .getByRole('button', { name: /Применить фильтры/ })
               .click();
-            await page.waitForURL(/includeDescendants=false/);
+            await page.waitForURL(
+              (url) =>
+                url.searchParams.get('filter') === 'rated_current:eq:100',
+            );
             await page
               .getByText('Автоматический выключатель ACB-100')
               .first()
@@ -875,6 +1307,16 @@ async function main() {
             })
             .waitFor();
           await page.getByText('100 А').waitFor();
+          await page.getByText('Модификация · 230 В').waitFor();
+          await page.getByText('Признаки · 2').waitFor();
+          await page
+            .getByText('Acme Electrical Systems', { exact: true })
+            .waitFor();
+          await page
+            .getByRole('img', {
+              name: `Изображение товара не предоставлено: ${sampleProduct.displayName}`,
+            })
+            .waitFor();
           await page.getByRole('heading', { name: 'Аксессуары' }).waitFor();
           await page
             .getByRole('heading', { name: 'Совместимое оборудование' })
@@ -983,6 +1425,58 @@ async function main() {
             });
           assert.equal(reducedAnimation, 'none');
           await page.emulateMedia({ reducedMotion: 'no-preference' });
+          await page.goto(`${baseUrl}/catalog/product/${sampleProduct.slug}`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('link', { name: sampleProduct.brand.name, exact: true })
+            .click();
+          await page.waitForURL(/\/catalog\/brand\/acme-electric$/);
+          await page
+            .getByRole('heading', { name: sampleProduct.brand.name, level: 1 })
+            .waitFor();
+          assert.equal(await page.locator('article').count(), 1);
+          await page
+            .getByRole('link', { name: 'Весь ассортимент бренда →' })
+            .waitFor();
+          const category = page
+            .getByRole('navigation', { name: 'Категории бренда' })
+            .getByRole('link');
+          assert.equal(
+            await category.getAttribute('href'),
+            '/catalog/category/breakers?brandSlug=acme-electric',
+          );
+          for (const width of [320, 768, 1440])
+            await captureAndCheck(
+              page,
+              `${baseUrl}/catalog/brand/acme-electric`,
+              'brand',
+              width,
+              900,
+            );
+          await page
+            .getByRole('link', { name: sampleProduct.displayName, exact: true })
+            .click();
+          await page
+            .getByRole('link', { name: /К результатам поиска/ })
+            .click();
+          await page.waitForURL(
+            (url) =>
+              url.pathname === '/catalog' &&
+              url.searchParams.get('brandSlug') === 'acme-electric',
+          );
+          await page.goto(`${baseUrl}/catalog/brand/no-published-products`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('heading', { name: 'Нет опубликованных товаров' })
+            .waitFor();
+          await page.goto(`${baseUrl}/catalog/brand/fixture-brand-outage`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('heading', { name: 'Не удалось загрузить каталог' })
+            .waitFor();
           await captureAndCheck(
             page,
             `${baseUrl}/catalog?q=no-such-item`,
@@ -1035,13 +1529,18 @@ async function main() {
                 900,
               );
               await assertProductLayout(page, width);
-              const primary = page.locator('[class*="detailMedia"] img');
+              const primary = page.locator(
+                '[class*="detailMedia"] img:not(dialog img)',
+              );
               assert.ok(
                 await primary.evaluate(
                   (image) => image.complete && image.naturalWidth > 0,
                 ),
               );
-              assert.equal(await page.locator('table tbody tr').count(), 20);
+              assert.equal(
+                await page.locator('table tbody th[scope="row"]').count(),
+                20,
+              );
               await page
                 .getByRole('button', { name: 'Несколько ракурсов' })
                 .focus();
@@ -1053,6 +1552,34 @@ async function main() {
                 })
                 .waitFor();
               assert.match(await primary.getAttribute('src'), /group.webp$/);
+              const enlarge = page.getByRole('button', {
+                name: 'Увеличить фото',
+              });
+              await enlarge.click();
+              const viewer = page.getByRole('dialog', {
+                name: 'Просмотр фотографии',
+              });
+              await viewer.waitFor();
+              assert.match(
+                await viewer.locator('img').getAttribute('src'),
+                /group.webp$/,
+              );
+              await viewer
+                .getByRole('button', { name: 'Масштаб 200%' })
+                .click();
+              assert.ok(
+                await viewer
+                  .getByRole('region')
+                  .evaluate((el) => el.scrollWidth > el.clientWidth),
+              );
+              await page.keyboard.press('Escape');
+              await viewer.waitFor({ state: 'hidden' });
+              await page
+                .locator('[class*="detailMedia"] dialog img')
+                .waitFor({ state: 'detached' });
+              assert.ok(
+                await enlarge.evaluate((el) => el === document.activeElement),
+              );
               if ([375, 1440].includes(width)) {
                 await page.screenshot({
                   path: resolve(
@@ -1112,6 +1639,29 @@ async function main() {
           await page.goto(`${baseUrl}/catalog/product/${sampleProduct.slug}`, {
             waitUntil: 'networkidle',
           });
+          const parameters = page.getByRole('searchbox', {
+            name: 'Поиск по характеристикам',
+          });
+          await parameters.fill('100А');
+          assert.equal(await page.getByText('Признаки · 2').count(), 0);
+          assert.equal(
+            await page.getByRole('row', { name: /Номинальный ток/ }).count(),
+            1,
+          );
+          assert.equal(
+            await page
+              .getByRole('row', { name: /Дистанционное отключение/ })
+              .count(),
+            0,
+          );
+          await parameters.fill('без-совпадений');
+          await page.getByText(/Совпадений нет/).waitFor();
+          await page
+            .getByRole('button', { name: 'Сбросить', exact: true })
+            .click();
+          await page
+            .getByRole('row', { name: /Дистанционное отключение/ })
+            .waitFor();
           assert.equal(
             await page.locator('[class*="detailMedia"] img').count(),
             0,
@@ -1129,7 +1679,7 @@ async function main() {
           );
           await page
             .getByRole('img', {
-              name: `Изображение товара не предоставлено: ${demoProducts[0].displayName}`,
+              name: `Не удалось загрузить фото: ${demoProducts[0].displayName}`,
             })
             .waitFor();
           await page.unroute('**/images/catalog/demo/iek-armat/**');

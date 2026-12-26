@@ -14,12 +14,17 @@ import type {
 } from '../../lib/catalog/api';
 import { formatAttributeValue } from '../../lib/catalog/api';
 import {
+  browseCategoryHref,
   categoryHref,
+  productLinkSuffix,
   hrefWithQuery,
   type PageSearchParams,
   type ProductSort,
 } from '../../lib/catalog/query';
 import styles from './catalog.module.css';
+import { CatalogSearchField } from './catalog-search-field';
+import { CopyPartNumber, ParameterTable } from './product-tools';
+import { CompareButton, ComparisonSummary } from './compare-button';
 
 export function CatalogHero({
   eyebrow,
@@ -113,12 +118,14 @@ export function CategoryCollection({
   path,
   nextCursor,
   searchParams,
+  total,
   heading = 'Категории оборудования',
 }: {
   categories: PublicCategory[];
   path: string[];
   nextCursor: string | null;
   searchParams: PageSearchParams;
+  total?: number;
   heading?: string;
 }) {
   return (
@@ -131,15 +138,28 @@ export function CategoryCollection({
           <p className={styles.eyebrow}>НАВИГАЦИЯ ПО КАТАЛОГУ</p>
           <h2 id="category-heading">{heading}</h2>
         </div>
-        <span className={styles.sectionIndex}>РАЗДЕЛЫ КАТАЛОГА</span>
+        <div className={styles.catalogShortcuts}>
+          <a href="#catalog-selection">К подбору ↓</a>
+          {total !== undefined && (
+            <a href="#products-heading">К результатам ({total}) ↓</a>
+          )}
+        </div>
       </div>
+      {searchParams.filter && categories.length > 0 && (
+        <p className={styles.inlineNote}>
+          При смене раздела технические фильтры сбросятся.
+        </p>
+      )}
       {categories.length ? (
         <ul className={styles.categoryGrid}>
           {categories.map((category, index) => (
             <li key={category.slug}>
               <Link
                 className={styles.categoryCard}
-                href={categoryHref([...path, category.slug])}
+                href={browseCategoryHref(
+                  [...path, category.slug],
+                  searchParams,
+                )}
               >
                 <span className={styles.categoryNumber}>
                   {String(index + 1).padStart(2, '0')}
@@ -154,9 +174,7 @@ export function CategoryCollection({
                   </svg>
                 </span>
                 <span className={styles.categoryName}>{category.name}</span>
-                <span className={styles.categoryArrow} aria-hidden="true">
-                  ↗
-                </span>
+                <span className={styles.categoryArrow} aria-hidden="true" />
               </Link>
             </li>
           ))}
@@ -173,7 +191,7 @@ export function CategoryCollection({
             path.length ? categoryHref(path).split('?')[0]! : '/catalog',
             searchParams,
             { categoryCursor: nextCursor },
-            { omit: ['categoryCursor'], resetPage: true },
+            { omit: ['categoryCursor'] },
           )}
         >
           Загрузить следующую страницу категорий{' '}
@@ -190,7 +208,7 @@ export function ProductImage({
   compact = false,
 }: {
   label: string;
-  state?: 'loading' | 'unavailable';
+  state?: 'loading' | 'unavailable' | 'error';
   compact?: boolean;
 }) {
   return (
@@ -201,7 +219,9 @@ export function ProductImage({
       aria-label={
         state === 'loading'
           ? `Загрузка изображения: ${label}`
-          : `Изображение товара не предоставлено: ${label}`
+          : state === 'error'
+            ? `Не удалось загрузить фото: ${label}`
+            : `Изображение товара не предоставлено: ${label}`
       }
       aria-busy={state === 'loading'}
     >
@@ -216,9 +236,11 @@ export function ProductImage({
       <span>
         {state === 'loading'
           ? 'Загрузка изображения'
-          : compact
-            ? 'Фото нет'
-            : 'Фотография пока недоступна'}
+          : state === 'error'
+            ? 'Не удалось загрузить фото'
+            : compact
+              ? 'Фото нет'
+              : 'Фотография пока недоступна'}
       </span>
     </div>
   );
@@ -235,7 +257,11 @@ function ProductMedia({
 }) {
   const demo = getDemoMedia(product);
   const fallback = (
-    <ProductImage compact={compact} label={product.displayName} />
+    <ProductImage
+      state={demo?.images.length ? 'error' : 'unavailable'}
+      compact={compact}
+      label={product.displayName}
+    />
   );
   return demo ? (
     <DemoProductPhoto
@@ -250,7 +276,8 @@ function ProductMedia({
   );
 }
 
-function ProductIdentity({ product }: { product: PublicProductCard }) {
+type ListingItemProps = { product: PublicProductCard; suffix: string };
+function ProductIdentity({ product, suffix }: ListingItemProps) {
   return (
     <div className={styles.productIdentity}>
       <div className={styles.productKicker}>
@@ -258,7 +285,9 @@ function ProductIdentity({ product }: { product: PublicProductCard }) {
         <span>{product.category.name}</span>
       </div>
       <h3 className={styles.productName}>
-        <Link href={`/catalog/product/${encodeURIComponent(product.slug)}`}>
+        <Link
+          href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
+        >
           {product.displayName}
         </Link>
       </h3>
@@ -289,6 +318,11 @@ function ProductIdentity({ product }: { product: PublicProductCard }) {
           </div>
         ) : null}
       </dl>
+      <CompareButton
+        suffix={suffix}
+        slug={product.slug}
+        name={product.displayName}
+      />
     </div>
   );
 }
@@ -302,17 +336,17 @@ function PriceDisplay({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductTile({ product }: { product: PublicProductCard }) {
+function ProductTile({ product, suffix }: ListingItemProps) {
   return (
     <article className={styles.productTile}>
       <ProductMedia product={product} />
       <div className={styles.productTileBody}>
-        <ProductIdentity product={product} />
+        <ProductIdentity product={product} suffix={suffix} />
         <div className={styles.productTileFooter}>
           <PriceDisplay product={product} />
           <Link
             className={styles.detailsLink}
-            href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+            href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
           >
             Технические данные <span aria-hidden="true">→</span>
           </Link>
@@ -322,15 +356,15 @@ function ProductTile({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductListItem({ product }: { product: PublicProductCard }) {
+function ProductListItem({ product, suffix }: ListingItemProps) {
   return (
     <article className={styles.productListItem}>
       <ProductMedia compact product={product} />
-      <ProductIdentity product={product} />
+      <ProductIdentity product={product} suffix={suffix} />
       <PriceDisplay product={product} />
       <Link
         className={styles.detailsLink}
-        href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+        href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
       >
         Открыть <span aria-hidden="true">→</span>
       </Link>
@@ -338,7 +372,13 @@ function ProductListItem({ product }: { product: PublicProductCard }) {
   );
 }
 
-function ProductTable({ products }: { products: PublicProductCard[] }) {
+function ProductTable({
+  products,
+  suffix,
+}: {
+  products: PublicProductCard[];
+  suffix: string;
+}) {
   return (
     <div
       className={styles.tableScroll}
@@ -364,10 +404,15 @@ function ProductTable({ products }: { products: PublicProductCard[] }) {
               <td>
                 <Link
                   className={styles.tableProductLink}
-                  href={`/catalog/product/${encodeURIComponent(product.slug)}`}
+                  href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
                 >
                   {product.displayName}
                 </Link>
+                <CompareButton
+                  suffix={suffix}
+                  slug={product.slug}
+                  name={product.displayName}
+                />
               </td>
               <td>
                 <strong>{product.brand?.name ?? '—'}</strong>
@@ -402,18 +447,25 @@ function ProductTable({ products }: { products: PublicProductCard[] }) {
 }
 
 export function ProductCollection({
+  suffix = '',
   products,
   view,
 }: {
   products: PublicProductCard[];
+  suffix?: string;
   view: 'grid' | 'list' | 'table';
 }) {
-  if (view === 'table') return <ProductTable products={products} />;
+  if (view === 'table')
+    return <ProductTable products={products} suffix={suffix} />;
   if (view === 'list')
     return (
       <div className={styles.productList}>
         {products.map((product) => (
-          <ProductListItem key={product.slug} product={product} />
+          <ProductListItem
+            key={product.slug}
+            product={product}
+            suffix={suffix}
+          />
         ))}
       </div>
     );
@@ -428,21 +480,24 @@ export function ProductCollection({
       }`}
     >
       {products.map((product) => (
-        <ProductTile key={product.slug} product={product} />
+        <ProductTile key={product.slug} product={product} suffix={suffix} />
       ))}
     </div>
   );
 }
 
 export function ProductSearchForm({
+  products,
   action,
   searchParams,
   query,
   brands,
+  partialBrands,
   categorySlug,
   pathLabel,
   lockedToCategory = false,
 }: {
+  products: PublicProductCard[];
   action: string;
   searchParams: PageSearchParams;
   query: {
@@ -453,6 +508,7 @@ export function ProductSearchForm({
     includeDescendants?: boolean;
   };
   brands: Array<{ slug: string; name: string }>;
+  partialBrands: boolean;
   categorySlug?: string;
   pathLabel?: string;
   lockedToCategory?: boolean;
@@ -485,22 +541,17 @@ export function ProductSearchForm({
       {[...hiddenParams.entries()].map(([key, value], index) => (
         <input key={`${key}-${index}`} type="hidden" name={key} value={value} />
       ))}
-      <div className={styles.searchPrimary}>
-        <label className={styles.field}>
-          <span>Поиск по каталогу</span>
-          <input
-            aria-label="Поиск по каталогу"
-            maxLength={128}
-            name="q"
-            placeholder="Название, артикул, бренд, параметр"
-            type="search"
-            defaultValue={query.q ?? ''}
-          />
-        </label>
-        <button className={styles.applyButton} type="submit">
-          Найти <span aria-hidden="true">→</span>
-        </button>
-      </div>
+      <CatalogSearchField
+        initial={query.q ?? ''}
+        suffix={productLinkSuffix(action, searchParams)}
+        products={products.map((product) => ({
+          slug: product.slug,
+          name: product.displayName,
+          part: product.originalPartNumber ?? '',
+          brand: product.brand?.name ?? '',
+          modification: product.modification ?? '',
+        }))}
+      />
       <details
         className={styles.searchOptions}
         id="catalog-search-options"
@@ -513,25 +564,30 @@ export function ProductSearchForm({
         <div className={styles.searchOptionsGrid}>
           <label className={styles.field}>
             <span>Бренд</span>
-            <input
-              aria-label="Slug бренда"
-              autoComplete="off"
-              list="catalog-brand-options"
-              maxLength={120}
+            <select
+              aria-label="Бренд"
               name="brandSlug"
-              placeholder="Выберите или введите slug"
               defaultValue={query.brandSlug ?? ''}
-            />
-            <datalist id="catalog-brand-options">
+            >
+              <option value="">Все бренды</option>
+              {query.brandSlug &&
+                !brands.some((brand) => brand.slug === query.brandSlug) && (
+                  <option value={query.brandSlug}>
+                    Текущий фильтр ({query.brandSlug})
+                  </option>
+                )}
               {brands.map((brand) => (
-                <option
-                  key={brand.slug}
-                  value={brand.slug}
-                  label={brand.name}
-                />
+                <option key={brand.slug} value={brand.slug}>
+                  {brand.name}
+                </option>
               ))}
-            </datalist>
-            <small>Список собран по загруженной странице товаров.</small>
+            </select>
+            {partialBrands && (
+              <small>
+                Список неполный. Выберите «Все бренды» и введите название в
+                строке поиска.
+              </small>
+            )}
           </label>
           {categorySlug ? (
             <label className={styles.field}>
@@ -615,42 +671,48 @@ export function TechnicalSummary({
           {String(attributes.length).padStart(2, '0')} / параметров
         </span>
       </div>
-      <div className={styles.attributeTableWrap}>
-        <table className={styles.attributeTable}>
-          <caption className={styles.visuallyHidden}>{title}</caption>
-          <thead>
-            <tr>
-              <th scope="col">Параметр</th>
-              <th scope="col">Значение</th>
-            </tr>
-          </thead>
-          <tbody>
-            {attributes.map((attribute) => (
-              <tr key={attribute.attributeCode}>
-                <th scope="row">{attribute.label}</th>
-                <td>{formatAttributeValue(attribute)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <ParameterTable
+        title={title}
+        parameters={attributes.map((attribute) => ({
+          attributeCode: attribute.attributeCode,
+          label: attribute.label,
+          value: formatAttributeValue(attribute),
+          group:
+            attribute.unitLabel?.trim() || attribute.unitCode?.trim()
+              ? 'Величины с единицами измерения'
+              : typeof attribute.value === 'boolean'
+                ? 'Признаки'
+                : 'Параметры без единиц измерения',
+        }))}
+      />
     </section>
   );
 }
 
-export function ProductRelations({ product }: { product: PublicProduct }) {
+export function ProductRelations({
+  product,
+  suffix,
+}: {
+  product: PublicProduct;
+  suffix: string;
+}) {
   const accessories = product.relations.filter(
     ({ relationType }) => relationType === 'ACCESSORY',
   );
   const compatible = product.relations.filter(
     ({ relationType }) => relationType === 'COMPATIBLE_EQUIPMENT',
   );
-  if (!accessories.length && !compatible.length) return null;
+  if (!accessories.length && !compatible.length)
+    return (
+      <p className={styles.inlineNote}>
+        Аксессуары и совместимое оборудование пока не указаны.
+      </p>
+    );
 
   const groups = [
     { title: 'Аксессуары', items: accessories },
     { title: 'Совместимое оборудование', items: compatible },
-  ].filter(({ items }) => items.length);
+  ];
 
   return (
     <div className={styles.relationGroups}>
@@ -658,28 +720,38 @@ export function ProductRelations({ product }: { product: PublicProduct }) {
         <section className={styles.detailSection} key={group.title}>
           <div className={styles.sectionHeading}>
             <div>
-              <p className={styles.eyebrow}>РУЧНАЯ СВЯЗЬ КАТАЛОГА</p>
               <h2>{group.title}</h2>
             </div>
           </div>
-          <ul className={styles.relationList}>
-            {group.items.map(({ target }) => (
-              <li key={target.slug}>
-                <Link
-                  href={`/catalog/product/${encodeURIComponent(target.slug)}`}
-                >
-                  <span>{target.brand?.name ?? 'Бренд не указан'}</span>
-                  <strong>{target.displayName}</strong>
-                  <small>
-                    {target.originalPartNumber ?? 'Артикул не указан'}
-                  </small>
-                  <span className={styles.priceDisplay}>
-                    {target.priceDisplay.label}
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+          {group.items.length === 0 ? (
+            <p className={styles.inlineNote}>Нет опубликованных связей.</p>
+          ) : (
+            <ul className={styles.relationList}>
+              {group.items.map(({ target }) => (
+                <li key={target.slug}>
+                  <Link
+                    href={`/catalog/product/${encodeURIComponent(target.slug)}${suffix}`}
+                  >
+                    <span>
+                      {target.brand?.name?.trim() ||
+                        target.manufacturerName?.trim() ||
+                        'Бренд не указан'}
+                    </span>
+                    <strong>{target.displayName}</strong>
+                    <small>
+                      Артикул · {target.originalPartNumber || 'не указан'}
+                    </small>
+                    {target.modification?.trim() && (
+                      <small>Модификация · {target.modification}</small>
+                    )}
+                    <span className={styles.priceDisplay}>
+                      {target.priceDisplay.label}
+                    </span>
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          )}
         </section>
       ))}
     </div>
@@ -809,6 +881,7 @@ export function ProductPagination({
 }
 
 export function CatalogResults({
+  resetHref,
   products,
   meta,
   pathname,
@@ -816,10 +889,12 @@ export function CatalogResults({
 }: {
   products: PublicProductCard[];
   meta: components['schemas']['PublicPageMeta'];
+  resetHref: string;
   pathname: string;
   searchParams: PageSearchParams;
 }) {
   const requestedView = firstView(searchParams.view);
+  const suffix = productLinkSuffix(pathname, searchParams);
   return (
     <section
       className={styles.resultsSection}
@@ -827,7 +902,9 @@ export function CatalogResults({
     >
       <div className={styles.resultsHeader}>
         <div>
-          <h2 id="products-heading">Оборудование</h2>
+          <h2 id="products-heading" tabIndex={-1}>
+            Оборудование
+          </h2>
           <p className={styles.resultCount}>
             Найдено: {meta.total} · страница {meta.page} из{' '}
             {Math.max(meta.totalPages, 1)}
@@ -839,12 +916,22 @@ export function CatalogResults({
           searchParams={searchParams}
         />
       </div>
+      <ComparisonSummary suffix={suffix} />
       {products.length ? (
-        <ProductCollection products={products} view={requestedView} />
+        <ProductCollection
+          products={products}
+          view={requestedView}
+          suffix={suffix}
+        />
       ) : (
-        <EmptyCatalog title="Ничего не найдено">
-          Измените запрос или сбросьте фильтры, чтобы увидеть опубликованные
-          товары.
+        <EmptyCatalog
+          title="Ничего не найдено"
+          href={resetHref}
+          linkLabel="Показать без фильтров"
+        >
+          {searchParams.q
+            ? 'Проверьте артикул или попробуйте часть названия без числовых характеристик.'
+            : 'Измените условия или сбросьте фильтры, чтобы увидеть опубликованные товары.'}
         </EmptyCatalog>
       )}
       {meta.totalPages > 1 ? (
@@ -858,14 +945,18 @@ export function CatalogResults({
   );
 }
 
-export function ProductDetailView({ product }: { product: PublicProduct }) {
+export function ProductDetailView({
+  product,
+  backHref,
+  suffix = '',
+}: {
+  product: PublicProduct;
+  backHref?: string;
+  suffix?: string;
+}) {
   const categoryLink = categoryHref([product.category.slug]);
   const brand = product.brand?.name.trim();
   const manufacturer = product.manufacturerName?.trim();
-  const productNames =
-    brand && brand.toLowerCase() === manufacturer?.toLowerCase()
-      ? brand
-      : [brand, manufacturer].filter(Boolean).join(' · ');
   const productHint = product.originalPartNumber
     ? `${product.originalPartNumber} — ${product.displayName}`
     : product.displayName;
@@ -884,34 +975,50 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
         ]}
       />
       <main id="main" className={styles.content}>
+        {backHref && (
+          <Link className={styles.detailsLink} href={backHref}>
+            ← К результатам поиска
+          </Link>
+        )}
         <div className={styles.productDetailHeader}>
           <section
             className={styles.detailIdentity}
             aria-label="Идентификация товара"
           >
             <h1 className={styles.productTitle}>{product.displayName}</h1>
-            {productNames ? (
-              <p className={styles.productSubtitle}>{productNames}</p>
-            ) : null}
+            {brand && product.brand && (
+              <p className={styles.productSubtitle}>
+                Бренд ·{' '}
+                <Link
+                  className={styles.brandLink}
+                  href={`/catalog/brand/${encodeURIComponent(product.brand.slug)}`}
+                >
+                  {brand}
+                </Link>
+              </p>
+            )}
             <dl className={styles.productFacts}>
               <div>
                 <dt>Артикул</dt>
                 <dd>
                   {product.originalPartNumber ? (
-                    <code className={styles.productCode}>
-                      {product.originalPartNumber}
-                    </code>
+                    <CopyPartNumber
+                      key={product.slug}
+                      number={product.originalPartNumber}
+                    />
                   ) : (
                     'Не указан'
                   )}
                 </dd>
               </div>
-              {product.modification ? (
-                <div>
-                  <dt>Модификация</dt>
-                  <dd>{product.modification}</dd>
-                </div>
-              ) : null}
+              <div>
+                <dt>Модификация</dt>
+                <dd>{product.modification?.trim() || 'Не указана'}</dd>
+              </div>
+              <div>
+                <dt>Производитель</dt>
+                <dd>{manufacturer || 'Не указан'}</dd>
+              </div>
               <div>
                 <dt>Категория</dt>
                 <dd>
@@ -919,6 +1026,11 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
                 </dd>
               </div>
             </dl>
+            <CompareButton
+              suffix={suffix}
+              slug={product.slug}
+              name={product.displayName}
+            />
             <div className={styles.priceCallout}>
               <span>Стоимость</span>
               <strong>{product.priceDisplay.label}</strong>
@@ -934,7 +1046,7 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
             <ProductMedia gallery product={product} />
             <p className={styles.mediaNote}>
               {getDemoMedia(product)
-                ? 'Фото предоставлены владельцем. Основной вид и составное изображение.'
+                ? 'Источник фото — владелец каталога.'
                 : 'Материалы и документы для этой позиции пока не опубликованы.'}
             </p>
           </section>
@@ -964,7 +1076,7 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
             <p>{product.description}</p>
           </section>
         ) : null}
-        <TechnicalSummary attributes={product.attributes} />
+        <TechnicalSummary key={product.slug} attributes={product.attributes} />
         {catalogTestSiteEnabled() && getDemoMedia(product) ? (
           <details className={styles.descriptionBlock}>
             <summary>Источники характеристик и ограничения demo</summary>
@@ -1002,7 +1114,7 @@ export function ProductDetailView({ product }: { product: PublicProduct }) {
             </ul>
           </details>
         ) : null}
-        <ProductRelations product={product} />
+        <ProductRelations product={product} suffix={suffix} />
         <nav
           className={styles.bottomNavigation}
           aria-label="Навигация по каталогу"

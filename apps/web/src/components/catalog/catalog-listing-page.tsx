@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { ActiveFilters } from './active-filters';
 import { CatalogFilterPanel } from './catalog-filter-panel';
 import { catalogTestSiteEnabled } from '../../lib/catalog/test-site-config';
 import { notFound } from 'next/navigation';
 import type { PageSearchParams } from '../../lib/catalog/query';
 import {
+  browseCategoryHref,
   categoryAncestorsFromSearchParams,
   firstValue,
   hrefWithQuery,
@@ -12,9 +14,9 @@ import {
 } from '../../lib/catalog/query';
 import {
   listPublicCategories,
-  resolveCategoryPath,
   searchPublicProducts,
 } from '../../lib/catalog/api';
+import { getCategoryPathForRender } from '../../lib/catalog/render-queries';
 import {
   CatalogBreadcrumbs,
   CatalogError,
@@ -35,7 +37,7 @@ export async function CatalogListingPage({
   categorySlug?: string;
 }) {
   const categoryPath = categorySlug
-    ? await resolveCategoryPath(
+    ? await getCategoryPathForRender(
         categoryAncestorsFromSearchParams(searchParams),
         categorySlug,
       )
@@ -83,17 +85,26 @@ export async function CatalogListingPage({
   ]);
 
   const categoryNames = path.map(({ name }) => name);
-  const brands = products.ok
-    ? Array.from(
-        new Map(
-          products.data.data
-            .flatMap(({ brand }) =>
-              brand ? [[brand.slug, brand.name] as const] : [],
-            )
-            .map(([slug, name]) => [slug, { slug, name }]),
-        ).values(),
-      )
-    : [];
+  // Keep the lookup bounded while the public API has no brand directory.
+  const cards = products.ok ? products.data.data : [];
+  const needsBrands =
+    products.ok &&
+    (query.brandSlug ||
+      (products.data.meta.total > cards.length &&
+        (query.page !== 1 || query.pageSize !== 100)));
+  const brandQuery = { ...query, page: 1, pageSize: 100 };
+  delete brandQuery.brandSlug;
+  const lookup = needsBrands ? await searchPublicProducts(brandQuery) : null;
+  const suggestions = lookup?.ok ? lookup.data.data : [];
+  const brandNames = new Map<string, string>();
+  for (const { brand } of [...suggestions, ...cards]) {
+    if (brand) brandNames.set(brand.slug, brand.name);
+  }
+  const brands = Array.from(brandNames, ([slug, name]) => ({ slug, name }));
+  brands.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
+  const partialBrands = lookup
+    ? !lookup.ok || lookup.data.meta.total > suggestions.length
+    : !products.ok || products.data.meta.total > cards.length;
   const filterValues = productFiltersFromSearchParams(searchParams);
   const activeCount =
     filterValues.length +
@@ -139,18 +150,15 @@ export async function CatalogListingPage({
       {categoryNames.length ? (
         <CatalogBreadcrumbs
           items={[
-            { label: 'Каталог', href: '/catalog' },
+            { label: 'Каталог', href: browseCategoryHref([], searchParams) },
             ...path.map((category, index) => ({
               label: category.name,
               href:
                 index < path.length - 1
-                  ? `/catalog/category/${encodeURIComponent(category.slug)}?${new URLSearchParams(
-                      path
-                        .slice(0, index)
-                        .map(
-                          ({ slug }) => ['ancestor', slug] as [string, string],
-                        ),
-                    ).toString()}`
+                  ? browseCategoryHref(
+                      path.slice(0, index + 1).map(({ slug }) => slug),
+                      searchParams,
+                    )
                   : undefined,
             })),
           ]}
@@ -163,6 +171,7 @@ export async function CatalogListingPage({
               categories={categories.data.data}
               path={path.map(({ slug }) => slug)}
               nextCursor={categories.data.meta.nextCursor}
+              total={products.ok ? products.data.meta.total : undefined}
               searchParams={searchParams}
               heading={
                 currentCategory
@@ -178,17 +187,22 @@ export async function CatalogListingPage({
             }
           />
         )}
-        <div className={styles.browseBand}>
-          <CatalogFilterPanel activeCount={activeCount}>
+        <div className={styles.browseBand} id="catalog-selection" tabIndex={-1}>
+          <CatalogFilterPanel
+            activeCount={activeCount}
+            key={JSON.stringify([pathname, searchParams])}
+          >
             <div className={styles.filterPanelHeading}>
               <p className={styles.eyebrow}>БЫСТРЫЙ ПОДБОР</p>
               <h2>Поиск и фильтры</h2>
             </div>
             <ProductSearchForm
+              products={cards}
               action={pathname}
               searchParams={searchParams}
               query={query}
               brands={brands}
+              partialBrands={partialBrands}
               categorySlug={scopedCategorySlug}
               pathLabel={categoryLabel}
               lockedToCategory={filterValues.length > 0}
@@ -240,8 +254,14 @@ export async function CatalogListingPage({
             ) : null}
           </CatalogFilterPanel>
           <div>
+            <ActiveFilters
+              params={searchParams}
+              pathname={pathname}
+              brands={brands}
+            />
             {products.ok ? (
               <CatalogResults
+                resetHref={resetHref}
                 products={products.data.data}
                 meta={products.data.meta}
                 pathname={pathname}

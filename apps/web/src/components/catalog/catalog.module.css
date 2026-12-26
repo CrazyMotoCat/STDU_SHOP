@@ -239,8 +239,13 @@
 
 .categoryArrow {
   align-self: end;
-  color: var(--color-accent);
-  font-size: 1.25rem;
+  width: 0.53rem;
+  height: 0.53rem;
+  flex: none;
+  margin: 0.35rem;
+  border-top: 2px solid var(--color-accent);
+  border-right: 2px solid var(--color-accent);
+  transform: rotate(45deg);
 }
 
 .moreLink {
@@ -419,13 +424,50 @@
   min-width: 0;
   margin: 0;
   padding: 0.65rem;
-  grid-template-columns:
-    minmax(8rem, 0.9fr) minmax(8rem, 1fr) minmax(8rem, 1.1fr)
-    auto;
+  grid-template-columns: minmax(0, 1fr) 2.75rem;
   gap: 0.65rem;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   background: var(--color-white);
+}
+
+.filterRow > .field:not(:first-of-type),
+.filterRow > .formError,
+.rangeFields {
+  grid-column: 1 / -1;
+}
+
+.filterRow .removeFilter {
+  grid-column: 2;
+  grid-row: 1;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-color: var(--color-border);
+}
+
+.rangeFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+
+.rangeFields small {
+  grid-column: 1 / -1;
+  color: var(--color-text-secondary);
+  line-height: 1.4;
+}
+
+.filterRow input[aria-invalid='true'] {
+  border-color: var(--color-status-error);
+}
+
+.technicalFilter,
+.technicalFilter form,
+.filterRows,
+.filterRow input,
+.filterRow select {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .filterRow .field > span:first-child {
@@ -462,6 +504,10 @@
   justify-content: space-between;
   gap: 0.75rem;
   margin-top: 0.75rem;
+}
+
+.filterActions > button {
+  width: 100%;
 }
 
 .formError {
@@ -976,7 +1022,7 @@
   gap: 0.75rem;
 }
 
-.productFacts div {
+.productFacts > div {
   min-width: 0;
   padding: 0.8rem;
   border-left: 2px solid var(--color-accent);
@@ -1078,6 +1124,7 @@
 }
 
 .relationList {
+  overflow-wrap: anywhere;
   display: grid;
   margin: 1rem 0 0;
   padding: 0;
@@ -1205,19 +1252,6 @@
   .detailMedia .productImage {
     min-height: 16rem;
   }
-
-  .filterRow {
-    grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
-  }
-
-  .filterRow .field:nth-of-type(3) {
-    grid-column: 1 / 3;
-  }
-
-  .removeFilter {
-    grid-column: 3;
-    grid-row: 1;
-  }
 }
 
 @media (max-width: 560px) {
@@ -1294,37 +1328,6 @@
   .pagination div span {
     flex: 1;
     justify-content: center;
-  }
-
-  .filterRow {
-    grid-template-columns: 1fr auto;
-  }
-
-  .filterRow .field:nth-of-type(1),
-  .filterRow .field:nth-of-type(2),
-  .filterRow .field:nth-of-type(3) {
-    grid-column: 1;
-  }
-
-  .filterRow .field:nth-of-type(1) {
-    grid-row: 1;
-  }
-
-  .filterRow .field:nth-of-type(2) {
-    grid-row: 2;
-  }
-
-  .filterRow .field:nth-of-type(3) {
-    grid-row: 3;
-  }
-
-  .removeFilter {
-    grid-column: 2;
-    grid-row: 1;
-  }
-
-  .filterActions > button {
-    width: 100%;
   }
 }
 
@@ -1478,7 +1481,7 @@
 .categoryCard {
   min-height: 8rem;
   padding: 1rem 1.1rem;
-  grid-template-rows: auto 1fr;
+  grid-template-rows: minmax(3rem, auto) 1fr;
   border-color: #d8e0e2;
   border-radius: 0.55rem;
   background:
@@ -1944,7 +1947,7 @@
 }
 
 .productFacts {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 .productFacts > div:last-child:nth-child(odd) {
@@ -1978,7 +1981,7 @@
   gap: 0.6rem;
 }
 
-.productFacts div {
+.productFacts > div {
   padding: 0.7rem 0.75rem;
   border-left-width: 2px;
   background: #f2f6f6;
@@ -2113,8 +2116,8 @@
   }
 
   .categoryGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.55rem;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.45rem;
   }
 
   .productGrid,
@@ -2124,10 +2127,11 @@
   }
 
   .categoryCard {
-    min-height: 7.4rem;
+    display: flex;
+    align-items: center;
+    min-height: 3.25rem;
     padding: 0.75rem;
-    gap: 0.45rem;
-    grid-template-rows: auto 1fr;
+    gap: 0.75rem;
     border-radius: 0.45rem;
   }
 
@@ -2140,23 +2144,18 @@
   }
 
   .categoryVisual {
-    top: 0.55rem;
-    right: 0.55rem;
-    width: 3.15rem;
-    height: 2.45rem;
-  }
-
-  .categoryVisual svg {
-    width: 2.6rem;
+    display: none;
   }
 
   .categoryName {
+    flex: 1;
+    align-self: center;
     font-size: 0.9rem;
-    line-height: 1.22;
+    line-height: 1.3;
   }
 
   .categoryArrow {
-    font-size: 0.9rem;
+    align-self: center;
   }
 
   .filterPanel {
@@ -2379,4 +2378,98 @@
   .filterPanel[data-filters-expanded='false'] .advancedFilters {
     display: none;
   }
+}
+
+.photoDialog {
+  width: min(96vw, 84rem);
+  max-width: 96vw;
+  height: 94dvh;
+  max-height: 94dvh;
+  padding: 0.75rem;
+  border: none;
+  border-radius: var(--radius-md);
+  background: var(--color-white);
+}
+.photoDialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+.photoDialog::backdrop {
+  background: rgb(10 25 36 / 80%);
+}
+.photoToolbar {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.photoViewport {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.photoViewport img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+.photoViewport[data-zoom='true'] img {
+  width: 200%;
+  height: 200%;
+}
+
+.categorySection .sectionHeading {
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+}
+.categorySection .inlineNote {
+  margin-bottom: 0.75rem;
+}
+.catalogShortcuts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 1rem;
+}
+.catalogShortcuts a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  color: var(--color-accent-hover);
+  font-size: 0.875rem;
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+.browseBand,
+.resultsHeader h2 {
+  scroll-margin-top: 1rem;
+}
+
+.brandLink {
+  color: var(--color-accent-hover);
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+.brandCategories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.brandCategories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-accent-hover);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.brandCategories a:hover {
+  background: var(--color-soft-petrol);
 }

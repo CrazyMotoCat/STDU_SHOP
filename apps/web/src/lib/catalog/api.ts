@@ -222,5 +222,7 @@ export function formatAttributeValue(attribute: PublicAttribute): string {
     value = attribute.value ? 'Да' : 'Нет';
   else value = attribute.value.label;
 
-  return attribute.unitLabel ? `${value} ${attribute.unitLabel}` : value;
+  const unit = attribute.unitLabel?.trim() || attribute.unitCode?.trim();
+  if (!value.trim()) return 'Не указано';
+  return unit ? `${value} ${unit}` : value;
 }

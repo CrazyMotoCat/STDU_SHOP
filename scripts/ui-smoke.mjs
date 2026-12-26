@@ -104,6 +104,17 @@ async function assertAccessibleMarkup(page) {
     1,
   );
 
+  const footer = page.getByRole('contentinfo');
+  const sections = footer.getByRole('navigation', { name: 'Разделы сайта' });
+  const destinations = await sections
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  assert.deepEqual(destinations, ['/catalog', '/panels', '/engineering']);
+  const top = footer.getByRole('link', { name: 'Наверх' });
+  assert.equal(await top.getAttribute('href'), '#main');
+  assert.equal(await page.locator('#main').count(), 1);
+  assert.equal(await footer.locator('a[href="/"]').count(), 1);
+
   const unnamed = await page
     .locator('button, a, input')
     .evaluateAll((elements) =>
@@ -516,8 +527,15 @@ async function assertDisabledFutureActions(page) {
   const headerSearch = page.getByRole('searchbox', {
     name: 'Поиск в каталоге из шапки',
   });
-  const upload = page.getByRole('button', { name: 'Загрузить спецификацию' });
-  const quote = page.getByRole('button', { name: 'Запросить КП' });
+  const hero = page.locator('.hero-section');
+  const routes = hero.getByRole('navigation', { name: 'Быстрый переход' });
+  const targets = await routes
+    .getByRole('link')
+    .evaluateAll((links) => links.map((link) => link.getAttribute('href')));
+  assert.deepEqual(targets, ['/catalog', '/panels', '/engineering']);
+  assert.equal(await hero.locator('form:not([role="search"])').count(), 0);
+  assert.equal(await hero.locator('a[href*="request-quote"]').count(), 0);
+  const quote = page.getByRole('button', { name: 'Запрос КП', exact: true });
   assert.equal(await heroSearch.isDisabled(), false);
   assert.equal(await headerSearch.isDisabled(), false);
   for (const search of [heroSearch, headerSearch]) {
@@ -526,7 +544,7 @@ async function assertDisabledFutureActions(page) {
     assert.equal(await form.getAttribute('method'), 'get');
     assert.equal(await search.getAttribute('name'), 'q');
   }
-  assert.equal(await upload.isDisabled(), true);
+  assert.equal(await hero.locator('button:not([type="submit"])').count(), 0);
   assert.equal(await quote.isDisabled(), true);
   assert.match(
     await page.locator('#unavailable-actions').innerText(),
@@ -547,7 +565,6 @@ async function assertDisabledFutureActions(page) {
   });
 
   await quote.evaluate((button) => button.click());
-  await upload.evaluate((button) => button.click());
   assert.equal(await page.getByRole('dialog').count(), 0);
   assert.equal(
     await page
@@ -708,6 +725,74 @@ async function measureMobilePerformance(browser, baseUrl) {
   }
 }
 
+async function assertDirectionPages(page, baseUrl) {
+  const cases = [
+    [
+      '/panels',
+      ['automation', 'monitoring', 'distribution', 'building-systems'],
+    ],
+    ['/engineering', ['design', 'programming', 'commissioning']],
+  ];
+  for (const [section, slugs] of cases) {
+    await page.goto(new URL(section, baseUrl).href, {
+      waitUntil: 'networkidle',
+    });
+    const main = page.locator('main');
+    const request = main.getByRole('link', { name: 'Открыть форму запроса' });
+    assert.equal(
+      await request.getAttribute('href'),
+      '/request-quote?kind=' + section.slice(1),
+    );
+    for (const slug of slugs) {
+      const href = section + '/' + slug;
+      const link = main.locator(`a[href="${href}"]`);
+      await link.click();
+      await page.waitForURL(new URL(href, baseUrl).href);
+      await page.getByRole('heading', { name: 'Исходные данные' }).waitFor();
+      assert.equal(await page.getByRole('heading', { level: 1 }).count(), 1);
+      assert.match(
+        await page
+          .locator('meta[name="robots"]')
+          .last()
+          .getAttribute('content'),
+        /noindex/,
+      );
+      assert.equal(
+        await request.getAttribute('href'),
+        '/request-quote?kind=' + section.slice(1),
+      );
+      await page
+        .getByRole('heading', { name: 'Документация', exact: true })
+        .waitFor();
+      for (const width of [320, 768, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth <= innerWidth,
+          ),
+          href + ' overflow ' + width,
+        );
+        if (width !== 768)
+          await page.screenshot({
+            path: resolve(artifacts, `direction-${slug}-${width}.png`),
+            fullPage: true,
+          });
+      }
+      await request.click();
+      await page.waitForURL(
+        (url) =>
+          url.pathname === '/request-quote' &&
+          url.searchParams.get('kind') === section.slice(1),
+      );
+      await page.goto(new URL(section, baseUrl).href, {
+        waitUntil: 'networkidle',
+      });
+    }
+    const missing = await fetch(new URL(section + '/not-published', baseUrl));
+    assert.equal(missing.status, 404);
+  }
+}
+
 async function captureAndCheckViewports(page, baseUrl) {
   for (const viewport of [
     ...viewports.slice(0, 2),
@@ -719,6 +804,11 @@ async function captureAndCheckViewports(page, baseUrl) {
       height: viewport.height,
     });
     await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
+    if (viewport.width <= 760) {
+      const search = await page.locator('.hero-tools form').boundingBox();
+      const photo = await page.locator('.hero-visual').boundingBox();
+      assert.ok(search && photo && search.y + search.height <= photo.y);
+    }
     const dimensions = await page.evaluate(() => ({
       viewport: window.innerWidth,
       document: document.documentElement.scrollWidth,
@@ -834,6 +924,7 @@ async function main() {
         await assertMenuKeyboardAndPointer(page);
         await assertMobileNavigation(browser, baseUrl);
         await assertEngineeringMobileHero(page, baseUrl);
+        await assertDirectionPages(page, baseUrl);
         await assertShowcaseTouch(browser, baseUrl);
         await captureAndCheckViewports(page, baseUrl);
 

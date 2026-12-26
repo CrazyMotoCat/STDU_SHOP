@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
-import { getPublicPageRobots } from '../lib/seo';
+import { getPublicPageMetadata } from '../lib/seo';
 import './home.css';
 import { PublicLayout } from '../components/layouts/page-layouts';
 import { CatalogSearch } from '../components/site/catalog-search';
@@ -8,16 +8,13 @@ import { SwitchgearIllustration } from '../components/site/switchgear-illustrati
 import { EngineeringMotionShowcase } from '../components/visual/engineering-motion-showcase';
 import {
   Badge,
-  Breadcrumbs,
-  Button,
   Container,
   Section,
   ServiceCard,
-  Status,
 } from '../components/ui/primitives';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/'),
 };
 
 const directions = [
@@ -25,7 +22,7 @@ const directions = [
     id: 'equipment',
     index: '01',
     title: 'Оборудование',
-    description: 'Точная идентификация компонентов для промышленных систем.',
+    description: 'Каталог с артикулами и техническими характеристиками.',
     visual: 'equipment',
     href: '/catalog',
   },
@@ -33,7 +30,7 @@ const directions = [
     id: 'panels',
     index: '02',
     title: 'Изготовление электрощитов',
-    description: 'Типовые и индивидуальные шкафы с инженерной проработкой.',
+    description: 'Типовые шкафы и сборка по вашему проекту.',
     visual: 'panel',
     href: '/panels',
   },
@@ -41,8 +38,7 @@ const directions = [
     id: 'engineering',
     index: '03',
     title: 'Проектирование и программирование',
-    description:
-      'Инженерная проработка решений для управления промышленными процессами.',
+    description: 'Схемы автоматизации, программы для ПЛК и пусконаладка.',
     visual: 'engineering',
     href: '/engineering',
   },
@@ -110,21 +106,34 @@ export default function Home() {
         <Section aria-labelledby="hero-title" className="hero-section">
           <Container className="hero-grid">
             <div className="hero-copy">
-              <Breadcrumbs
-                className="hero-breadcrumbs"
-                items={[{ label: 'Главная' }]}
-              />
               <Badge className="hero-badge" tone="accent">
-                Электротехнические решения
+                Промышленная автоматизация
               </Badge>
               <h1 id="hero-title">
-                Инженерная точность
+                Оборудование
                 <br />
-                <span>на каждом этапе.</span>
+                <span>и электрощиты</span>
               </h1>
               <p className="hero-copy__intro">
-                Промышленное электротехническое оборудование, проектирование
-                электрощитов и программирование систем управления.
+                Найдите компоненты по артикулу или характеристикам. Посмотрите
+                типы шкафов и этапы проектирования систем управления.
+              </p>
+            </div>
+
+            <div className="hero-tools-area">
+              <div className="hero-tools">
+                <CatalogSearch
+                  label="Поиск оборудования на главной"
+                  placeholder="Название, артикул или бренд"
+                />
+                <nav aria-label="Быстрый переход" className="hero-routes">
+                  <a href="/catalog">Каталог</a>
+                  <a href="/panels">Электрощиты</a>
+                  <a href="/engineering">Проектирование</a>
+                </nav>
+              </div>
+              <p className="hero-availability" id="unavailable-actions">
+                Загрузка спецификации и запрос КП пока недоступны.
               </p>
             </div>
 
@@ -145,7 +154,7 @@ export default function Home() {
                 </div>
                 <figcaption className="hero-reference__caption">
                   <div>
-                    <strong>Инженерия в каждой связи.</strong>
+                    <strong>Шкаф диспетчеризации</strong>
                     <a
                       href="https://habr.com/ru/companies/wirenboard/articles/992886/"
                       target="_blank"
@@ -161,48 +170,6 @@ export default function Home() {
                 </figcaption>
               </figure>
             </div>
-
-            <div className="hero-tools-area">
-              <div
-                className="hero-tools"
-                aria-label="Поиск оборудования и сервисы платформы"
-              >
-                <CatalogSearch label="Поиск оборудования на главной" />
-                <div className="hero-tools__actions">
-                  <Button
-                    aria-describedby="unavailable-actions"
-                    disabled
-                    size="small"
-                    variant="secondary"
-                  >
-                    Загрузить спецификацию
-                  </Button>
-                  <Button
-                    aria-describedby="unavailable-actions"
-                    disabled
-                    size="small"
-                  >
-                    Запросить КП
-                  </Button>
-                </div>
-              </div>
-              <p className="visually-hidden" id="unavailable-actions">
-                Загрузка файлов и отправка коммерческих запросов пока
-                недоступны. Подключение этих сервисов запланировано на следующих
-                этапах разработки.
-              </p>
-              <Status
-                className="hero-status"
-                label="КП и файлы пока недоступны"
-              >
-                Загрузка спецификации и запрос КП появятся после запуска
-                соответствующих сервисов.
-              </Status>
-              <a className="hero-scroll-link" href="#directions">
-                <span aria-hidden="true">↓</span>
-                Посмотреть направления
-              </a>
-            </div>
           </Container>
           <div className="hero-section__rule" aria-hidden="true" />
         </Section>
@@ -217,12 +184,9 @@ export default function Home() {
             <div className="section-heading">
               <div>
                 <p className="eyebrow">ОСНОВНЫЕ НАПРАВЛЕНИЯ</p>
-                <h2 id="directions-title">Три направления. Единая логика.</h2>
+                <h2 id="directions-title">Оборудование и услуги</h2>
               </div>
-              <p>
-                Единый подход опирается на точные исходные данные и инженерную
-                проработку.
-              </p>
+              <p>От выбора компонентов до запуска системы управления.</p>
             </div>
             <div className="service-grid">
               {directions.map((direction) => (

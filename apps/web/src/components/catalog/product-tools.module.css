@@ -1,0 +1,75 @@
+.search,
+.part {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.75rem;
+  min-width: 0;
+}
+.search input {
+  flex: 1 1 14rem;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 2.75rem;
+  padding: 0.65rem 0.85rem;
+  color: var(--color-graphite);
+  background: var(--color-white);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  font: inherit;
+}
+.search button,
+.part button {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  min-height: 2.75rem;
+  font-size: 0.875rem;
+  font-weight: 700;
+  color: var(--color-accent-hover);
+  padding: 0;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.count,
+.part span {
+  margin: 0.5rem 0 1rem;
+  color: var(--color-text-secondary);
+  font-size: 0.875rem;
+}
+.part span {
+  margin: 0;
+  font-weight: 400;
+}
+.part code {
+  user-select: all;
+  min-width: 0;
+}
+@media (max-width: 700px) {
+  table.parameters {
+    min-width: 0;
+    table-layout: fixed;
+    overflow-wrap: anywhere;
+  }
+  table.parameters th,
+  table.parameters td {
+    padding: 0.8rem 0.65rem;
+  }
+  table.parameters th:first-child {
+    width: 58%;
+  }
+}
+
+.parameters tbody th.group {
+  background: var(--color-soft-petrol);
+  color: var(--color-accent-hover);
+  font-size: 0.875rem;
+  padding-block: 0.6rem;
+}
+.parameters td {
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+.parameters {
+  overflow-wrap: anywhere;
+}
