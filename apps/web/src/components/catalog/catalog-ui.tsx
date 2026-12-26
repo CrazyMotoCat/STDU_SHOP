@@ -303,7 +303,11 @@ function ProductIdentity({ product, suffix }: ListingItemProps) {
           </div>
         ) : null}
       </dl>
-      <CompareButton slug={product.slug} name={product.displayName} />
+      <CompareButton
+        suffix={suffix}
+        slug={product.slug}
+        name={product.displayName}
+      />
     </div>
   );
 }
@@ -389,7 +393,11 @@ function ProductTable({
                 >
                   {product.displayName}
                 </Link>
-                <CompareButton slug={product.slug} name={product.displayName} />
+                <CompareButton
+                  suffix={suffix}
+                  slug={product.slug}
+                  name={product.displayName}
+                />
               </td>
               <td>
                 <strong>{product.brand?.name ?? '—'}</strong>
@@ -669,7 +677,13 @@ export function TechnicalSummary({
   );
 }
 
-export function ProductRelations({ product }: { product: PublicProduct }) {
+export function ProductRelations({
+  product,
+  suffix,
+}: {
+  product: PublicProduct;
+  suffix: string;
+}) {
   const accessories = product.relations.filter(
     ({ relationType }) => relationType === 'ACCESSORY',
   );
@@ -704,7 +718,7 @@ export function ProductRelations({ product }: { product: PublicProduct }) {
               {group.items.map(({ target }) => (
                 <li key={target.slug}>
                   <Link
-                    href={`/catalog/product/${encodeURIComponent(target.slug)}`}
+                    href={`/catalog/product/${encodeURIComponent(target.slug)}${suffix}`}
                   >
                     <span>
                       {target.brand?.name?.trim() ||
@@ -868,6 +882,7 @@ export function CatalogResults({
   searchParams: PageSearchParams;
 }) {
   const requestedView = firstView(searchParams.view);
+  const suffix = productLinkSuffix(pathname, searchParams);
   return (
     <section
       className={styles.resultsSection}
@@ -887,12 +902,12 @@ export function CatalogResults({
           searchParams={searchParams}
         />
       </div>
-      <ComparisonSummary />
+      <ComparisonSummary suffix={suffix} />
       {products.length ? (
         <ProductCollection
           products={products}
           view={requestedView}
-          suffix={productLinkSuffix(pathname, searchParams)}
+          suffix={suffix}
         />
       ) : (
         <EmptyCatalog
@@ -918,9 +933,11 @@ export function CatalogResults({
 export function ProductDetailView({
   product,
   backHref,
+  suffix = '',
 }: {
   product: PublicProduct;
   backHref?: string;
+  suffix?: string;
 }) {
   const categoryLink = categoryHref([product.category.slug]);
   const brand = product.brand?.name.trim();
@@ -984,7 +1001,11 @@ export function ProductDetailView({
                 </dd>
               </div>
             </dl>
-            <CompareButton slug={product.slug} name={product.displayName} />
+            <CompareButton
+              suffix={suffix}
+              slug={product.slug}
+              name={product.displayName}
+            />
             <div className={styles.priceCallout}>
               <span>Стоимость</span>
               <strong>{product.priceDisplay.label}</strong>
@@ -1068,7 +1089,7 @@ export function ProductDetailView({
             </ul>
           </details>
         ) : null}
-        <ProductRelations product={product} />
+        <ProductRelations product={product} suffix={suffix} />
         <nav
           className={styles.bottomNavigation}
           aria-label="Навигация по каталогу"

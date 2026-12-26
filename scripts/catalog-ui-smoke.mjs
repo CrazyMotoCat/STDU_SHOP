@@ -697,6 +697,19 @@ async function main() {
               () => document.documentElement.scrollWidth <= window.innerWidth,
             ),
           );
+          const columns = page.getByRole('group', { name: /Столбцы ·/ });
+          const scrollArea = page.getByRole('region', {
+            name: breakers.name,
+            exact: true,
+          });
+          await columns.getByRole('button', { name: /Далее/ }).click();
+          await page.waitForFunction(
+            () =>
+              document.querySelector('main [role="region"]')?.scrollLeft > 0,
+          );
+          assert.equal(await same.count(), 0);
+          await columns.getByRole('button', { name: /Назад/ }).click();
+          assert.equal(await scrollArea.evaluate((el) => el.scrollLeft), 0);
           await differences.uncheck();
           await same.waitFor();
           await frequency.waitFor();
@@ -815,7 +828,37 @@ async function main() {
           const back = page.getByRole('link', { name: /К результатам поиска/ });
           await back.waitFor();
           assert.equal(new URL(page.url()).searchParams.has('debug'), false);
+          await page
+            .getByRole('button', {
+              name: /^Сравнить: Автоматический выключатель ACB-100/,
+            })
+            .click();
+          await page.getByRole('link', { name: 'К сравнению (1)' }).click();
+          await page
+            .getByRole('heading', { name: 'Сравнение оборудования' })
+            .waitFor();
+          assert.equal(new URL(page.url()).searchParams.has('debug'), false);
+          const expectedBack = await back.getAttribute('href');
+          await page
+            .getByRole('link', { name: sampleProduct.displayName, exact: true })
+            .click();
+          await back.waitFor();
+          assert.equal(await back.getAttribute('href'), expectedBack);
+          const accessory = page.getByRole('link', {
+            name: /Расцепитель для MCB-32/,
+          });
+          await accessory.click();
+          await page
+            .getByRole('heading', {
+              name: sampleCards[1].displayName,
+              level: 1,
+            })
+            .waitFor();
+          assert.equal(await back.getAttribute('href'), expectedBack);
           await back.click();
+          await page.waitForURL(/#products-heading$/);
+          await page.getByRole('link', { name: 'Открыть сравнение' }).click();
+          await page.getByRole('link', { name: 'Убрать' }).click();
           await page.waitForURL(/#products-heading$/);
           const restored = new URL(page.url());
           assert.equal(restored.pathname, '/catalog/category/breakers');

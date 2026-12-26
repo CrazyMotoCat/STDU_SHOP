@@ -184,7 +184,7 @@ export function productLinkSuffix(pathname: string, params: PageSearchParams) {
   return '?' + values.toString();
 }
 
-export function backToListing(params: PageSearchParams) {
+export function listingOrigin(params: PageSearchParams) {
   if (firstValue(params, 'from') !== 'listing') return undefined;
   const category = firstValue(params, 'fromCategory');
   const path =
@@ -192,7 +192,9 @@ export function backToListing(params: PageSearchParams) {
       ? categoryHref([category])
       : '/catalog';
   const query = listingQuery(params);
-  return (
-    path + (query.size ? '?' + query.toString() : '') + '#products-heading'
-  );
+  return {
+    backHref:
+      path + (query.size ? '?' + query.toString() : '') + '#products-heading',
+    suffix: productLinkSuffix(path, params),
+  };
 }

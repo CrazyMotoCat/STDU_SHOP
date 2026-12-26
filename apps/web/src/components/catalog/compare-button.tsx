@@ -33,7 +33,15 @@ function subscribe(listener: () => void) {
   };
 }
 
-export function CompareButton({ slug, name }: { slug: string; name: string }) {
+export function CompareButton({
+  slug,
+  name,
+  suffix,
+}: {
+  slug: string;
+  name: string;
+  suffix: string;
+}) {
   const snapshot = useSyncExternalStore(subscribe, read, () => '');
   const items = validItems(snapshot.split(','));
   const selected = items.includes(slug);
@@ -59,7 +67,7 @@ export function CompareButton({ slug, name }: { slug: string; name: string }) {
         {selected ? '✓ В сравнении' : full ? 'Выбрано 4 из 4' : '+ Сравнить'}
       </button>
       {(selected || full) && (
-        <a className={styles.open} href={comparisonHref(items)}>
+        <a className={styles.open} href={comparisonHref(items, suffix)}>
           К сравнению ({items.length})
         </a>
       )}
@@ -67,12 +75,22 @@ export function CompareButton({ slug, name }: { slug: string; name: string }) {
   );
 }
 
-export function RemoveItem({ slug, items }: { slug: string; items: string[] }) {
+export function RemoveItem({
+  slug,
+  items,
+  suffix,
+  backHref,
+}: {
+  slug: string;
+  items: string[];
+  suffix: string;
+  backHref: string;
+}) {
   const rest = items.filter((s) => s !== slug);
   return (
     <a
       className={styles.remove}
-      href={rest.length ? comparisonHref(rest) : '/catalog'}
+      href={rest.length ? comparisonHref(rest, suffix) : backHref}
       onClick={(event) => {
         if (
           !event.ctrlKey &&
@@ -88,7 +106,7 @@ export function RemoveItem({ slug, items }: { slug: string; items: string[] }) {
   );
 }
 
-export function ComparisonSummary() {
+export function ComparisonSummary({ suffix }: { suffix: string }) {
   const snapshot = useSyncExternalStore(subscribe, read, () => '');
   const items = validItems(snapshot.split(','));
   if (!items.length) return null;
@@ -97,7 +115,7 @@ export function ComparisonSummary() {
       <span aria-live="polite">
         Выбрано {items.length} из {limit}
       </span>
-      <a href={comparisonHref(items)}>Открыть сравнение</a>
+      <a href={comparisonHref(items, suffix)}>Открыть сравнение</a>
       <button type="button" onClick={() => save([])}>
         Очистить список
       </button>

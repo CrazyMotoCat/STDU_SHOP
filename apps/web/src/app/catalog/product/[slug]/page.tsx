@@ -7,7 +7,7 @@ import {
 import { getPublicProduct } from '../../../../lib/catalog/api';
 
 import {
-  backToListing,
+  listingOrigin,
   type PageSearchParams,
 } from '../../../../lib/catalog/query';
 import { getPublicSeoConfig } from '../../../../lib/seo';
@@ -64,7 +64,7 @@ export default async function ProductPage({
   return result.ok ? (
     <ProductDetailView
       product={result.data.data}
-      backHref={backToListing(await searchParams)}
+      {...listingOrigin(await searchParams)}
     />
   ) : (
     <main id="main" className="container">

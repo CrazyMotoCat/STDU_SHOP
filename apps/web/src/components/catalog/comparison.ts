@@ -11,8 +11,8 @@ export function validItems(values: string[]) {
   ].slice(0, limit);
 }
 
-export function comparisonHref(items: string[]) {
-  const params = new URLSearchParams();
+export function comparisonHref(items: string[], suffix: string) {
+  const params = new URLSearchParams(suffix);
   for (const item of items) params.append('item', item);
   return '/catalog/compare?' + params.toString();
 }

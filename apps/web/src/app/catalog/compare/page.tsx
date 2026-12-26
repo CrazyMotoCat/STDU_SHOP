@@ -7,6 +7,13 @@ import {
   comparisonRows,
   validItems,
 } from '../../../components/catalog/comparison';
+import {
+  listingOrigin,
+  categoryHref,
+  valuesFor,
+  type PageSearchParams,
+} from '../../../lib/catalog/query';
+import { ComparisonTable } from '../../../components/catalog/comparison-table';
 import { RemoveItem } from '../../../components/catalog/compare-button';
 import styles from '../../../components/catalog/compare.module.css';
 
@@ -15,11 +22,15 @@ export const metadata = {
   robots: { index: false, follow: false },
 };
 
-type Props = { searchParams: Promise<{ item?: string | string[] }> };
+type Props = { searchParams: Promise<PageSearchParams> };
 
 export default async function ComparePage({ searchParams }: Props) {
-  const { item } = await searchParams;
-  const items = validItems(typeof item === 'string' ? [item] : (item ?? []));
+  const params = await searchParams;
+  const items = validItems(valuesFor(params, 'item'));
+  const origin = listingOrigin(params);
+  const suffix = origin?.suffix ?? '';
+  const backHref = origin?.backHref ?? '/catalog';
+  const removeProps = { items, suffix, backHref };
   const results = await Promise.all(
     items.map(async (slug) => ({ slug, result: await getPublicProduct(slug) })),
   );
@@ -34,14 +45,16 @@ export default async function ComparePage({ searchParams }: Props) {
   }
   return (
     <main className={`container ${styles.page}`} id="main" tabIndex={-1}>
-      <a href="/catalog">← Каталог оборудования</a>
+      <a href={backHref}>
+        {origin ? '← К результатам поиска' : '← Каталог оборудования'}
+      </a>
       <h1>Сравнение оборудования</h1>
       <p>
         Можно выбрать до четырёх товаров. Сравнивайте модели одной категории.
       </p>
       {!items.length && (
         <p>
-          Список пуст. <a href="/catalog">Выберите товары в каталоге</a>.
+          Список пуст. <a href={backHref}>Выберите товары в каталоге</a>.
         </p>
       )}
       {results.map(({ slug, result }) =>
@@ -50,7 +63,7 @@ export default async function ComparePage({ searchParams }: Props) {
             {result.kind === 'not-found' || result.kind === 'validation'
               ? 'Товар недоступен'
               : 'Не удалось загрузить товар'}{' '}
-            · {slug} <RemoveItem items={items} slug={slug} />
+            · {slug} <RemoveItem {...removeProps} slug={slug} />
           </p>
         ),
       )}
@@ -63,7 +76,10 @@ export default async function ComparePage({ searchParams }: Props) {
           <section key={category} className={styles.group}>
             <h2>{title}</h2>
             {products.length === 1 ? (
-              <p>Для сравнения добавьте ещё один товар этой категории.</p>
+              <p>
+                Для сравнения добавьте ещё один товар этой категории.{' '}
+                <a href={categoryHref([category])}>Подобрать в категории</a>
+              </p>
             ) : (
               <p>
                 Отличия выделены цветом и знаком ≠. Прочерк означает отсутствие
@@ -90,22 +106,19 @@ export default async function ComparePage({ searchParams }: Props) {
                 </span>
               </div>
             )}
-            <div
-              className={styles.scroll}
-              role="region"
-              aria-label={title}
-              tabIndex={0}
-            >
+            <ComparisonTable title={title ?? category}>
               <table aria-label={`Сравнение · ${title}`}>
                 <thead>
                   <tr>
                     <th scope="col">Модель</th>
                     {products.map((product) => (
                       <th key={product.slug} scope="col">
-                        <a href={`/catalog/product/${product.slug}`}>
+                        <a
+                          href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
+                        >
                           {product.displayName}
                         </a>
-                        <RemoveItem items={items} slug={product.slug} />
+                        <RemoveItem {...removeProps} slug={product.slug} />
                       </th>
                     ))}
                   </tr>
@@ -155,7 +168,7 @@ export default async function ComparePage({ searchParams }: Props) {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </ComparisonTable>
             {!rows.length && (
               <p>
                 Для этих товаров нет опубликованных параметров для сравнения.
