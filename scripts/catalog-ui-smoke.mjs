@@ -828,6 +828,29 @@ async function main() {
             '/catalog/category/breakers',
           );
           assert.equal(new URL(page.url()).searchParams.get('view'), 'list');
+          await page.setViewportSize({ width: 360, height: 800 });
+          await page.getByRole('button', { name: 'Открыть меню' }).click();
+          const panelsTrigger = page.locator('[data-menu-trigger="panels"]');
+          await panelsTrigger.focus();
+          await page.keyboard.press('ArrowDown');
+          await page.locator('[data-menu-link="panels"]:focus').waitFor();
+          await page.keyboard.press('End');
+          await page.locator('[data-menu-index="1"]:focus').waitFor();
+          await page.keyboard.press('Escape');
+          await page.locator('[data-menu-trigger="panels"]:focus').waitFor();
+          assert.equal(
+            await panelsTrigger.getAttribute('aria-expanded'),
+            'false',
+          );
+          await page.keyboard.press('Escape');
+          await page.locator('.mobile-menu-toggle:focus').waitFor();
+          assert.equal(
+            await page
+              .locator('.mobile-menu-toggle')
+              .getAttribute('aria-expanded'),
+            'false',
+          );
+          await page.setViewportSize({ width: 1440, height: 900 });
           await page.goto(`${baseUrl}/catalog/category/breakers`, {
             waitUntil: 'networkidle',
           });
