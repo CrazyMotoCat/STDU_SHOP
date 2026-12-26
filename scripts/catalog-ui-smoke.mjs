@@ -777,9 +777,34 @@ async function main() {
             );
           }
 
-          await page
-            .getByLabel('Поиск по каталогу', { exact: true })
-            .fill('MCB-32');
+          const catalogInput = page.getByLabel('Поиск по каталогу', {
+            exact: true,
+          });
+          const hints = page.getByRole('list', {
+            name: 'Подсказки по товарам',
+          });
+          await catalogInput.fill('M');
+          assert.equal(await hints.count(), 0);
+          await catalogInput.fill('mcb-32');
+          const hint = hints.getByRole('link', {
+            name: /Модульный выключатель/,
+          });
+          await hint.waitFor();
+          assert.equal(
+            await hint.getAttribute('href'),
+            '/catalog/product/breaker-mcb-32',
+          );
+          await catalogInput.press('ArrowDown');
+          assert.ok(await hint.evaluate((el) => el === document.activeElement));
+          await page.keyboard.press('Escape');
+          assert.equal(await hints.count(), 0);
+          assert.equal(await catalogInput.inputValue(), 'mcb-32');
+          assert.ok(
+            await catalogInput.evaluate((el) => el === document.activeElement),
+          );
+          await catalogInput.fill('Northstar');
+          await hint.waitFor();
+          await catalogInput.fill('MCB-32');
           await page.getByRole('button', { name: /^Найти$/ }).click();
           await page.waitForURL(/q=MCB-32/);
           await page

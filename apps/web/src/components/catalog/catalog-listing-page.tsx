@@ -197,6 +197,7 @@ export async function CatalogListingPage({
               <h2>Поиск и фильтры</h2>
             </div>
             <ProductSearchForm
+              products={cards}
               action={pathname}
               searchParams={searchParams}
               query={query}

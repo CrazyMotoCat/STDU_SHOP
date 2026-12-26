@@ -22,6 +22,7 @@ import {
   type ProductSort,
 } from '../../lib/catalog/query';
 import styles from './catalog.module.css';
+import { CatalogSearchField } from './catalog-search-field';
 import { CopyPartNumber, ParameterTable } from './product-tools';
 import { CompareButton, ComparisonSummary } from './compare-button';
 
@@ -486,6 +487,7 @@ export function ProductCollection({
 }
 
 export function ProductSearchForm({
+  products,
   action,
   searchParams,
   query,
@@ -495,6 +497,7 @@ export function ProductSearchForm({
   pathLabel,
   lockedToCategory = false,
 }: {
+  products: PublicProductCard[];
   action: string;
   searchParams: PageSearchParams;
   query: {
@@ -538,22 +541,17 @@ export function ProductSearchForm({
       {[...hiddenParams.entries()].map(([key, value], index) => (
         <input key={`${key}-${index}`} type="hidden" name={key} value={value} />
       ))}
-      <div className={styles.searchPrimary}>
-        <label className={styles.field}>
-          <span>Поиск по каталогу</span>
-          <input
-            aria-label="Поиск по каталогу"
-            maxLength={128}
-            name="q"
-            placeholder="Название, артикул или бренд"
-            type="search"
-            defaultValue={query.q ?? ''}
-          />
-        </label>
-        <button className={styles.applyButton} type="submit">
-          Найти <span aria-hidden="true">→</span>
-        </button>
-      </div>
+      <CatalogSearchField
+        initial={query.q ?? ''}
+        suffix={productLinkSuffix(action, searchParams)}
+        products={products.map((product) => ({
+          slug: product.slug,
+          name: product.displayName,
+          part: product.originalPartNumber ?? '',
+          brand: product.brand?.name ?? '',
+          modification: product.modification ?? '',
+        }))}
+      />
       <details
         className={styles.searchOptions}
         id="catalog-search-options"
