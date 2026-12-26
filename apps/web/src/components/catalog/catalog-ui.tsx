@@ -986,7 +986,17 @@ export function ProductDetailView({
             aria-label="Идентификация товара"
           >
             <h1 className={styles.productTitle}>{product.displayName}</h1>
-            {brand && <p className={styles.productSubtitle}>Бренд · {brand}</p>}
+            {brand && product.brand && (
+              <p className={styles.productSubtitle}>
+                Бренд ·{' '}
+                <Link
+                  className={styles.brandLink}
+                  href={`/catalog/brand/${encodeURIComponent(product.brand.slug)}`}
+                >
+                  {brand}
+                </Link>
+              </p>
+            )}
             <dl className={styles.productFacts}>
               <div>
                 <dt>Артикул</dt>

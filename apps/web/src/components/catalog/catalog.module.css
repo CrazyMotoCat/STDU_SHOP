@@ -2446,3 +2446,30 @@
 .resultsHeader h2 {
   scroll-margin-top: 1rem;
 }
+
+.brandLink {
+  color: var(--color-accent-hover);
+  font-weight: 700;
+  text-underline-offset: 0.2em;
+}
+.brandCategories {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.brandCategories a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-white);
+  color: var(--color-accent-hover);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.brandCategories a:hover {
+  background: var(--color-soft-petrol);
+}

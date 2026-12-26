@@ -184,7 +184,10 @@ const fixtureServer = createHttpServer((request, response) => {
 
   if (url.pathname === '/v1/public/catalog/products') {
     observedQueries.push(new URLSearchParams(url.searchParams));
-    if (url.searchParams.get('q') === 'fixture-api-outage') {
+    if (
+      url.searchParams.get('q') === 'fixture-api-outage' ||
+      url.searchParams.get('brandSlug') === 'fixture-brand-outage'
+    ) {
       response.writeHead(503).end();
       return;
     }
@@ -1367,6 +1370,58 @@ async function main() {
             });
           assert.equal(reducedAnimation, 'none');
           await page.emulateMedia({ reducedMotion: 'no-preference' });
+          await page.goto(`${baseUrl}/catalog/product/${sampleProduct.slug}`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('link', { name: sampleProduct.brand.name, exact: true })
+            .click();
+          await page.waitForURL(/\/catalog\/brand\/acme-electric$/);
+          await page
+            .getByRole('heading', { name: sampleProduct.brand.name, level: 1 })
+            .waitFor();
+          assert.equal(await page.locator('article').count(), 1);
+          await page
+            .getByRole('link', { name: 'Весь ассортимент бренда →' })
+            .waitFor();
+          const category = page
+            .getByRole('navigation', { name: 'Категории бренда' })
+            .getByRole('link');
+          assert.equal(
+            await category.getAttribute('href'),
+            '/catalog/category/breakers?brandSlug=acme-electric',
+          );
+          for (const width of [320, 768, 1440])
+            await captureAndCheck(
+              page,
+              `${baseUrl}/catalog/brand/acme-electric`,
+              'brand',
+              width,
+              900,
+            );
+          await page
+            .getByRole('link', { name: sampleProduct.displayName, exact: true })
+            .click();
+          await page
+            .getByRole('link', { name: /К результатам поиска/ })
+            .click();
+          await page.waitForURL(
+            (url) =>
+              url.pathname === '/catalog' &&
+              url.searchParams.get('brandSlug') === 'acme-electric',
+          );
+          await page.goto(`${baseUrl}/catalog/brand/no-published-products`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('heading', { name: 'Нет опубликованных товаров' })
+            .waitFor();
+          await page.goto(`${baseUrl}/catalog/brand/fixture-brand-outage`, {
+            waitUntil: 'networkidle',
+          });
+          await page
+            .getByRole('heading', { name: 'Не удалось загрузить каталог' })
+            .waitFor();
           await captureAndCheck(
             page,
             `${baseUrl}/catalog?q=no-such-item`,
