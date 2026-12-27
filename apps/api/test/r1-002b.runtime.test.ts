@@ -4997,7 +4997,10 @@ describe.skipIf(
   });
 
   it('Role-audit 14-code compatibility: actual staged populated fourteen-to-fifteen Prisma migration preserves all prior state', async () => {
-    await verifyRoleAuditCompatUpgrade(requireUrl('MIGRATION_DATABASE_URL'));
+    await verifyRoleAuditCompatUpgrade(
+      requireUrl('MIGRATION_DATABASE_URL'),
+      ownerPg,
+    );
   }, 180_000);
 
   it('Role-audit 14-code compatibility: ordinary explicit synthetic role add/remove co-commits audit without broadening the grant ceiling', async () => {

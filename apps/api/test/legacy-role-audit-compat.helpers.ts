@@ -12,6 +12,7 @@ import {
   writeFile,
 } from 'node:fs/promises';
 import { createRequire } from 'node:module';
+import { isIP } from 'node:net';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -294,18 +295,40 @@ async function seedOldProtectedRows(client: Client, suffix: string) {
   }
 }
 
-/** Actual staged 14 -> 15 -> repeated Prisma migration in a fresh database
- * owned by the existing isolated R1-002B PG harness. Prior migration bytes
- * are copied unchanged; the new migration is appended only after the actual
- * populated baseline snapshot and negative validator proof. */
-export async function verifyRoleAuditCompatUpgrade(ownerUrl: string) {
+/** Native server identity is not the Docker-published loopback endpoint. */
+export type RoleAuditParentIdentity = {
+  database: string;
+  databaseOid: string;
+  databaseOwner: string;
+  ownerOid: string;
+  actor: string;
+  actorOid: string;
+  host: string | null;
+  port: number | null;
+  systemIdentifier: string;
+};
+export type RoleAuditParentProof = {
+  identity: RoleAuditParentIdentity;
+  sentinel: { payload: string }[];
+};
+
+function ownedRoleAuditParentUrl(ownerUrl: string) {
   const parentUrl = new URL(ownerUrl);
-  assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(parentUrl.protocol, 'postgresql:');
   assert.equal(parentUrl.hostname, '127.0.0.1');
   assert.equal(parentUrl.username, 'postgres');
+  // node-postgres URI query options may override authority/DB settings. Even
+  // an empty query or fragment is unnecessary in a known synthetic owner URL.
   assert(
-    parentUrl.port && parentUrl.port !== '5432',
+    parentUrl.search === '' &&
+      parentUrl.hash === '' &&
+      !ownerUrl.includes('?') &&
+      !ownerUrl.includes('#'),
+    'Synthetic owner URL must not have query parameters or a fragment',
+  );
+  const port = Number(parentUrl.port);
+  assert(
+    Number.isInteger(port) && port > 1024 && port <= 65535 && port !== 5432,
     'A unique owned test PostgreSQL port is required',
   );
   const expectedParent = decodeURIComponent(parentUrl.pathname.slice(1));
@@ -316,6 +339,108 @@ export async function verifyRoleAuditCompatUpgrade(ownerUrl: string) {
       ),
     'Only the known isolated test database is permitted',
   );
+  return { parentUrl, expectedParent };
+}
+
+async function readRoleAuditServerIdentity(client: Client) {
+  const { rows } = await client.query<RoleAuditParentIdentity>(`
+    SELECT current_database() AS database, d.oid::text AS "databaseOid",
+      d.datdba::regrole::text AS "databaseOwner", d.datdba::text AS "ownerOid",
+      current_user AS actor, r.oid::text AS "actorOid",
+      host(inet_server_addr()) AS host, inet_server_port() AS port,
+      c.system_identifier::text AS "systemIdentifier"
+    FROM pg_catalog.pg_database d JOIN pg_catalog.pg_roles r ON r.rolname=current_user
+    CROSS JOIN pg_catalog.pg_control_system() c WHERE d.datname=current_database()
+  `);
+  assert.equal(
+    rows.length,
+    1,
+    'An exact native PostgreSQL identity is required',
+  );
+  return rows[0]!;
+}
+
+async function readRoleAuditParentProof(
+  client: Client,
+): Promise<RoleAuditParentProof> {
+  const identity = await readRoleAuditServerIdentity(client);
+  const { rows: sentinel } = await client.query<{ payload: string }>(
+    "SELECT payload FROM fixture_sentinel.sentinel WHERE key='r1-002b'",
+  );
+  return { identity, sentinel };
+}
+
+function assertRoleAuditOwnerIdentity(
+  identity: RoleAuditParentIdentity,
+  expectedDatabase: string,
+) {
+  assert.equal(identity.database, expectedDatabase);
+  assert.equal(identity.actor, 'postgres');
+  assert.equal(identity.databaseOwner, 'postgres');
+  assert.match(identity.databaseOid, /^[1-9]\d*$/);
+  assert.match(identity.actorOid, /^[1-9]\d*$/);
+  assert.equal(identity.ownerOid, identity.actorOid);
+  assert(
+    identity.host !== null && isIP(identity.host) !== 0,
+    'Native server IP required',
+  );
+  assert(
+    identity.port !== null &&
+      Number.isInteger(identity.port) &&
+      identity.port >= 1 &&
+      identity.port <= 65535,
+    'Native server port required',
+  );
+  assert.match(identity.systemIdentifier, /^[1-9]\d*$/);
+}
+
+/** No CREATE is reachable until the existing R1-002B owner connection and the
+ * new admin connection prove the same owned cluster, role, database and
+ * explicit fixture marker. Docker may report an internal address/5432 while
+ * the client URL is a randomly mapped loopback port; that is never accepted
+ * by address alone, only by exact equality to the verified owner reference. */
+export async function createRoleAuditChildAfterProof(
+  ownerUrl: string,
+  reference: RoleAuditParentProof,
+  candidate: RoleAuditParentProof,
+  create: () => Promise<void>,
+) {
+  assert.equal(process.env.NODE_ENV, 'test');
+  const { expectedParent } = ownedRoleAuditParentUrl(ownerUrl);
+  const sentinel = [{ payload: 'must-survive-migration' }];
+  assertRoleAuditOwnerIdentity(reference.identity, expectedParent);
+  assert.deepEqual(
+    reference.sentinel,
+    sentinel,
+    'Existing isolated R1-002B owner marker required',
+  );
+  assertRoleAuditOwnerIdentity(candidate.identity, expectedParent);
+  assert.deepEqual(
+    candidate.sentinel,
+    sentinel,
+    'Existing isolated R1-002B admin marker required',
+  );
+  assert.deepEqual(
+    candidate.identity,
+    reference.identity,
+    'Exact same verified parent PostgreSQL cluster/database/role required',
+  );
+  await create();
+}
+
+/** Actual staged 14 -> 15 -> repeated Prisma migration in a fresh database
+ * owned by the existing isolated R1-002B PG harness. Prior migration bytes
+ * are copied unchanged; the new migration is appended only after the actual
+ * populated baseline snapshot and negative validator proof. */
+export async function verifyRoleAuditCompatUpgrade(
+  ownerUrl: string,
+  parentOwner: Client,
+) {
+  assert.equal(process.env.NODE_ENV, 'test');
+  // Validate URL before opening any candidate connection. parentOwner is the
+  // already connected, independently verified ownerPg of the R1-002B suite.
+  const { parentUrl } = ownedRoleAuditParentUrl(ownerUrl);
+  const reference = await readRoleAuditParentProof(parentOwner);
   const suffix = randomBytes(8).toString('hex');
   const database = `stdu_role_audit_upgrade_${suffix}`;
   const staged = new URL(parentUrl);
@@ -373,37 +498,31 @@ export async function verifyRoleAuditCompatUpgrade(ownerUrl: string) {
   try {
     await admin.connect();
     adminConnected = true;
-    assert.deepEqual(
-      (
-        await admin.query(
-          `SELECT current_database() AS database,current_user AS actor,host(inet_server_addr()) AS host,inet_server_port() AS port`,
-        )
-      ).rows,
-      [
-        {
-          database: expectedParent,
-          actor: 'postgres',
-          host: '127.0.0.1',
-          port: Number(parentUrl.port),
-        },
-      ],
+    const candidate = await readRoleAuditParentProof(admin);
+    await createRoleAuditChildAfterProof(
+      ownerUrl,
+      reference,
+      candidate,
+      async () => {
+        await admin.query(`CREATE DATABASE "${database}"`);
+        created = true;
+      },
     );
-    assert.deepEqual(
-      (
-        await admin.query(
-          "SELECT payload FROM fixture_sentinel.sentinel WHERE key='r1-002b'",
-        )
-      ).rows,
-      [{ payload: 'must-survive-migration' }],
-      'Existing isolated R1-002B harness marker required',
-    );
-    await admin.query(`CREATE DATABASE "${database}"`);
-    created = true;
     await conn.connect();
     connected = true;
-    assert.equal(
-      (await conn.query('SELECT current_database() AS name')).rows[0].name,
-      database,
+    // Reconfirm the freshly created child's cluster and owner before any
+    // marker/schema/data write. Cleanup remains on the verified admin socket.
+    const child = await readRoleAuditServerIdentity(conn);
+    assertRoleAuditOwnerIdentity(child, database);
+    assert.notEqual(child.databaseOid, reference.identity.databaseOid);
+    assert.deepEqual(
+      {
+        ...child,
+        database: reference.identity.database,
+        databaseOid: reference.identity.databaseOid,
+      },
+      reference.identity,
+      'Fresh child must remain on the exact verified owner cluster',
     );
     await conn.query(`CREATE SCHEMA role_audit_compat_test_guard; REVOKE ALL ON SCHEMA role_audit_compat_test_guard FROM PUBLIC;
       CREATE TABLE role_audit_compat_test_guard.lab_identity(id text PRIMARY KEY);`);
