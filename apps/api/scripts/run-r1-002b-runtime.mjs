@@ -537,6 +537,7 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
         '20261115100000_ingestion_create_offer',
         '20261123100000_ingestion_apply_edits',
         '20261123110000_ingestion_identity_reconciliation',
+        '20261227160000_cat03_compat_floor',
       ].join('\0') ||
     sentinel.rows[0]?.payload !== 'must-survive-migration' ||
     models.rows[0]?.count !== 11 ||
