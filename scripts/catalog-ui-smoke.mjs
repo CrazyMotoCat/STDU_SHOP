@@ -379,7 +379,32 @@ async function captureAndCheck(page, url, name, width, height) {
   );
 }
 
+async function assertPublicDocuments(page) {
+  const photos = page.getByRole('region', { name: 'Фотографии товара' });
+  const documents = page.getByRole('region', { name: 'Документация' });
+  await photos.waitFor();
+  await documents.waitFor();
+  await documents
+    .getByRole('heading', { name: 'Документация', level: 2 })
+    .waitFor();
+  await documents
+    .getByText('Публичная документация пока недоступна.', { exact: true })
+    .waitFor();
+  assert.equal(
+    await photos.locator('[aria-labelledby="documents-title"]').count(),
+    0,
+  );
+  assert.equal(
+    await documents
+      .locator('a,button,input,select,textarea,[role="button"],[role="link"]')
+      .count(),
+    0,
+    'Unavailable public documents must not expose fake download controls.',
+  );
+}
+
 async function assertProductLayout(page, width) {
+  await assertPublicDocuments(page);
   const boxes = await page.evaluate(() => ({
     identity: document
       .querySelector('[class*="detailIdentity"]')
@@ -1351,7 +1376,7 @@ async function main() {
             fullPage: true,
             animations: 'disabled',
           });
-          for (const width of [1024, 768, 375, 320]) {
+          for (const width of [1024, 768, 375, 360, 320]) {
             await captureAndCheck(
               page,
               `${baseUrl}/catalog/product/breaker-acb-100`,
@@ -1360,6 +1385,11 @@ async function main() {
               900,
             );
             await assertProductLayout(page, width);
+            await page
+              .getByRole('img', {
+                name: `Изображение товара не предоставлено: ${sampleProduct.displayName}`,
+              })
+              .waitFor();
           }
 
           await captureAndCheck(
@@ -1497,7 +1527,7 @@ async function main() {
             demoMode,
           );
           await mkdir(demoArtifacts, { recursive: true });
-          for (const width of [320, 375, 768, 1024, 1440]) {
+          for (const width of [320, 360, 375, 768, 1024, 1440]) {
             await captureAndCheck(
               page,
               `${baseUrl}/catalog?q=iek-demo`,
@@ -1580,6 +1610,7 @@ async function main() {
               assert.ok(
                 await enlarge.evaluate((el) => el === document.activeElement),
               );
+              await assertPublicDocuments(page);
               if ([375, 1440].includes(width)) {
                 await page.screenshot({
                   path: resolve(
@@ -1670,6 +1701,25 @@ async function main() {
             path: resolve(demoArtifacts, 'fallback-1440.png'),
             fullPage: true,
           });
+          const mainPhotoPattern =
+            '**/images/catalog/demo/iek-armat/*-main.webp';
+          await page.route(mainPhotoPattern, (route) => route.abort());
+          await page.goto(
+            `${baseUrl}/catalog/product/${demoProducts[0].slug}`,
+            { waitUntil: 'networkidle' },
+          );
+          const remainingPhoto = page.locator(
+            '[class*="detailMedia"] img[src$="-group.webp"]:not(dialog img)',
+          );
+          await remainingPhoto.waitFor();
+          await remainingPhoto.evaluate((image) => image.decode());
+          assert.match(
+            await remainingPhoto.getAttribute('src'),
+            /-group.webp$/,
+          );
+          await assertPublicDocuments(page);
+          await page.unroute(mainPhotoPattern);
+
           await page.route('**/images/catalog/demo/iek-armat/**', (route) =>
             route.abort(),
           );
@@ -1682,12 +1732,17 @@ async function main() {
               name: `Не удалось загрузить фото: ${demoProducts[0].displayName}`,
             })
             .waitFor();
+          await assertPublicDocuments(page);
           await page.unroute('**/images/catalog/demo/iek-armat/**');
           const missingProduct = await page.goto(
             `${baseUrl}/catalog/product/not-published`,
             { waitUntil: 'domcontentloaded' },
           );
           assert.equal(missingProduct?.status(), 404);
+          assert.equal(
+            await page.getByRole('region', { name: 'Документация' }).count(),
+            0,
+          );
           assert.match(
             (await page
               .locator('meta[name="robots"]')
@@ -1711,6 +1766,10 @@ async function main() {
             { waitUntil: 'domcontentloaded' },
           );
           assert.equal(unavailableProduct?.status(), 200);
+          assert.equal(
+            await page.getByRole('region', { name: 'Документация' }).count(),
+            0,
+          );
           assert.equal(
             await page
               .getByRole('heading', { name: 'Не удалось загрузить каталог' })

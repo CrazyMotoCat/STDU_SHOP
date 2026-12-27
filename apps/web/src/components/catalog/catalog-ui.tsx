@@ -1042,14 +1042,14 @@ export function ProductDetailView({
           </section>
           <section
             className={styles.detailMedia}
-            aria-label="Изображения и документы"
+            aria-label="Фотографии товара"
           >
             <ProductMedia gallery product={product} />
-            <p className={styles.mediaNote}>
-              {getDemoMedia(product)
-                ? 'Источник фото — владелец каталога.'
-                : 'Материалы и документы для этой позиции пока не опубликованы.'}
-            </p>
+            {getDemoMedia(product) ? (
+              <p className={styles.mediaNote}>
+                Источник фото — владелец каталога.
+              </p>
+            ) : null}
           </section>
         </div>
 
@@ -1078,6 +1078,13 @@ export function ProductDetailView({
           </section>
         ) : null}
         <TechnicalSummary key={product.slug} attributes={product.attributes} />
+        <section
+          className={styles.descriptionBlock}
+          aria-labelledby="documents-title"
+        >
+          <h2 id="documents-title">Документация</h2>
+          <p>Публичная документация пока недоступна.</p>
+        </section>
         {catalogTestSiteEnabled() && getDemoMedia(product) ? (
           <details className={styles.descriptionBlock}>
             <summary>Источники характеристик и ограничения demo</summary>
