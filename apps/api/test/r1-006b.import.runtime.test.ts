@@ -2663,6 +2663,29 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
           const row = await db.catalogImportRow.findFirstOrThrow({
             where: { importRunId: run.id, sourceRowNumber: 2 },
           });
+          const decisions = await db.catalogImportDecision.findMany({
+            where: { rowId: row.id },
+            orderBy: { expectedRowVersion: 'asc' },
+          });
+          assert.deepEqual(
+            decisions.map((d) => d.outcome),
+            ['HELD', 'REJECTED'],
+          );
+          for (const d of decisions) {
+            assert.equal(d.targetProductId, null);
+            assert.equal(d.resultRevisionId, null);
+            const event = await db.auditEvent.findUniqueOrThrow({
+              where: { id: d.auditEventId },
+            });
+            assert.equal(event.actorUserId, admin.id);
+            assert.equal(event.entityId, row.id);
+            assert.equal(event.outcome, 'SUCCESS');
+            assert.equal(event.reasonCode, d.outcome);
+            const changes = record(event.changes);
+            assert.equal(changes.action, d.action);
+            assert.equal(changes.targetProductId, undefined);
+            assert.equal(changes.resultRevisionId, undefined);
+          }
           const history = path + '/rows/' + row.id + '/history';
           assert.equal((await apiAgent().request('GET', history)).status, 401);
           assert.equal(

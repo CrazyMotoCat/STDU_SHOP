@@ -1809,8 +1809,11 @@ export class CatalogImportService {
             sourceRowNumber: row.sourceRowNumber,
             action: input.action,
             outcome,
-            targetProductId,
-            resultRevisionId,
+            // The success audit trigger compares optional IDs with to_jsonb(uuid).
+            // Missing keys match SQL NULL for decisions without a product.
+            ...(outcome === 'APPLIED'
+              ? { targetProductId, resultRevisionId }
+              : {}),
             expectedRowVersion: input.expectedRowVersion,
             ...(input.expectedProductVersion !== undefined
               ? { expectedProductVersion: input.expectedProductVersion }
