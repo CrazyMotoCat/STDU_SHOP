@@ -786,28 +786,95 @@ describe.skipIf(!enabled)(
         const asset = String(value(uploaded).assetId),
           staffPath = path + '/' + asset + '/content';
         expect((await reader.request('GET', staffPath)).status).toBe(404);
+        // A genuine worker process must have no DB/storage credentials or
+        // private volume. Use a separate Linux mount/PID/user namespace with
+        // only the reviewed scanner source and pinned dependencies read-only.
+        // execFile replaces the worker environment; the random lab bearer is
+        // inherited in that minimal environment, never a command-line value.
+        expect(process.platform).toBe('linux');
+        expect(process.version).toBe('v24.19.0');
         const env: NodeJS.ProcessEnv = {
-          PATH: process.env.PATH ?? '/usr/bin:/bin',
+          PATH: '/work/node/bin:/work/python/bin:/usr/bin:/bin',
+          TZ: 'UTC',
           CAT03_WORKER_TOKEN: process.env.CAT03_WORKER_TOKEN,
           CAT03_PRIVATE_BROKER_PORT: process.env.CAT03_PRIVATE_BROKER_PORT,
           CAT03_CLAMD_PORT: process.env.CAT03_CLAMD_PORT,
-          CAT03_SCANNER_PYTHONPATH: process.env.CAT03_SCANNER_PYTHONPATH,
-          CAT03_SCANNER_PYTHON: process.env.CAT03_SCANNER_PYTHON ?? 'python3',
+          CAT03_SCANNER_PYTHONPATH: '/work/scanner:/work/wheels',
+          CAT03_SCANNER_PYTHON: '/work/python/bin/python3',
         };
         expect(env.CAT03_WORKER_TOKEN).toMatch(/^[a-f0-9]{64}$/);
-        expect(env.CAT03_SCANNER_PYTHONPATH).toBeTruthy();
         expect(Number(env.CAT03_PRIVATE_BROKER_PORT)).toBeGreaterThan(1024);
         expect(Number(env.CAT03_CLAMD_PORT)).toBeGreaterThan(1024);
-        await promisify(execFile)(
-          process.execPath,
+        const repo = fileURLToPath(new URL('../../../', import.meta.url));
+        const sandbox = [
+          '--unshare-user',
+          '--uid',
+          '0',
+          '--gid',
+          '0',
+          '--unshare-pid',
+          '--unshare-ipc',
+          '--unshare-uts',
+          '--die-with-parent',
+          '--new-session',
+          '--cap-drop',
+          'ALL',
+          '--ro-bind',
+          '/usr',
+          '/usr',
+          '--ro-bind',
+          '/lib',
+          '/lib',
+          '--ro-bind',
+          '/lib64',
+          '/lib64',
+          '--ro-bind',
+          '/bin',
+          '/bin',
+          '--ro-bind',
+          '/etc/ld.so.cache',
+          '/etc/ld.so.cache',
+          '--proc',
+          '/proc',
+          '--dev',
+          '/dev',
+          '--tmpfs',
+          '/tmp',
+          '--dir',
+          '/work',
+          '--ro-bind',
+          join(repo, 'services/catalog-document-scanner'),
+          '/work/scanner',
+          '--ro-bind',
+          join(repo, 'scripts/cat03-worker-client.mjs'),
+          '/work/client.mjs',
+          '--ro-bind',
+          '/workspace/shared/stdu-cat03-av-tools/python',
+          '/work/wheels',
+          '--ro-bind',
+          '/workspace/shared/stdu-r1-018-tools/node/node-v24.19.0-linux-x64',
+          '/work/node',
+          '--ro-bind',
+          '/opt/codex/runtimes/codex-primary-runtime/dependencies/python',
+          '/work/python',
+          '--chdir',
+          '/work',
+        ];
+        const exec = promisify(execFile);
+        const probe = await exec(
+          '/usr/bin/bwrap',
           [
-            fileURLToPath(
-              new URL(
-                '../../../scripts/cat03-worker-client.mjs',
-                import.meta.url,
-              ),
-            ),
+            ...sandbox,
+            '/work/node/bin/node',
+            '-e',
+            `const fs=require('node:fs');const deny=['/workspace/shared/stdu-cat03-lab/runs','/home/agent'];const secrets=['DATABASE_URL','MIGRATION_DATABASE_URL','STAFF_DATABASE_URL','CAT03_SCANNER_DATABASE_URL','FILE_STORAGE_ROOT','STDU_RUNTIME_PASSWORD'];const mounts=fs.readFileSync('/proc/self/mountinfo','utf8').trim().split('\\n').map(l=>l.split(' '));const ro=['/work/scanner','/work/client.mjs','/work/wheels','/work/node','/work/python'];if(deny.some(p=>fs.existsSync(p))||secrets.some(k=>Object.hasOwn(process.env,k))||ro.some(p=>!mounts.some(m=>m[4]===p&&m[5].split(',').includes('ro'))))process.exit(1);console.log('CAT03 namespace probe passed')`,
           ],
+          { env, timeout: 15000, maxBuffer: 16384 },
+        );
+        expect(probe.stdout.trim()).toBe('CAT03 namespace probe passed');
+        await exec(
+          '/usr/bin/bwrap',
+          [...sandbox, '/work/node/bin/node', '/work/client.mjs', '--once'],
           { env, timeout: 210000, maxBuffer: 16384 },
         );
         const result = await owner.query(
