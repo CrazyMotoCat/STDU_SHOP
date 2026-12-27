@@ -716,6 +716,31 @@ async function main() {
             pathRequests.map((params) => params.get('parentSlug')),
             [null, 'switchgear'],
           );
+          // A canonical nested URL has no ancestor. The first root scan
+          // exhausts two cursor pages; BFS must reuse those observed roots.
+          const canonicalBefore = observedCategoryQueries.length;
+          const canonicalCategory = await page.request.get(
+            `${baseUrl}/catalog/category/breakers`,
+          );
+          assert.equal(canonicalCategory.status(), 200);
+          const canonicalReads = observedCategoryQueries
+            .slice(canonicalBefore)
+            .filter((params) => params.get('pageSize') === '100');
+          assert.deepEqual(
+            canonicalReads.map((params) => [
+              params.get('parentSlug'),
+              params.get('cursor'),
+            ]),
+            [
+              [null, null],
+              [null, 'fixture-next-page'],
+              ['switchgear', null],
+            ],
+          );
+          assert.match(
+            await canonicalCategory.text(),
+            /href="https:\/\/seo-fixture\.example\/catalog\/category\/breakers"/,
+          );
           const requestsBeforeSitemap = observedQueries.length;
           const sitemapResponse = await page.request.get(
             `${baseUrl}/sitemap.xml`,
