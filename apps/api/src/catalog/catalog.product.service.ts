@@ -11,6 +11,10 @@ import {
 import { StaffError } from '../identity/errors.js';
 import type { StaffPrincipal, StaffRequest } from '../identity/request.js';
 import {
+  assertV2LegacySnapshotCurrent,
+  v2CatalogUuid,
+} from './catalog-document-snapshot.js';
+import {
   CatalogProductReviewDecisionDto,
   CatalogProductMediaInputDto,
   CatalogProductDocumentInputDto,
@@ -1363,11 +1367,11 @@ export class CatalogProductService {
       items: V2DocumentBinding[];
     },
   ) {
-    const productId = uuid(productIdValue, 'productId');
-    const baseId = uuid(input.baseRevisionId, 'baseRevisionId');
+    const productId = v2CatalogUuid(productIdValue, 'productId');
+    const baseId = v2CatalogUuid(input.baseRevisionId, 'baseRevisionId');
     const items = input.items.map((item) => ({
       ...item,
-      assetId: uuid(item.assetId, 'items.assetId'),
+      assetId: v2CatalogUuid(item.assetId, 'items.assetId'),
     }));
     if (
       items.length > 100 ||
@@ -1448,11 +1452,11 @@ export class CatalogProductService {
       attestations: V2DocumentRights[];
     },
   ) {
-    const productId = uuid(productIdValue, 'productId');
-    const revisionId = uuid(input.revisionId, 'revisionId');
+    const productId = v2CatalogUuid(productIdValue, 'productId');
+    const revisionId = v2CatalogUuid(input.revisionId, 'revisionId');
     const attestations = input.attestations.map((item) => ({
       ...item,
-      assetId: uuid(item.assetId, 'attestations.assetId'),
+      assetId: v2CatalogUuid(item.assetId, 'attestations.assetId'),
     }));
     if (
       input.decision !== 'PUBLISH' ||
@@ -2889,11 +2893,22 @@ export class CatalogProductService {
       (seed.brandId && refs.brand?.state !== 'ACTIVE')
     )
       throw new StaffError('REFERENCE_IN_USE');
-    this.validateAttributeInputs(
-      seed.attributes,
-      refs.attributes,
-      seed.categoryId,
-    );
+    if (replacement.replaceV2Documents !== undefined) {
+      // All affected product roots (including relation targets) and active
+      // references are already locked. A V2-only changed-set command must
+      // not refresh V1 labels/characteristics or drop any stale relation.
+      assertV2LegacySnapshotCurrent(
+        base,
+        refs,
+        await this.validateRelationTargets(tx, root.id, base.sourceRelations),
+      );
+    } else {
+      this.validateAttributeInputs(
+        seed.attributes,
+        refs.attributes,
+        seed.categoryId,
+      );
+    }
     const previousRelationCount = base.sourceRelations.length;
     const previousMediaCount = base.media.length;
     const previousDocumentCount = base.documents.length;
@@ -2916,14 +2931,22 @@ export class CatalogProductService {
       actorId: actor.id,
       replaceV2Documents: replacement.replaceV2Documents,
     });
-    await this.insertAttributes(
-      tx,
-      revisionId,
-      seed.categoryId,
-      seed.attributes,
-      refs.attributes,
-      actor.id,
-    );
+    if (replacement.replaceV2Documents !== undefined) {
+      // Copy immutable V1 technical value/snapshot columns exactly; references
+      // above were verified current, so the existing R1-004 INSERT guards
+      // enforce the same meaning without converting Decimal/text/enum values.
+      await tx.$executeRaw`INSERT INTO product_attribute_value(product_revision_id,category_id,attribute_definition_id,value_type,code_snapshot,label_snapshot,unit_code_snapshot,unit_label_snapshot,filterable_snapshot,searchable_snapshot,comparable_snapshot,text_value,numeric_value,boolean_value,enum_code_value,enum_label_snapshot)
+        SELECT ${revisionId}::uuid,category_id,attribute_definition_id,value_type,code_snapshot,label_snapshot,unit_code_snapshot,unit_label_snapshot,filterable_snapshot,searchable_snapshot,comparable_snapshot,text_value,numeric_value,boolean_value,enum_code_value,enum_label_snapshot FROM product_attribute_value WHERE product_revision_id=${base.id}::uuid`;
+    } else {
+      await this.insertAttributes(
+        tx,
+        revisionId,
+        seed.categoryId,
+        seed.attributes,
+        refs.attributes,
+        actor.id,
+      );
+    }
     if (replacement.replaceMedia) {
       await this.insertMedia(
         tx,
@@ -2957,6 +2980,9 @@ export class CatalogProductService {
         replacement.replaceRelations,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_relation(source_revision_id,target_product_id,target_revision_id,relation_type,sort_order,created_by_user_id)
+        SELECT ${revisionId}::uuid,target_product_id,target_revision_id,relation_type,sort_order,${actor.id}::uuid FROM product_relation WHERE source_revision_id=${base.id}::uuid`;
     } else {
       await this.copyCurrentRelations(
         tx,

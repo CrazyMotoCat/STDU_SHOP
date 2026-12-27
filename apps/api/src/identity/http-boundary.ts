@@ -52,16 +52,14 @@ export class HttpBoundaryFilter implements ExceptionFilter {
         response.status(status).end();
         return;
       }
-      response
-        .status(status)
-        .json({
-          code,
-          message: idem
-            ? 'The idempotency key was used for a different upload.'
-            : safeMessage(error.code),
-          requestId,
-          ...(error.fields?.length ? { fields: error.fields } : {}),
-        });
+      response.status(status).json({
+        code,
+        message: idem
+          ? 'The idempotency key was used for a different upload.'
+          : safeMessage(error.code),
+        requestId,
+        ...(error.fields?.length ? { fields: error.fields } : {}),
+      });
       return;
     }
     const catalogRequest =

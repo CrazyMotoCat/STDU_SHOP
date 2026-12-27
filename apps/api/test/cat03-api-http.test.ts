@@ -1,6 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
 import { execFile } from 'node:child_process';
+import { Readable } from 'node:stream';
+import { PrivateFileStorage } from '../src/storage/private-file-storage.js';
+import { CatalogDocumentStorage } from '../src/catalog-document/storage.js';
+import { CatalogDocumentReads } from '../src/catalog-document/read.service.js';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
@@ -763,6 +767,57 @@ describe.skipIf(!enabled)(
           ...common,
           'catalog.products.documents.v2.revoke',
         ]);
+        // A distinct V1-only owner creates real synthetic LEGACY originals
+        // and binds them via existing HTTP. The V2 writer has no unrelated
+        // file-read/owner grants; both V1 metadata sets must carry forward.
+        const legacyWriter = await actor([
+          'catalog.products.read',
+          'catalog.products.write',
+          'catalog.products.submit',
+          'catalog.products.media.write',
+          'catalog.products.documents.write',
+          'files.metadata.read',
+        ]);
+        const makeLegacy = async (
+          content: Buffer,
+          mime: string,
+          name: string,
+        ) => {
+          const stored = await app!
+            .get(PrivateFileStorage)
+            .write(Readable.from([content]));
+          expect(stored.sha256).toBe(
+            createHash('sha256').update(content).digest('hex'),
+          );
+          expect(stored.size).toBe(content.length);
+          const object = randomUUID(),
+            version = randomUUID();
+          await owner.query(
+            "INSERT INTO file_object(id,owner_staff_user_id,display_name,visibility,state) VALUES($1,$2,$3,'PRIVATE','ACTIVE')",
+            [object, legacyWriter.id, name],
+          );
+          await owner.query(
+            "INSERT INTO file_version(id,file_object_id,number,storage_key,sha256,size_bytes,mime_type,original_filename,safety_state,created_by_user_id) VALUES($1,$2,1,$3,$4,$5,$6,$7,'SAFE',$8)",
+            [
+              version,
+              object,
+              stored.key,
+              Buffer.from(stored.sha256, 'hex'),
+              stored.size,
+              mime,
+              name,
+              legacyWriter.id,
+            ],
+          );
+          expect(
+            (
+              await owner.query('SELECT purpose FROM file_object WHERE id=$1', [
+                object,
+              ])
+            ).rows,
+          ).toEqual([{ purpose: 'LEGACY' }]);
+          return version;
+        };
         const pdf = Buffer.from(
             'JVBERi0xLjQKJeLjz9MKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgID4+CmVuZG9iagoyIDAgb2JqCjw8IC9UeXBlIC9QYWdlcyAvS2lkcyBbMyAwIFJdIC9Db3VudCAxID4+CmVuZG9iagozIDAgb2JqCjw8IC9UeXBlIC9QYWdlIC9QYXJlbnQgMiAwIFIgL01lZGlhQm94IFswIDAgMjAwIDIwMF0gL0NvbnRlbnRzIDQgMCBSIC9SZXNvdXJjZXMgPDwgPj4gID4+CmVuZG9iago0IDAgb2JqCjw8IC9MZW5ndGggMzQgPj4Kc3RyZWFtCnEgMSAwIDAgMSAwIDAgY20gMCAwIDEwIDEwIHJlIFMgUQoKZW5kc3RyZWFtCmVuZG9iagp4cmVmCjAgNQowMDAwMDAwMDAwIDY1NTM1IGYgCjAwMDAwMDAwMTUgMDAwMDAgbiAKMDAwMDAwMDA2NSAwMDAwMCBuIAowMDAwMDAwMTIyIDAwMDAwIG4gCjAwMDAwMDAyMjcgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA1IC9Sb290IDEgMCBSICA+PgpzdGFydHhyZWYKMzExCiUlRU9GCg==',
             'base64',
@@ -775,6 +830,102 @@ describe.skipIf(!enabled)(
         const prefix = '/v2/staff/catalog/products/' + product,
           path = prefix + '/document-files',
           legacy = '/v1/staff/catalog/products/' + product;
+        const photo = await makeLegacy(
+          Buffer.from(
+            'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jP9sAAAAASUVORK5CYII=',
+            'base64',
+          ),
+          'image/png',
+          'synthetic.png',
+        );
+        const document = await makeLegacy(
+          pdf,
+          'application/pdf',
+          'synthetic-legacy.pdf',
+        );
+        let oldProduct = await legacyWriter.a.json('GET', legacy);
+        expect(oldProduct.status).toBe(200);
+        const photoBind = await legacyWriter.a.json(
+          'PUT',
+          legacy + '/media',
+          {
+            expectedVersion: value(oldProduct).version,
+            items: [
+              {
+                fileVersionId: photo,
+                altText: 'Legacy synthetic photo',
+                caption: null,
+                sortOrder: 0,
+                isPrimary: true,
+              },
+            ],
+          },
+          true,
+        );
+        expect(photoBind.status, JSON.stringify(photoBind.body)).toBe(200);
+        oldProduct = await legacyWriter.a.json('GET', legacy);
+        const docBind = await legacyWriter.a.json(
+          'PUT',
+          legacy + '/documents',
+          {
+            expectedVersion: value(oldProduct).version,
+            items: [
+              {
+                fileVersionId: document,
+                documentKind: 'DATASHEET',
+                displayName: 'Legacy synthetic document',
+                locale: null,
+                sortOrder: 0,
+              },
+            ],
+          },
+          true,
+        );
+        expect(docBind.status, JSON.stringify(docBind.body)).toBe(200);
+        expect((await writer.a.json('GET', legacy + '/media')).status).toBe(
+          403,
+        );
+        expect((await writer.a.json('GET', legacy + '/documents')).status).toBe(
+          403,
+        );
+        const legacySet = async (revision: string) => ({
+          media: (
+            await owner.query(
+              'SELECT file_version_id::text,alt_text,caption,sort_order,is_primary FROM product_media WHERE product_revision_id=$1 ORDER BY sort_order,file_version_id',
+              [revision],
+            )
+          ).rows,
+          documents: (
+            await owner.query(
+              'SELECT file_version_id::text,document_kind,display_name,locale,sort_order FROM product_document_version WHERE product_revision_id=$1 ORDER BY sort_order,file_version_id',
+              [revision],
+            )
+          ).rows,
+        });
+        const expectedLegacy = {
+          media: [
+            {
+              file_version_id: photo,
+              alt_text: 'Legacy synthetic photo',
+              caption: null,
+              sort_order: 0,
+              is_primary: true,
+            },
+          ],
+          documents: [
+            {
+              file_version_id: document,
+              document_kind: 'DATASHEET',
+              display_name: 'Legacy synthetic document',
+              locale: null,
+              sort_order: 0,
+            },
+          ],
+        };
+        const afterLegacy = await legacyWriter.a.json('GET', legacy);
+        expect(
+          await legacySet(String(value(afterLegacy).currentDraftRevisionId)),
+        ).toEqual(expectedLegacy);
         const uploaded = await upload(
           writer.a,
           path,
@@ -906,27 +1057,140 @@ describe.skipIf(!enabled)(
         expect(staffGet.status).toBe(200);
         expect(Buffer.from(await staffGet.arrayBuffer())).toEqual(pdf);
         boundaries(staffGet);
-        const current = await writer.a.json('GET', legacy);
+        let current = await writer.a.json('GET', legacy);
         expect(current.status).toBe(200);
-        const binding = await writer.a.json(
+        const bindInput = () => ({
+          expectedVersion: value(current).version,
+          baseRevisionId: value(current).currentDraftRevisionId,
+          items: [
+            {
+              assetId: asset,
+              kind: 'PASSPORT',
+              displayName: 'Synthetic passport',
+              sortOrder: 0,
+            },
+          ],
+        });
+        // A syntactically valid UUID of a different version still receives the
+        // appropriate object/CAS decision on the exact new V2 interface.
+        const absentUuid = '77777777-7777-7777-8777-777777777777';
+        const absentProduct = await writer.a.json(
+          'PUT',
+          '/v2/staff/catalog/products/' + absentUuid + '/draft-documents',
+          bindInput(),
+          true,
+        );
+        expect(absentProduct.status, JSON.stringify(absentProduct.body)).toBe(
+          404,
+        );
+        expect(absentProduct.body.code).toBe('NOT_FOUND');
+        const staleBase = await writer.a.json(
           'PUT',
           prefix + '/draft-documents',
+          { ...bindInput(), baseRevisionId: absentUuid },
+          true,
+        );
+        expect(staleBase.status, JSON.stringify(staleBase.body)).toBe(409);
+        expect(staleBase.body.code).toBe('VERSION_CONFLICT');
+        const absentPublish = await publisher.a.json(
+          'POST',
+          '/v2/staff/catalog/products/' + absentUuid + '/review-documents',
           {
             expectedVersion: value(current).version,
-            baseRevisionId: value(current).currentDraftRevisionId,
-            items: [
+            revisionId: value(current).currentDraftRevisionId,
+            decision: 'PUBLISH',
+            attestations: [
               {
                 assetId: asset,
-                kind: 'PASSPORT',
-                displayName: 'Synthetic passport',
-                sortOrder: 0,
+                confirmRights: true,
+                rightsRef: 'TEST.RIGHTS',
+                confirmationRef: 'TEST.OWNER',
+                rightsTerm: 'PERPETUAL',
+                rightsValidUntil: null,
               },
             ],
           },
           true,
         );
+        expect(absentPublish.status, JSON.stringify(absentPublish.body)).toBe(
+          404,
+        );
+        expect(absentPublish.body.code).toBe('NOT_FOUND');
+        // V2-only attach must not silently refresh V1 snapshots after a
+        // category metadata edit. First prove atomic failure, then use an
+        // explicit normal V1 PATCH to create the refreshed draft.
+        const beforeCategory = await owner.query(
+          'SELECT r.category_id::text id,r.category_name_snapshot snapshot,c.name actual FROM catalog_product_revision r JOIN category c ON c.id=r.category_id WHERE r.id=$1',
+          [value(current).currentDraftRevisionId],
+        );
+        expect(beforeCategory.rows).toHaveLength(1);
+        expect(beforeCategory.rows[0].snapshot).toBe(
+          beforeCategory.rows[0].actual,
+        );
+        const categoryPath =
+            '/v1/staff/catalog/categories/' + String(beforeCategory.rows[0].id),
+          cat = await full.json('GET', categoryPath);
+        expect(cat.status).toBe(200);
+        const renamed = 'Synthetic renamed CAT03 category';
+        const rename = await full.json(
+          'PATCH',
+          categoryPath,
+          { expectedVersion: value(cat).version, name: renamed },
+          true,
+        );
+        expect(rename.status, JSON.stringify(rename.body)).toBe(200);
+        const snapshots = async () =>
+          (
+            await owner.query(
+              'SELECT to_jsonb(p) root,to_jsonb(r) revision,(SELECT count(*)::int FROM catalog_revision_document d WHERE d.product_id=p.id) bindings FROM catalog_product p JOIN catalog_product_revision r ON r.id=p.current_draft_revision_id AND r.product_id=p.id WHERE p.id=$1',
+              [product],
+            )
+          ).rows;
+        const beforeAttach = await snapshots();
+        expect(beforeAttach).toHaveLength(1);
+        expect(beforeAttach[0].bindings).toBe(0);
+        expect(beforeAttach[0].revision.category_name_snapshot).toBe(
+          beforeCategory.rows[0].snapshot,
+        );
+        expect(beforeAttach[0].revision.category_name_snapshot).not.toBe(
+          renamed,
+        );
+        const drift = await writer.a.json(
+          'PUT',
+          prefix + '/draft-documents',
+          bindInput(),
+          true,
+        );
+        expect(drift.status, JSON.stringify(drift.body)).toBe(409);
+        expect(drift.body.code).toBe('PUBLICATION_NOT_READY');
+        expect(await snapshots()).toEqual(beforeAttach);
+        const refresh = await legacyWriter.a.json(
+          'PATCH',
+          legacy,
+          {
+            expectedVersion: value(current).version,
+            baseRevisionId: value(current).currentDraftRevisionId,
+            summary: 'Explicit synthetic V1 snapshot refresh',
+          },
+          true,
+        );
+        expect(refresh.status, JSON.stringify(refresh.body)).toBe(200);
+        current = await writer.a.json('GET', legacy);
+        expect(current.status).toBe(200);
+        const refreshed = await snapshots();
+        expect(refreshed[0].revision.category_name_snapshot).toBe(renamed);
+        expect(refreshed[0].bindings).toBe(0);
+        const binding = await writer.a.json(
+          'PUT',
+          prefix + '/draft-documents',
+          bindInput(),
+          true,
+        );
         expect(binding.status, JSON.stringify(binding.body)).toBe(200);
         const draft = await writer.a.json('GET', legacy);
+        expect(
+          await legacySet(String(value(draft).currentDraftRevisionId)),
+        ).toEqual(expectedLegacy);
         const submit = await writer.a.json(
           'POST',
           legacy + '/submit',
@@ -1083,13 +1347,348 @@ describe.skipIf(!enabled)(
         expect(head.headers.get('ETag')).toBeNull();
         expect((await head.arrayBuffer()).byteLength).toBe(0);
         boundaries(head);
-        const revoke = await revoker.a.json(
-          'POST',
-          path + '/' + asset + '/revoke',
-          { reason: 'Synthetic terminal withdrawal' },
+        // DOC-02: ordinary legacy product writer, with *no* V2 permissions,
+        // carries the exact immutable asset into a fresh revision-specific ID.
+        // No second scanner verdict; the original eligible record remains exact.
+        const originalRevision = String(decision.revisionId),
+          oldDocId = String(publicDoc.id);
+        const immutableAttestation = async () =>
+          (
+            await owner.query(
+              'SELECT to_jsonb(a) AS snapshot FROM catalog_document_publication_attestation a WHERE a.public_document_id=$1',
+              [oldDocId],
+            )
+          ).rows;
+        const immutableEligibility = async () =>
+          (
+            await owner.query(
+              'SELECT a.current_eligibility_id::text id,to_jsonb(e) AS eligibility,to_jsonb(j) AS job FROM catalog_document_asset a JOIN catalog_document_eligibility e ON e.id=a.current_eligibility_id AND e.asset_id=a.id JOIN catalog_document_scan_job j ON j.asset_id=a.id WHERE a.id=$1',
+              [asset],
+            )
+          ).rows;
+        const originalAttestation = await immutableAttestation(),
+          originalEligibility = await immutableEligibility();
+        expect(originalAttestation).toHaveLength(1);
+        expect(originalEligibility).toHaveLength(1);
+        const oldLegacySet = await legacySet(originalRevision);
+        expect(oldLegacySet).toEqual(expectedLegacy);
+        const baseProduct = await legacyWriter.a.json('GET', legacy);
+        expect(baseProduct.status).toBe(200);
+        expect(value(baseProduct).publishedRevisionId).toBe(originalRevision);
+        const edit = await legacyWriter.a.json(
+          'PATCH',
+          legacy,
+          {
+            expectedVersion: value(baseProduct).version,
+            baseRevisionId: originalRevision,
+            summary: 'Synthetic second published revision',
+          },
           true,
         );
-        expect(revoke.status).toBe(200);
+        expect(edit.status, JSON.stringify(edit.body)).toBe(200);
+        const secondDraft = await legacyWriter.a.json('GET', legacy);
+        expect(secondDraft.status).toBe(200);
+        const secondRevision = String(
+          value(secondDraft).currentDraftRevisionId,
+        );
+        expect(secondRevision).not.toBe(originalRevision);
+        expect(value(secondDraft).publishedRevisionId).toBe(originalRevision);
+        expect(await legacySet(secondRevision)).toEqual(oldLegacySet);
+        expect(await legacySet(originalRevision)).toEqual(oldLegacySet);
+        const revisionDocs =
+          prefix + '/revisions/' + secondRevision + '/documents';
+        expect((await legacyWriter.a.json('GET', revisionDocs)).status).toBe(
+          403,
+        );
+        const copied = await reader.json('GET', revisionDocs);
+        expect(copied.status).toBe(200);
+        expect(copied.body.data).toHaveLength(1);
+        const newBinding = (copied.body.data as Record<string, unknown>[])[0]!;
+        expect(newBinding).toMatchObject({
+          assetId: asset,
+          kind: 'PASSPORT',
+          displayName: 'Synthetic passport',
+          sortOrder: 0,
+          status: 'ELIGIBLE',
+          publicationRightsStatus: 'NOT_ATTESTED',
+          rightsValidUntil: null,
+        });
+        const secondDocId = String(newBinding.publicDocumentId);
+        expect(secondDocId).toMatch(
+          /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/,
+        );
+        expect(secondDocId).not.toBe(oldDocId);
+        expect(
+          (
+            await owner.query(
+              'SELECT count(*)::int count FROM catalog_document_publication_attestation WHERE public_document_id=$1',
+              [secondDocId],
+            )
+          ).rows[0].count,
+        ).toBe(0);
+        expect(await immutableAttestation()).toEqual(originalAttestation);
+        expect(await immutableEligibility()).toEqual(originalEligibility);
+        const stillOriginal = async () => {
+          const before = await guest.json('GET', publicPath);
+          expect(before.status).toBe(200);
+          expect(before.body.data).toEqual(list.body.data);
+          const response = await guest.request('GET', download);
+          expect(response.status).toBe(200);
+          expect(Buffer.from(await response.arrayBuffer())).toEqual(pdf);
+          boundaries(response);
+          expect(
+            (
+              await guest.request(
+                'GET',
+                publicPath + '/' + secondDocId + '/content',
+              )
+            ).status,
+          ).toBe(404);
+        };
+        await stillOriginal();
+        const secondSubmit = await legacyWriter.a.json(
+          'POST',
+          legacy + '/submit',
+          { expectedVersion: value(secondDraft).version },
+          true,
+        );
+        expect(secondSubmit.status, JSON.stringify(secondSubmit.body)).toBe(
+          200,
+        );
+        const secondPending = await publisher.a.json('GET', legacy);
+        expect(value(secondPending).pendingRevisionId).toBe(secondRevision);
+        expect(value(secondPending).publishedRevisionId).toBe(originalRevision);
+        await stillOriginal();
+        const secondDecision = {
+          expectedVersion: value(secondPending).version,
+          revisionId: secondRevision,
+          decision: 'PUBLISH',
+        };
+        const legacyVeto = await publisher.a.json(
+          'POST',
+          legacy + '/review',
+          secondDecision,
+          true,
+        );
+        expect(legacyVeto.status).toBe(409);
+        expect(legacyVeto.body.code).toBe('PUBLICATION_NOT_READY');
+        expect(await immutableAttestation()).toEqual(originalAttestation);
+        expect(await immutableEligibility()).toEqual(originalEligibility);
+        const secondPublish = await publisher.a.json(
+          'POST',
+          prefix + '/review-documents',
+          {
+            ...secondDecision,
+            attestations: [
+              {
+                assetId: asset,
+                confirmRights: true,
+                rightsRef: 'TEST.RIGHTS',
+                confirmationRef: 'TEST.OWNER.2',
+                rightsTerm: 'PERPETUAL',
+                rightsValidUntil: null,
+              },
+            ],
+          },
+          true,
+        );
+        expect(secondPublish.status, JSON.stringify(secondPublish.body)).toBe(
+          200,
+        );
+        const secondRequest = secondPublish.body.meta?.requestId;
+        expect(secondRequest).toBeTruthy();
+        const newAttestation = await owner.query(
+          'SELECT asset_id::text asset,eligibility_id::text eligibility,actor_id::text actor,request_id::text request,product_revision_id::text revision,product_version version,rights_term term,rights_valid_until until FROM catalog_document_publication_attestation WHERE public_document_id=$1',
+          [secondDocId],
+        );
+        expect(newAttestation.rows).toEqual([
+          {
+            asset,
+            eligibility: originalEligibility[0].id,
+            actor: publisher.id,
+            request: secondRequest,
+            revision: secondRevision,
+            version: value(secondPublish).version,
+            term: 'PERPETUAL',
+            until: null,
+          },
+        ]);
+        const secondAudit = await owner.query(
+          "SELECT action,actor_user_id::text actor,changes->>'revisionId' revision,changes->>'version' version FROM audit_event WHERE request_id=$1 AND outcome='SUCCESS' AND action IN('catalog.product.reviewed','catalog.document.publication_attested') ORDER BY action",
+          [secondRequest],
+        );
+        expect(secondAudit.rows).toEqual(
+          [
+            'catalog.document.publication_attested',
+            'catalog.product.reviewed',
+          ].map((action) => ({
+            action,
+            actor: publisher.id,
+            revision: secondRevision,
+            version: String(value(secondPublish).version),
+          })),
+        );
+        expect(await immutableAttestation()).toEqual(originalAttestation);
+        expect(await immutableEligibility()).toEqual(originalEligibility);
+        expect(await legacySet(secondRevision)).toEqual(oldLegacySet);
+        expect(await legacySet(originalRevision)).toEqual(oldLegacySet);
+        const secondList = await guest.json('GET', publicPath);
+        expect(secondList.status).toBe(200);
+        const secondDownload = publicPath + '/' + secondDocId + '/content';
+        expect(secondList.body.data).toEqual([
+          {
+            id: secondDocId,
+            kind: 'PASSPORT',
+            displayName: 'Synthetic passport',
+            downloadPath: secondDownload,
+          },
+        ]);
+        const secondGet = await guest.request(
+          'GET',
+          secondDownload,
+          undefined,
+          { Range: 'bytes=0-4', 'If-None-Match': '*' },
+        );
+        expect(secondGet.status).toBe(200);
+        expect(Buffer.from(await secondGet.arrayBuffer())).toEqual(pdf);
+        expect(secondGet.headers.get('Content-Type')).toBe('application/pdf');
+        expect(secondGet.headers.get('Content-Length')).toBe('475');
+        expect(secondGet.headers.get('ETag')).toBeNull();
+        expect(secondGet.headers.get('Content-Disposition')).toBe(
+          'attachment; filename="document-' + secondDocId + '.pdf"',
+        );
+        boundaries(secondGet);
+        const secondHead = await guest.request('HEAD', secondDownload);
+        expect(secondHead.status).toBe(200);
+        expect((await secondHead.arrayBuffer()).byteLength).toBe(0);
+        expect(secondHead.headers.get('Content-Length')).toBe('475');
+        expect(secondHead.headers.get('Content-Type')).toBe(
+          secondGet.headers.get('Content-Type'),
+        );
+        expect(secondHead.headers.get('Content-Disposition')).toBe(
+          secondGet.headers.get('Content-Disposition'),
+        );
+        expect(secondHead.headers.get('ETag')).toBeNull();
+        boundaries(secondHead);
+        for (const m of ['GET', 'HEAD']) {
+          const previous = await guest.request(m, download, undefined, {
+            Range: 'bytes=0-4',
+            'If-None-Match': '*',
+          });
+          expect(previous.status).toBe(404);
+          boundaries(previous);
+          if (m === 'HEAD')
+            expect((await previous.arrayBuffer()).byteLength).toBe(0);
+          else
+            expect(previous.headers.get('Content-Type')).not.toBe(
+              'application/pdf',
+            );
+        }
+        console.log(
+          'CAT03 DOC-02 exact immutable carry-forward, second attestation and old public ID invalidation PASS',
+        );
+        // DOC-03 deterministic real HTTP race, split by actual DB timezone.
+        // Both variants delegate to the production provider and verify real
+        // bytes. Only the test pauses at an observed boundary; no mocked
+        // authorization, file content, worker result or DB clock.
+        let entered!: () => void, release!: () => void;
+        const reached = new Promise<void>((r) => {
+            entered = r;
+          }),
+          gate = new Promise<void>((r) => {
+            release = r;
+          });
+        let once = false;
+        const pause = async () => {
+          if (!once) {
+            once = true;
+            entered();
+            await gate;
+          }
+        };
+        const postAuth = process.env.CAT03_LAB_ZONE === 'Asia/Vladivostok';
+        let restore: () => void;
+        if (postAuth) {
+          // TypeScript-private method, accessed only by this isolated test.
+          const reads = app!.get(CatalogDocumentReads) as unknown as {
+            publicDescriptor(
+              slug: string,
+              doc: string,
+              final?: boolean,
+            ): Promise<unknown>;
+          };
+          const original = reads.publicDescriptor.bind(reads);
+          const spy = vi
+            .spyOn(reads, 'publicDescriptor')
+            .mockImplementation(async (s, d, final) => {
+              const actual = await original(s, d, final);
+              if (final && d === secondDocId) await pause();
+              return actual;
+            });
+          restore = () => spy.mockRestore();
+        } else {
+          const storage = app!.get(CatalogDocumentStorage),
+            original = storage.reserveRead.bind(storage);
+          const spy = vi
+            .spyOn(storage, 'reserveRead')
+            .mockImplementation(() => {
+              const actual = original();
+              return {
+                release: actual.release,
+                readVerified: async (key, hash, size) => {
+                  const verified = await actual.readVerified(key, hash, size);
+                  await pause();
+                  return verified;
+                },
+              };
+            });
+          restore = () => spy.mockRestore();
+        }
+        const racing = guest.request('GET', secondDownload);
+        let timer: ReturnType<typeof setTimeout> | undefined,
+          revoke: Result | undefined;
+        try {
+          await Promise.race([
+            reached,
+            racing.then(() => {
+              throw new Error('CAT03 response ended before actual barrier');
+            }),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('CAT03 barrier not reached')),
+                30000,
+              );
+            }),
+          ]);
+          revoke = await revoker.a.json(
+            'POST',
+            path + '/' + asset + '/revoke',
+            { reason: 'Synthetic terminal withdrawal' },
+            true,
+          );
+          expect(revoke.status, JSON.stringify(revoke.body)).toBe(200);
+        } finally {
+          if (timer) clearTimeout(timer);
+          release();
+          restore();
+        }
+        const raced = await racing;
+        boundaries(raced);
+        if (postAuth) {
+          expect(raced.status).toBe(200);
+          expect(Buffer.from(await raced.arrayBuffer())).toEqual(pdf);
+        } else {
+          expect(raced.status).toBe(404);
+          expect(raced.headers.get('Content-Type')).not.toBe('application/pdf');
+        }
+        console.log(
+          'CAT03 DOC-03 actual HTTP revoke race ' +
+            (postAuth
+              ? 'after final authorization'
+              : 'after verified bytes before final authorization') +
+            ' PASS',
+        );
+        expect(revoke).toBeDefined();
         const repeated = await revoker.a.json(
           'POST',
           path + '/' + asset + '/revoke',
@@ -1097,7 +1696,7 @@ describe.skipIf(!enabled)(
           true,
         );
         expect(repeated.status).toBe(200);
-        expect(repeated.body.data).toEqual(revoke.body.data);
+        expect(repeated.body.data).toEqual(revoke!.body.data);
         expect(
           (
             await revoker.a.json(
@@ -1108,6 +1707,16 @@ describe.skipIf(!enabled)(
             )
           ).status,
         ).toBe(409);
+        expect(await immutableAttestation()).toEqual(originalAttestation);
+        expect(await legacySet(originalRevision)).toEqual(oldLegacySet);
+        expect(await legacySet(secondRevision)).toEqual(oldLegacySet);
+        const counts = await owner.query(
+          'SELECT (SELECT count(*)::int FROM catalog_document_asset WHERE product_id=$1) assets,(SELECT count(*)::int FROM catalog_document_eligibility WHERE asset_id=$2) eligibilities,(SELECT count(*)::int FROM catalog_document_publication_attestation WHERE asset_id=$2) attestations',
+          [product, asset],
+        );
+        expect(counts.rows).toEqual([
+          { assets: 1, eligibilities: 1, attestations: 2 },
+        ]);
         const source = await owner.query(
           "SELECT f.storage_key,encode(f.sha256,'hex') sha FROM catalog_document_asset a JOIN file_version f ON f.id=a.file_version_id WHERE a.id=$1",
           [asset],
@@ -1130,23 +1739,116 @@ describe.skipIf(!enabled)(
         expect(hist.status).toBe(200);
         expect(JSON.stringify(hist.body)).not.toContain('TEST.RIGHTS');
         expect(JSON.stringify(hist.body)).not.toContain('TEST.OWNER');
+        // DOC-P04: exact µs / UUID tie keyset in the new scoped audit view.
+        // Insert only explicitly synthetic DENIED events; scanner/rights and all
+        // SUCCESS events remain the real independently observed workflow above.
+        const tiedIds = [
+          'a1030000-0000-4000-8000-000000000001',
+          'a1030000-0000-4000-8000-000000000002',
+          'a1030000-0000-4000-8000-000000000003',
+          'a1030000-0000-4000-8000-000000000004',
+        ];
+        const instants = [
+          '2027-01-01T00:00:00.123456Z',
+          '2027-01-01T00:00:00.123456Z',
+          '2027-01-01T00:00:00.123457Z',
+          '2027-01-01T00:00:00.123455Z',
+        ];
+        for (let i = 0; i < tiedIds.length; i++)
+          await owner.query(
+            "INSERT INTO audit_event(id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes) VALUES($1,$2::timestamptz,'STAFF',$3,'catalog.document.revoked','CatalogDocumentAsset',$4,'DENIED','NOT_FOUND',$5,'{}'::jsonb)",
+            [tiedIds[i], instants[i], revoker.id, asset, randomUUID()],
+          );
+        const expectedAudit = (
+          await owner.query(
+            "SELECT id::text AS \"eventId\",to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS \"occurredAt\" FROM audit_event WHERE action IN ('catalog.document.uploaded','catalog.document.eligibility_finalized','catalog.document.draft_bound','catalog.document.publication_attested','catalog.document.revoked') AND ((entity_type='CatalogProduct' AND entity_id=$1) OR (entity_type='CatalogDocumentAsset' AND entity_id=$2)) ORDER BY occurred_at DESC,id DESC",
+            [product, asset],
+          )
+        ).rows;
+        expect(
+          expectedAudit
+            .filter((row) => tiedIds.includes(row.eventId))
+            .map((row) => row.eventId),
+        ).toEqual([tiedIds[2], tiedIds[1], tiedIds[0], tiedIds[3]]);
+        let firstCursor: string | undefined;
+        for (const limit of [1, 2, 50]) {
+          const actual: { eventId: unknown; occurredAt: unknown }[] = [];
+          const cursors = new Set<string>();
+          let cursor: string | null = null;
+          do {
+            const page = await full.json(
+              'GET',
+              prefix +
+                '/document-audit?limit=' +
+                limit +
+                (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+            );
+            expect(page.status, JSON.stringify(page.body)).toBe(200);
+            for (const event of page.body.data as Record<string, unknown>[]) {
+              expect(event.occurredAt).toMatch(
+                /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/,
+              );
+              actual.push({
+                eventId: event.eventId,
+                occurredAt: event.occurredAt,
+              });
+            }
+            cursor = page.body.meta?.nextCursor as string | null;
+            expect(cursor === null || typeof cursor === 'string').toBe(true);
+            if (cursor) {
+              expect(cursors.has(cursor)).toBe(false);
+              cursors.add(cursor);
+              if (!firstCursor) firstCursor = cursor;
+            }
+            expect(cursors.size).toBeLessThan(expectedAudit.length + 1);
+          } while (cursor);
+          expect(actual).toEqual(expectedAudit);
+          expect(new Set(actual.map((row) => row.eventId)).size).toBe(
+            expectedAudit.length,
+          );
+        }
+        expect(firstCursor).toBeTruthy();
+        expect(
+          (await full.json('GET', prefix + '/document-audit?cursor=invalid%21'))
+            .status,
+        ).toBe(400);
+        expect(
+          (
+            await full.json(
+              'GET',
+              path + '?cursor=' + encodeURIComponent(firstCursor!),
+            )
+          ).status,
+        ).toBe(400);
+        expect(
+          (
+            await full.json(
+              'GET',
+              '/v2/staff/catalog/products/' +
+                randomUUID() +
+                '/document-audit?cursor=' +
+                encodeURIComponent(firstCursor!),
+            )
+          ).status,
+        ).toBe(400);
         const after = await guest.json('GET', publicPath);
         expect(after.status).toBe(200);
         expect(after.body.data).toEqual([]);
-        for (const m of ['GET', 'HEAD']) {
-          const denied = await guest.request(m, download, undefined, {
-            Range: 'bytes=0-4',
-            'If-None-Match': '*',
-          });
-          expect(denied.status).toBe(404);
-          boundaries(denied);
-          if (m === 'HEAD')
-            expect((await denied.arrayBuffer()).byteLength).toBe(0);
-          else
-            expect(denied.headers.get('Content-Type')).not.toBe(
-              'application/pdf',
-            );
-        }
+        for (const closedPath of [download, secondDownload])
+          for (const m of ['GET', 'HEAD']) {
+            const denied = await guest.request(m, closedPath, undefined, {
+              Range: 'bytes=0-4',
+              'If-None-Match': '*',
+            });
+            expect(denied.status).toBe(404);
+            boundaries(denied);
+            if (m === 'HEAD')
+              expect((await denied.arrayBuffer()).byteLength).toBe(0);
+            else
+              expect(denied.headers.get('Content-Type')).not.toBe(
+                'application/pdf',
+              );
+          }
       },
       240000,
     );
