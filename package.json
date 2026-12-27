@@ -62,7 +62,11 @@
     "content:compat:check": "node scripts/r1-018-compat-check.mjs",
     "content:permissions:initialize": "node scripts/content-permissions.mjs",
     "content:client:generate": "pnpm exec openapi-typescript docs/contracts/R1-018-content.openapi.json --output packages/content-client/src/schema.d.ts",
-    "content:client:check": "pnpm exec openapi-typescript docs/contracts/R1-018-content.openapi.json --output packages/content-client/src/schema.d.ts --check"
+    "content:client:check": "pnpm exec openapi-typescript docs/contracts/R1-018-content.openapi.json --output packages/content-client/src/schema.d.ts --check",
+    "content:contract:test": "node --test docs/contracts/check-R1-018.test.mjs",
+    "content:shapes:check": "node scripts/r1-018-generate-shapes.mjs --check",
+    "content:route:check": "pnpm --filter @stdu/api db:generate && node scripts/r1-018-runtime-contract.mjs --export",
+    "content:check": "node docs/contracts/check-R1-018.mjs && pnpm content:contract:test && pnpm content:shapes:check && pnpm content:client:check && pnpm content:route:check"
   },
   "devDependencies": {
     "@apidevtools/swagger-parser": "13.1.0",
