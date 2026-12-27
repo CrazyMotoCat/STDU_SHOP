@@ -231,6 +231,7 @@ export class Agent {
   }
 }
 export type Actor = { id: string; roleId: string; agent: Agent };
+export type SyntheticCredentials = { email: string; password: string };
 
 export type Lab = {
   runId: string;
@@ -242,6 +243,7 @@ export type Lab = {
     permissions: string[],
     label: string,
     forced?: boolean,
+    capture?: (credentials: SyntheticCredentials) => void,
   ) => Promise<Actor>;
   close: () => Promise<void>;
 };
@@ -457,6 +459,7 @@ export async function openLab(): Promise<Lab> {
       permissions: string[],
       label: string,
       forced = false,
+      capture?: (credentials: SyntheticCredentials) => void,
     ) => {
       const id = randomUUID();
       const roleId = randomUUID();
@@ -491,6 +494,8 @@ export async function openLab(): Promise<Lab> {
       }
       const agent = new Agent(base);
       await agent.login(email, password);
+      // Only a guarded, synthetic browser fixture may use this in-memory callback.
+      capture?.({ email, password });
       return { id, roleId, agent };
     };
     return {
