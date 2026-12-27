@@ -8,6 +8,11 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { Redis } from 'ioredis';
+import {
+  assertContentPermissionCodes,
+  assertContentPermissionRegistrationInDb,
+  contentPermissionCodes,
+} from './content-permission-migration-check.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const apiRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -523,6 +528,18 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
       r1_010Permissions,
     ],
   );
+  assertContentPermissionCodes(
+    JSON.parse(
+      await readFile(
+        resolve(repoRoot, 'docs/contracts/R1-018-content-rbac-matrix.json'),
+        'utf8',
+      ),
+    ),
+  );
+  await assertContentPermissionRegistrationInDb(
+    afterFirst,
+    'R1-002B fresh migration',
+  );
   await afterFirst.end();
   if (
     before.rows.map((row) => row.migration_name).join('\0') !==
@@ -537,6 +554,7 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
         '20261115100000_ingestion_create_offer',
         '20261123100000_ingestion_apply_edits',
         '20261123110000_ingestion_identity_reconciliation',
+        '20261227140000_content_domain',
       ].join('\0') ||
     sentinel.rows[0]?.payload !== 'must-survive-migration' ||
     models.rows[0]?.count !== 11 ||
@@ -565,7 +583,8 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
     r1_004Permissions.length +
     r1_007Permissions.length +
     r1_010Permissions.length +
-    ingestionPermissionCount;
+    ingestionPermissionCount +
+    contentPermissionCodes.length;
   if (
     initial.rows[0]?.users !== 0 ||
     initial.rows[0]?.sessions !== 0 ||
@@ -579,7 +598,7 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
       'Fresh migration did not leave account/session data empty and preserve the frozen R1-002/R1-004 and additive R1-007 permission registries.',
     );
   console.log(
-    'PASS additive migrations: R1-002/004/006/007 entities and all 6 R1-010 inquiry entities, frozen permission registries plus additive supplier/inquiry permissions, no accounts/sessions, sentinel preserved.',
+    'PASS additive migrations: R1-002/004/006/007 entities and all 6 R1-010 inquiry entities, frozen permission registries plus additive supplier/inquiry/content permissions, no accounts/sessions, sentinel preserved.',
   );
 
   await verifyPopulatedRepeatMigration(ownerUrl, env);
