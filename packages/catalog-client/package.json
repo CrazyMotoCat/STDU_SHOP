@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./schema": "./src/schema.d.ts"
+    "./schema": "./src/schema.d.ts",
+    "./document-schema": "./src/document-schema.d.ts"
   }
 }

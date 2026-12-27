@@ -178,6 +178,8 @@ export function createCat03PrivateBroker(
       const requestId = randomUUID();
       // Never log secrets, request body, storage paths nor raw scanner result.
       response.setHeader('X-Request-Id', requestId);
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
       if (
         request.socket.remoteAddress !== '127.0.0.1' ||
         !secretEqual(request.headers['x-cat03-worker-token'], workerSecret)

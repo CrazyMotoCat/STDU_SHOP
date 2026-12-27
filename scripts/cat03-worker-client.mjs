@@ -171,8 +171,9 @@ async function cycle() {
     job.sizeBytes > maxBytes
   )
     throw new Error('CLAIM_INVALID');
-  const leaseStarted = Date.now();
-  const remaining = () => Math.max(1, 180_000 - (Date.now() - leaseStarted));
+  const leaseStarted = performance.now();
+  const remaining = () =>
+    Math.max(1, 180_000 - (performance.now() - leaseStarted));
   let result;
   try {
     const content = await fetch(`${base}/leases/${job.jobId}/content`, {
