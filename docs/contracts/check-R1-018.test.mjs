@@ -8,7 +8,7 @@ import {
 } from './check-R1-018.mjs';
 
 const original = await loadContentContract();
-test('candidate exact structure and protected source hashes', async () => {
+test('frozen exact structure and approved/protected source hashes', async () => {
   assert.equal(verifyContentContract(original), true);
   await verifyCandidateHashes(original.manifest);
 });
@@ -85,8 +85,8 @@ changed(
   (x) => (x.rbac.initialization.requiresReadCompatibilityFloor = false),
 );
 changed(
-  'reject falsely frozen approval',
-  (x) => (x.manifest.freezeApproved = true),
+  'reject missing frozen approval',
+  (x) => (x.manifest.freezeApproved = false),
 );
 test('reject missing protected path in hash manifest', async () => {
   const clone = structuredClone(original.manifest);
@@ -95,7 +95,7 @@ test('reject missing protected path in hash manifest', async () => {
   ];
   await assert.rejects(verifyCandidateHashes(clone));
 });
-test('reject missing candidate path in hash manifest', async () => {
+test('reject missing approved source path in hash manifest', async () => {
   const clone = structuredClone(original.manifest);
   delete clone.candidateArtifactSha256[
     'docs/contracts/R1-018-content.openapi.json'
@@ -141,4 +141,30 @@ test('coherent actual hashes for approved main and catalog profiles; reject mixt
       'docs/contracts/R1-004-M2-CAT-01-amendment.md': null,
     }),
   );
+});
+
+changed(
+  'reject wrong owner-approved source SHA',
+  (x) => (x.manifest.approval.sourceHead = '0'.repeat(40)),
+);
+changed(
+  'reject wrong approved source tree',
+  (x) => (x.manifest.approval.sourceTree = '0'.repeat(40)),
+);
+changed(
+  'reject claimed semantic amendment',
+  (x) => (x.manifest.finalization.semanticContractChanged = true),
+);
+test('reject altered approved source hash map', async () => {
+  const clone = structuredClone(original.manifest);
+  clone.candidateArtifactSha256['docs/contracts/R1-018-content.openapi.json'] =
+    '0'.repeat(64);
+  await assert.rejects(verifyCandidateHashes(clone));
+});
+test('reject missing frozen checksum', async () => {
+  const clone = structuredClone(original.manifest);
+  delete clone.frozenArtifactSha256[
+    'docs/contracts/R1-018-content.openapi.json'
+  ];
+  await assert.rejects(verifyCandidateHashes(clone));
 });

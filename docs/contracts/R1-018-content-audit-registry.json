@@ -1,6 +1,6 @@
 {
-  "status": "PROPOSED",
-  "version": "1.0.0-proposed",
+  "status": "FROZEN",
+  "version": "1.0.0",
   "appendOnly": true,
   "atomicity": "Each successful command's entity/revision/pointer, decision where applicable, and exactly one corresponding success AuditEvent in one transaction. Failure of audit rolls back and returns AUDIT_UNAVAILABLE. No body/value logging.",
   "events": {

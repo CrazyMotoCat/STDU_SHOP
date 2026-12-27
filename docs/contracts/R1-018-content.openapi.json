@@ -2,8 +2,8 @@
   "openapi": "3.1.0",
   "info": {
     "title": "STDU R1-018 Fixed-template Content API",
-    "version": "1.0.0-proposed",
-    "description": "Technical freeze candidate; owner approved four-template scope only. No runtime, real publication, grants, file access or deployment authorized."
+    "version": "1.0.0",
+    "description": "FROZEN 1.0.0. Owner approved exact R1-018 contract SHA 190d6e6bff75211de5c203f3d5f8c5249ce82d7c on 2026-12-27: «Утвердить и реализовать». Isolated implementation/tests only after required gates; no real publication, grants, file access, cutover, production migrations or deployment."
   },
   "servers": [
     {

@@ -1,6 +1,6 @@
 {
-  "status": "PROPOSED",
-  "version": "1.0.0-proposed",
+  "status": "FROZEN",
+  "version": "1.0.0",
   "baselineMain": "244b7fb404fa0434d19be5cd619c6640b6333cfe",
   "scopeSource": "ef1507210e199dc0b92f5b475d8512168365f253",
   "payloadSchemaVersion": 1,

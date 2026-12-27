@@ -20,7 +20,13 @@ const actions = [
 ];
 const kinds = ['SERVICE', 'PANEL', 'ARTICLE', 'CASE'];
 const old = '244b7fb404fa0434d19be5cd619c6640b6333cfe';
-const version = '1.0.0-proposed';
+const version = '1.0.0';
+const approvedSourceHead = '190d6e6bff75211de5c203f3d5f8c5249ce82d7c';
+const approvedSourceTree = '58e54bcb2c2c869fce746da43305ba26e9b79ce1';
+const approvedSourceManifestSha256 =
+  '6660c2fe10a04ab0da074ef21962e508a313a6bf0f4e81ae2281a5e5dd7dfd03';
+const approvedSourceHashMapSha256 =
+  'd25260d5e586d69572ed48acf6f6873742c88d820e2a43ae3f6fc05a26bfd923';
 const manifestPath = prefix + 'candidate-manifest.json';
 const artifacts = [
   prefix + 'audit-registry.json',
@@ -43,7 +49,6 @@ const digest = async (path) =>
 const keys = (value) => Object.keys(value).sort();
 const equalKeys = (value, names) =>
   assert.deepEqual(keys(value), [...names].sort());
-const schemas = (contract) => contract.open.components.schemas;
 const refName = ({ $ref }) => $ref.split('/').at(-1);
 
 export async function loadContentContract() {
@@ -69,7 +74,7 @@ export function verifyContentContract({
   assert.equal(open.info.version, version);
   for (const artifact of [model, rbac, audit, manifest]) {
     assert.equal(artifact.version, version);
-    assert.equal(artifact.status, 'PROPOSED');
+    assert.equal(artifact.status, 'FROZEN');
   }
   assert.equal(model.baselineMain, old);
   assert.equal(manifest.baselineMain, old);
@@ -77,7 +82,30 @@ export function verifyContentContract({
     manifest.scopeSource,
     'ef1507210e199dc0b92f5b475d8512168365f253',
   );
-  assert.equal(manifest.freezeApproved, false);
+  assert.equal(manifest.freezeApproved, true);
+  assert.equal(manifest.approval.approvedOn, '2026-12-27');
+  assert.equal(manifest.approval.sourceHead, approvedSourceHead);
+  assert.equal(manifest.approval.sourceTree, approvedSourceTree);
+  assert.equal(
+    manifest.approval.sourceManifestSha256,
+    approvedSourceManifestSha256,
+  );
+  assert.equal(
+    manifest.approval.approvedSourceHashMapSha256,
+    approvedSourceHashMapSha256,
+  );
+  assert.equal(manifest.approval.statement, 'Утвердить и реализовать');
+  assert.deepEqual(manifest.approval.decisionIds, [
+    'OD-018-01',
+    'OD-018-02',
+    'OD-018-03',
+    'OD-018-04',
+    'OD-018-05',
+    'OD-018-06',
+    'OD-018-07',
+  ]);
+  assert.equal(manifest.finalization.semanticContractChanged, false);
+  assert.equal(manifest.finalization.runtimeImplemented, false);
   assert.equal(manifest.runtimeImplemented, false);
   assert.equal(rbac.defaultDeny, true);
   assert.equal(rbac.automaticRoleGrants, false);
@@ -469,6 +497,18 @@ export function verifyProtectedProfile(manifest, actual) {
 }
 export async function verifyCandidateHashes(manifest) {
   equalKeys(manifest.candidateArtifactSha256, artifacts);
+  equalKeys(manifest.frozenArtifactSha256, artifacts);
+  const approvedSourceEntries = Object.entries(
+    manifest.candidateArtifactSha256,
+  ).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  const sourceMapHash = createHash('sha256')
+    .update(JSON.stringify(Object.fromEntries(approvedSourceEntries)))
+    .digest('hex');
+  assert.equal(
+    sourceMapHash,
+    approvedSourceHashMapSha256,
+    'approved source hash map drift',
+  );
   const prior = manifest.protectedBaselineSha256;
   assert.equal(Object.keys(prior).length, 83);
   const actual = {};
@@ -476,7 +516,7 @@ export async function verifyCandidateHashes(manifest) {
     ...prior,
     ...manifest.approvedCatalogProfile.overridesSha256,
     ...manifest.approvedCatalogProfile.additionalArtifactSha256,
-    ...manifest.candidateArtifactSha256,
+    ...manifest.frozenArtifactSha256,
   })) {
     assert.match(h, /^[a-f0-9]{64}$/);
     assert(!p.includes('..') && !p.startsWith('/'));
@@ -488,8 +528,8 @@ export async function verifyCandidateHashes(manifest) {
     }
   }
   const profile = verifyProtectedProfile(manifest, actual);
-  for (const [p, h] of Object.entries(manifest.candidateArtifactSha256))
-    assert.equal(actual[p], h, `candidate SHA-256 mismatch ${p}`);
+  for (const [p, h] of Object.entries(manifest.frozenArtifactSha256))
+    assert.equal(actual[p], h, `frozen SHA-256 mismatch ${p}`);
   return profile;
 }
 async function main() {
@@ -497,9 +537,9 @@ async function main() {
   verifyContentContract(contract);
   const profile = await verifyCandidateHashes(contract.manifest);
   console.log(
-    'PASS R1-018 proposed contract: 9 exact operations, 3 permissions, verified ' +
+    'PASS FROZEN R1-018 1.0.0: 9 exact operations, 3 permissions, verified ' +
       profile +
-      ', 83 baseline checkpoints, 8 candidate artifacts. NOT runtime/freeze approval.',
+      ', 83 baseline checkpoints, 8 frozen artifacts; exact approved source retained. NOT runtime acceptance.',
   );
 }
 if (

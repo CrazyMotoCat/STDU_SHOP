@@ -1,6 +1,6 @@
 {
-  "status": "PROPOSED",
-  "version": "1.0.0-proposed",
+  "status": "FROZEN",
+  "version": "1.0.0",
   "extends": "R1-002 and additive registries without changing prior artifact bytes.",
   "permissions": {
     "content.pages.read": "Read page list/detail and exact saved draft preview. No mutation, no audit without audit.read.",
