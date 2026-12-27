@@ -4352,9 +4352,12 @@ describe.skipIf(
       const agent = new StaffAgent();
       agent.baseUrl = apiUrl;
       expect((await agent.login(actor.email, actor.password)).status).toBe(200);
-      expect(
-        (await agent.request('GET', '/v1/staff/auth/me')).body.data.permissions,
-      ).toEqual([...permissions].sort());
+      const effective = await agent.request(
+        'GET',
+        '/v1/staff/auth/me/permissions',
+      );
+      expect(effective.status).toBe(200);
+      expect(effective.body.data.permissions).toEqual([...permissions].sort());
       return { actor, agent };
     };
     const writer = await loggedIn('writer', [
