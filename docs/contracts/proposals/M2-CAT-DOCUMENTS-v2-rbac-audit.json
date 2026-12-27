@@ -1,0 +1,156 @@
+{
+  "status": "PROPOSED",
+  "version": "0.2.0",
+  "newPermissions": [
+    "catalog.products.documents.v2.read",
+    "catalog.products.documents.v2.write",
+    "catalog.products.documents.v2.approve",
+    "catalog.products.documents.v2.revoke"
+  ],
+  "prerequisites": {
+    "staffAll": ["catalog.products.read", "catalog.products.documents.v2.read"],
+    "uploadAndDraftReplace": [
+      "catalog.products.read",
+      "catalog.products.documents.v2.read",
+      "catalog.products.documents.v2.write"
+    ],
+    "v2Publish": [
+      "catalog.products.read",
+      "catalog.products.documents.v2.read",
+      "catalog.products.publish",
+      "catalog.products.documents.v2.approve"
+    ],
+    "revoke": [
+      "catalog.products.read",
+      "catalog.products.documents.v2.read",
+      "catalog.products.documents.v2.revoke"
+    ],
+    "historyAudit": [
+      "catalog.products.read",
+      "catalog.products.documents.v2.read",
+      "audit.read"
+    ]
+  },
+  "invariants": [
+    "every staff request exact current session, object/product scope, authorization before lookup, mutating Origin and CSRF, repeat actor and named permissions under transaction after locks",
+    "no wildcard, no permission inheritance, role name not authority, protect exact R1-002 12/8 sets, no default grants",
+    "existing V1 empty-set publication unchanged; nonempty V2 PUBLISH requires explicit V2 command",
+    "offline owner-approved one-time initializer exact target/deployment/endpoint/db/role/user, registry zero grants prior, full transactional audit and session invalidation; no automatic grant"
+  ],
+  "events": {
+    "catalog.document.uploaded": {
+      "actorKind": "STAFF",
+      "entityType": "CatalogDocumentAsset",
+      "successReason": "QUARANTINED",
+      "successChangeKeys": [
+        "productId",
+        "assetId",
+        "sizeBytes",
+        "sha256",
+        "sourceKind"
+      ],
+      "neverStore": [
+        "bytes",
+        "sourceRef",
+        "publicationRightsRef",
+        "storageKey",
+        "originalPath"
+      ]
+    },
+    "catalog.document.eligibility_finalized": {
+      "actorKind": "OPERATOR",
+      "entityType": "CatalogDocumentAsset",
+      "successReasonCodes": ["ELIGIBLE", "REJECTED", "ERROR"],
+      "successChangeKeys": [
+        "productId",
+        "assetId",
+        "attempt",
+        "generation",
+        "profileVersion",
+        "result",
+        "validUntil",
+        "signatureFingerprint"
+      ],
+      "neverStore": [
+        "rawScannerReply",
+        "signatureName",
+        "leaseToken",
+        "storageKey"
+      ]
+    },
+    "catalog.document.draft_bound": {
+      "actorKind": "STAFF",
+      "entityType": "CatalogProduct",
+      "successReason": "DRAFT_REPLACED",
+      "successChangeKeys": [
+        "productId",
+        "previousRevisionId",
+        "revisionId",
+        "version",
+        "bindingCount"
+      ],
+      "neverStore": ["rawPayload", "displayName", "rightsReference"]
+    },
+    "catalog.document.publication_attested": {
+      "actorKind": "STAFF",
+      "entityType": "CatalogProduct",
+      "successReason": "PUBLISHED",
+      "successChangeKeys": [
+        "productId",
+        "revisionId",
+        "version",
+        "bindingCount",
+        "attestationCount"
+      ],
+      "neverStore": ["confirmationRefs", "rightsRefs", "rawBody"],
+      "mustCoCommitExisting": "catalog.product.reviewed"
+    },
+    "catalog.document.revoked": {
+      "actorKind": "STAFF",
+      "entityType": "CatalogDocumentAsset",
+      "successReason": "REVOKED",
+      "successChangeKeys": ["productId", "assetId", "reasonHash", "revokedAt"],
+      "neverStore": ["rawReason", "fileBytes", "storageKey"]
+    },
+    "catalog.document.permissions_initialized": {
+      "actorKind": "OPERATOR",
+      "entityType": "Role",
+      "successReason": "OWNER_APPROVED",
+      "successChangeKeys": [
+        "targetUserId",
+        "roleId",
+        "permissions",
+        "approvalRefSha256",
+        "version",
+        "revokedSessionCount"
+      ],
+      "neverStore": ["rawApprovalRef", "credentials", "endpointSecret"]
+    }
+  },
+  "nonSuccess": {
+    "outcomes": ["DENIED", "FAILURE"],
+    "finiteReasonCodes": [
+      "AUTH_REQUIRED",
+      "FORBIDDEN",
+      "PASSWORD_CHANGE_REQUIRED",
+      "ORIGIN_FORBIDDEN",
+      "CSRF_INVALID",
+      "NOT_FOUND",
+      "VALIDATION_ERROR",
+      "VERSION_CONFLICT",
+      "PUBLICATION_NOT_READY",
+      "FILE_TOO_LARGE",
+      "UNSUPPORTED_MEDIA_TYPE",
+      "IDEMPOTENCY_CONFLICT",
+      "INVALID_STATE_TRANSITION",
+      "DEPENDENCY_UNAVAILABLE",
+      "INTERNAL_ERROR",
+      "AUDIT_UNAVAILABLE",
+      "STALE_LEASE"
+    ],
+    "changesKeys": [],
+    "entityPair": "both null before known target or both valid; never leak unauthorized object or raw values"
+  },
+  "atomicity": "success event(s) commit atomically with corresponding root/asset/job/pointer/attestation/idempotency/role/session mutations; failure rolls back; exact idempotent replay emits no second success; existing role/session audit unchanged. No raw proof or body logged, failure audit when verified actor/command known; pre-handler invalid request no audit flood.",
+  "legacyAudit": "Exclude exactly six new action codes at SQL WHERE before existing cursor/order/take+1; no changes to historical semantics, closed previous DTOs and prior known enum/time rounding behavior. New bounded product-scoped audit endpoint requires docs.read+audit.read, no cross-product or internal file IDs, no raw source/proof/diagnostic data. Initializer OPERATOR event retained internally, not exposed to product history. New closed action/actor/entity/reasons/allowed changedFields SQL validator exact and delegate all old actions to previous validator; cannot silently broaden generic audit."
+}
