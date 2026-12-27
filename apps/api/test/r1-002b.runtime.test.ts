@@ -682,6 +682,53 @@ describe.skipIf(
         ),
       ),
     );
+    // R1-018 adds exactly three registered permissions, not grants.
+    // Pin the migration rows independently; preserve the old count/role checks.
+    const contentPermissionRows = [
+      {
+        id: 'a0180001-0000-4000-8000-000000000003',
+        code: 'content.pages.publish',
+        description: 'Explicitly publish or withdraw reviewed content',
+      },
+      {
+        id: 'a0180001-0000-4000-8000-000000000001',
+        code: 'content.pages.read',
+        description: 'Read fixed-template pages and saved draft preview',
+      },
+      {
+        id: 'a0180001-0000-4000-8000-000000000002',
+        code: 'content.pages.write',
+        description: 'Create and save fixed-template draft revisions',
+      },
+    ];
+    const contentPermissionCodes = contentPermissionRows.map(
+      ({ code }) => code,
+    );
+    const contentRbac = JSON.parse(
+      await readFile(
+        new URL(
+          '../../../docs/contracts/R1-018-content-rbac-matrix.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as { permissions: Record<string, unknown>; automaticRoleGrants: boolean };
+    expect(Object.keys(contentRbac.permissions).sort()).toEqual(
+      contentPermissionCodes,
+    );
+    expect(contentRbac.automaticRoleGrants).toBe(false);
+    const registeredContent = await ownerPg.query(
+      'SELECT id::text,code,description FROM permission WHERE code=ANY($1::text[]) ORDER BY code',
+      [contentPermissionCodes],
+    );
+    expect(registeredContent.rows).toEqual(contentPermissionRows);
+    const contentGrants = await ownerPg.query(
+      `SELECT rp.role_id::text,p.code FROM role_permission rp
+       JOIN permission p ON rp.permission_id=p.id
+       WHERE p.code=ANY($1::text[]) ORDER BY rp.role_id,p.code`,
+      [contentPermissionCodes],
+    );
+    expect(contentGrants.rows).toEqual([]);
     expect(counts.rows[0]).toEqual({
       users: 0,
       sessions: 0,
@@ -691,6 +738,7 @@ describe.skipIf(
         ...supplierPermissions,
         ...inquiryPermissions,
         ...ingestionPermissionSets.flat(),
+        ...contentPermissionCodes,
       ]).size,
       r1_002_permissions: 12,
       r1_004_permissions: 12,
