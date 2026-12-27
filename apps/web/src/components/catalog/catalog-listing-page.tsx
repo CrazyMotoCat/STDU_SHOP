@@ -14,9 +14,12 @@ import {
 } from '../../lib/catalog/query';
 import {
   listPublicCategories,
+  listPublicCatalogBrands,
+  listPublicCategoryFilters,
   searchPublicProducts,
 } from '../../lib/catalog/api';
 import { getCategoryPathForRender } from '../../lib/catalog/render-queries';
+import { brandContextFromQuery } from '../../lib/catalog/directories';
 import {
   CatalogBreadcrumbs,
   CatalogError,
@@ -75,36 +78,37 @@ export async function CatalogListingPage({
     ...(scopedCategorySlug ? { categorySlug: scopedCategorySlug } : {}),
   });
 
-  const [categories, products] = await Promise.all([
-    listPublicCategories({
-      ...(currentCategory ? { parentSlug: currentCategory.slug } : {}),
-      ...(categoryCursor ? { cursor: categoryCursor } : {}),
-      pageSize: 24,
-    }),
-    searchPublicProducts(query),
-  ]);
+  const brandContext = brandContextFromQuery(query);
+  const filterCategory = query.categorySlug ?? currentCategory?.slug;
+  const [categories, products, brandDirectory, filterDirectory] =
+    await Promise.all([
+      listPublicCategories({
+        ...(currentCategory ? { parentSlug: currentCategory.slug } : {}),
+        ...(categoryCursor ? { cursor: categoryCursor } : {}),
+        pageSize: 24,
+      }),
+      searchPublicProducts(query),
+      listPublicCatalogBrands(brandContext),
+      filterCategory && !catalogTestSiteEnabled()
+        ? listPublicCategoryFilters(filterCategory)
+        : undefined,
+    ]);
 
   const categoryNames = path.map(({ name }) => name);
-  // Keep the lookup bounded while the public API has no brand directory.
+  // Brand choices come exclusively from the public directory, not a second
+  // product-page scan. Keep the current selection even if it has no matches.
   const cards = products.ok ? products.data.data : [];
-  const needsBrands =
-    products.ok &&
-    (query.brandSlug ||
-      (products.data.meta.total > cards.length &&
-        (query.page !== 1 || query.pageSize !== 100)));
-  const brandQuery = { ...query, page: 1, pageSize: 100 };
-  delete brandQuery.brandSlug;
-  const lookup = needsBrands ? await searchPublicProducts(brandQuery) : null;
-  const suggestions = lookup?.ok ? lookup.data.data : [];
-  const brandNames = new Map<string, string>();
-  for (const { brand } of [...suggestions, ...cards]) {
-    if (brand) brandNames.set(brand.slug, brand.name);
-  }
-  const brands = Array.from(brandNames, ([slug, name]) => ({ slug, name }));
-  brands.sort((a, b) => a.name.localeCompare(b.name, 'ru'));
-  const partialBrands = lookup
-    ? !lookup.ok || lookup.data.meta.total > suggestions.length
-    : !products.ok || products.data.meta.total > cards.length;
+  const brands = brandDirectory.ok ? brandDirectory.data.data : [];
+  const selectedBrand = cards.find(
+    (card) => card.brand?.slug === query.brandSlug,
+  )?.brand;
+  const brandLabels =
+    selectedBrand && !brands.some((entry) => entry.slug === selectedBrand.slug)
+      ? [...brands, selectedBrand]
+      : brands;
+  const filterDefinitions = filterDirectory?.ok
+    ? filterDirectory.data.data
+    : [];
   const filterValues = productFiltersFromSearchParams(searchParams);
   const activeCount =
     filterValues.length +
@@ -129,7 +133,6 @@ export async function CatalogListingPage({
       ],
     },
   );
-  const filterCategory = query.categorySlug ?? currentCategory?.slug;
   const categoryLabel =
     categoryNames.join(' / ') || filterCategory || 'выбранной категории';
 
@@ -201,8 +204,9 @@ export async function CatalogListingPage({
               action={pathname}
               searchParams={searchParams}
               query={query}
-              brands={brands}
-              partialBrands={partialBrands}
+              brandDirectory={brandDirectory}
+              brandContext={brandContext}
+              selectedBrandName={selectedBrand?.name}
               categorySlug={scopedCategorySlug}
               pathLabel={categoryLabel}
               lockedToCategory={filterValues.length > 0}
@@ -222,8 +226,18 @@ export async function CatalogListingPage({
                     В тестовом каталоге доступны поиск и категории. Расширенные
                     технические фильтры для демонстрационных данных не включены.
                   </p>
-                ) : filterCategory ? (
+                ) : filterCategory && filterDirectory ? (
                   <TechnicalFilterForm
+                    key={JSON.stringify([
+                      filterCategory,
+                      filterValues,
+                      query.q,
+                      query.brandSlug,
+                      query.sort,
+                      query.pageSize,
+                      firstValue(searchParams, 'view'),
+                    ])}
+                    initialDirectory={filterDirectory}
                     action={pathname}
                     categorySlug={filterCategory}
                     pathLabel={categoryLabel}
@@ -241,8 +255,7 @@ export async function CatalogListingPage({
                 ) : (
                   <p className={styles.inlineNote}>
                     Откройте точную категорию, чтобы задать фильтр по
-                    опубликованной характеристике. Справочник атрибутов появится
-                    после подключения публичных фасетов.
+                    опубликованной характеристике.
                   </p>
                 )}
               </div>
@@ -257,7 +270,8 @@ export async function CatalogListingPage({
             <ActiveFilters
               params={searchParams}
               pathname={pathname}
-              brands={brands}
+              brands={brandLabels}
+              definitions={filterDefinitions}
             />
             {products.ok ? (
               <CatalogResults

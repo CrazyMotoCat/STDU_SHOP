@@ -23,6 +23,13 @@ import {
   type ProductSort,
 } from '../../lib/catalog/query';
 import styles from './catalog.module.css';
+import { BrandSelector } from './brand-selector';
+import type { ApiResult } from '../../lib/catalog/api';
+import type {
+  BrandContext,
+  DirectoryPage,
+  PublicBrand,
+} from '../../lib/catalog/directories';
 import { CatalogSearchField } from './catalog-search-field';
 import { CopyPartNumber, ParameterTable } from './product-tools';
 import { CompareButton, ComparisonSummary } from './compare-button';
@@ -492,8 +499,9 @@ export function ProductSearchForm({
   action,
   searchParams,
   query,
-  brands,
-  partialBrands,
+  brandDirectory,
+  brandContext,
+  selectedBrandName,
   categorySlug,
   pathLabel,
   lockedToCategory = false,
@@ -508,8 +516,9 @@ export function ProductSearchForm({
     pageSize?: number;
     includeDescendants?: boolean;
   };
-  brands: Array<{ slug: string; name: string }>;
-  partialBrands: boolean;
+  brandDirectory: ApiResult<DirectoryPage<PublicBrand>>;
+  brandContext: BrandContext;
+  selectedBrandName?: string;
   categorySlug?: string;
   pathLabel?: string;
   lockedToCategory?: boolean;
@@ -563,33 +572,13 @@ export function ProductSearchForm({
           <span className={styles.detailsToggle} aria-hidden="true" />
         </summary>
         <div className={styles.searchOptionsGrid}>
-          <label className={styles.field}>
-            <span>Бренд</span>
-            <select
-              aria-label="Бренд"
-              name="brandSlug"
-              defaultValue={query.brandSlug ?? ''}
-            >
-              <option value="">Все бренды</option>
-              {query.brandSlug &&
-                !brands.some((brand) => brand.slug === query.brandSlug) && (
-                  <option value={query.brandSlug}>
-                    Текущий фильтр ({query.brandSlug})
-                  </option>
-                )}
-              {brands.map((brand) => (
-                <option key={brand.slug} value={brand.slug}>
-                  {brand.name}
-                </option>
-              ))}
-            </select>
-            {partialBrands && (
-              <small>
-                Список неполный. Выберите «Все бренды» и введите название в
-                строке поиска.
-              </small>
-            )}
-          </label>
+          <BrandSelector
+            key={JSON.stringify([brandContext, query.brandSlug])}
+            initial={brandDirectory}
+            context={brandContext}
+            selected={query.brandSlug ?? ''}
+            selectedName={selectedBrandName}
+          />
           {categorySlug ? (
             <label className={styles.field}>
               <span>Область категории</span>

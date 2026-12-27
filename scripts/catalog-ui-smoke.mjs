@@ -13,6 +13,8 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { chromium } from 'playwright';
+import { createCatalogDirectoryFixture } from './catalog-directory-fixture.mjs';
+import { assertCatalogDirectoryUi } from './catalog-directory-smoke.mjs';
 import { assertComparisonKeyboardNavigation } from './comparison-keyboard-smoke.mjs';
 import { root, requireFreePort } from './lib.mjs';
 import { withProcesses } from './process-lifecycle.mjs';
@@ -156,6 +158,7 @@ function envelope(data, meta) {
   };
 }
 
+const directoryFixture = createCatalogDirectoryFixture(sampleCards, demoCards);
 const fixtureServer = createHttpServer((request, response) => {
   const url = new URL(request.url ?? '/', 'http://127.0.0.1');
   if (
@@ -165,6 +168,8 @@ const fixtureServer = createHttpServer((request, response) => {
     response.writeHead(404).end();
     return;
   }
+
+  if (directoryFixture.handle(url, response, json, envelope)) return;
 
   if (url.pathname === '/v1/public/catalog/categories') {
     observedCategoryQueries.push(new URLSearchParams(url.searchParams));
@@ -204,25 +209,7 @@ const fixtureServer = createHttpServer((request, response) => {
       json(response, envelope(null, {}), 400);
       return;
     }
-    let rows =
-      url.searchParams.get('q') === 'iek-demo'
-        ? [...demoCards]
-        : [...sampleCards];
-    const query = url.searchParams.get('q')?.toLowerCase();
-    const brand = url.searchParams.get('brandSlug');
-    if (query && query !== 'iek-demo')
-      rows = rows.filter((product) =>
-        [
-          product.displayName,
-          product.brand?.name,
-          product.manufacturerName,
-          product.originalPartNumber,
-          product.modification,
-        ]
-          .filter(Boolean)
-          .some((value) => value.toLowerCase().includes(query)),
-      );
-    if (brand) rows = rows.filter((product) => product.brand?.slug === brand);
+    const rows = directoryFixture.productRows(url.searchParams);
     const page = Number(url.searchParams.get('page') ?? 1);
     const pageSize = Number(url.searchParams.get('pageSize') ?? 24);
     const start = (page - 1) * pageSize;
@@ -806,6 +793,12 @@ async function main() {
           await frequency.waitFor();
           await page.getByRole('link', { name: 'Убрать' }).first().click();
           await page.getByText(/Для сравнения добавьте/).waitFor();
+          await assertCatalogDirectoryUi(
+            browser,
+            baseUrl,
+            directoryFixture,
+            observedQueries,
+          );
           await page.goto(
             `${baseUrl}/catalog/compare?item=breaker-acb-100&item=api-outage&item=breaker-acb-100`,
             { waitUntil: 'networkidle' },
@@ -1028,7 +1021,9 @@ async function main() {
             'rated_current:lte:125',
           ]);
           await page
-            .getByRole('link', { name: 'Снять условие: rated_current ≥ 50' })
+            .getByRole('link', {
+              name: 'Снять условие: Номинальный ток ≥ 50 А',
+            })
             .click();
           await page.waitForURL(
             (url) => url.searchParams.getAll('filter').length === 1,
@@ -1136,9 +1131,9 @@ async function main() {
               .getByRole('button', { name: 'Добавить условие' })
               .click();
             await filterForm
-              .getByPlaceholder('например voltage')
-              .fill('rated_current');
-            const condition = filterForm.getByRole('combobox');
+              .getByLabel('Характеристика', { exact: true })
+              .selectOption('rated_current');
+            const condition = filterForm.getByLabel('Условие', { exact: true });
             await condition.selectOption('range');
             const lower = filterForm.getByLabel('От', { exact: true });
             const upper = filterForm.getByLabel('До', { exact: true });

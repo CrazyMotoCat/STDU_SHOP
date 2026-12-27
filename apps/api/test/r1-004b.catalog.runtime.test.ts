@@ -395,6 +395,85 @@ async function publishProduct(agent: StaffAgent, product: Product) {
   return getProduct(agent, product.id);
 }
 
+// Only for the disposable runtime DB. Exercise the same database publication
+// transitions (triggers remain enabled) while avoiding hundreds of staff HTTP
+// round-trips for the pagination fixture. Never use against retained data.
+async function publishFixtureDrafts(ids: string[], actorId: string) {
+  await ownerPg!.query('BEGIN');
+  try {
+    await ownerPg!.query(
+      `UPDATE catalog_product_revision r
+       SET state='PENDING_REVIEW',submitted_by_user_id=$2,submitted_at=transaction_timestamp()
+       FROM catalog_product p WHERE p.id=ANY($1::uuid[]) AND p.current_draft_revision_id=r.id`,
+      [ids, actorId],
+    );
+    await ownerPg!.query(
+      `UPDATE catalog_product SET pending_revision_id=current_draft_revision_id,
+       current_draft_revision_id=NULL,publication_state='PENDING_REVIEW',version=version+1
+       WHERE id=ANY($1::uuid[])`,
+      [ids],
+    );
+    await ownerPg!.query(
+      `UPDATE catalog_product_revision r
+       SET state='PUBLISHED',decided_by_user_id=$2,decided_at=transaction_timestamp(),
+           decision='PUBLISH',published_at=transaction_timestamp()
+       FROM catalog_product p WHERE p.id=ANY($1::uuid[]) AND p.pending_revision_id=r.id`,
+      [ids, actorId],
+    );
+    await ownerPg!.query(
+      `UPDATE catalog_product SET published_revision_id=pending_revision_id,
+       pending_revision_id=NULL,publication_state='PUBLISHED',version=version+1
+       WHERE id=ANY($1::uuid[])`,
+      [ids],
+    );
+    await ownerPg!.query('COMMIT');
+  } catch (error) {
+    await ownerPg!.query('ROLLBACK');
+    throw error;
+  }
+}
+
+async function makeBulkBrandDrafts(
+  categoryId: string,
+  firstBrandId: string,
+  lastBrandId: string,
+  prefix: string,
+  actorId: string,
+) {
+  await ownerPg!.query('BEGIN');
+  try {
+    const inserted = await ownerPg!.query<{ id: string }>(
+      `INSERT INTO catalog_product(id,brand_id,slug,publication_state)
+       SELECT gen_random_uuid(),CASE WHEN n<=100 THEN $1::uuid ELSE $2::uuid END,
+         $3 || '-' || lpad(n::text,3,'0'),'DRAFT'
+       FROM generate_series(1,101) n RETURNING id::text`,
+      [firstBrandId, lastBrandId, prefix],
+    );
+    const ids = inserted.rows.map((row) => row.id);
+    await ownerPg!.query(
+      `INSERT INTO catalog_product_revision
+         (id,product_id,revision_no,brand_id,category_id,state,display_name,
+          brand_name_snapshot,brand_slug_snapshot,category_name_snapshot,
+          category_slug_snapshot,created_by_user_id)
+       SELECT gen_random_uuid(),p.id,1,p.brand_id,c.id,'DRAFT',p.slug,
+         b.name,b.slug,c.name,c.slug,$3::uuid
+       FROM catalog_product p JOIN brand b ON b.id=p.brand_id
+       CROSS JOIN category c WHERE p.id=ANY($1::uuid[]) AND c.id=$2::uuid`,
+      [ids, categoryId, actorId],
+    );
+    await ownerPg!.query(
+      `UPDATE catalog_product p SET current_draft_revision_id=r.id,version=p.version+1
+       FROM catalog_product_revision r WHERE p.id=ANY($1::uuid[]) AND r.product_id=p.id`,
+      [ids],
+    );
+    await ownerPg!.query('COMMIT');
+    await publishFixtureDrafts(ids, actorId);
+  } catch (error) {
+    await ownerPg!.query('ROLLBACK');
+    throw error;
+  }
+}
+
 async function createFileVersion(
   ownerId: string,
   visibility: 'PRIVATE' | 'INTERNAL' = 'PRIVATE',
@@ -3029,5 +3108,751 @@ describe.skipIf(!runtimeEnabled)(
       );
       expect(data(afterTargetRepublish).relations).toEqual([]);
     });
+    it('M2-CAT-01 brands: complete contextual anonymous keyset pages, publication and cursor isolation', async () => {
+      const agent = fullActor.agent;
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const parent = await makeCategory(agent);
+      const child = await makeCategory(agent, { parentId: parent.id });
+      const empty = await makeCategory(agent);
+      const archivedCategory = await makeCategory(agent);
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/categories/${archivedCategory.id}/archive`,
+            { expectedVersion: archivedCategory.version },
+          )
+        ).status,
+      ).toBe(200);
+      const first = await makeBrand(agent);
+      const late = await makeBrand(agent);
+      const descendant = await makeBrand(agent);
+      const neverPublished = await makeBrand(agent);
+      const pendingBrand = await makeBrand(agent);
+      const archivedBrand = await makeBrand(agent);
+      const prefix = randomSlug('m2brands');
+      await makeBulkBrandDrafts(
+        parent.id,
+        first.id,
+        late.id,
+        prefix,
+        fullActor.id,
+      );
+      // The late brand does not appear in the first 100 products.
+      const current = new URLSearchParams({
+        categorySlug: parent.slug!,
+        includeDescendants: 'false',
+        q: prefix,
+      });
+      const result = await guest.request(
+        'GET',
+        `/v1/public/catalog/products?${current}&pageSize=100`,
+      );
+      expect(result.status).toBe(200);
+      expect(record(result.body.meta).total).toBe(101);
+      expect(
+        (result.body.data as JsonRecord[]).every(
+          (row) => record(row.brand).slug === first.slug,
+        ),
+      ).toBe(true);
+      const next = await guest.request(
+        'GET',
+        `/v1/public/catalog/products?${current}&pageSize=100&page=2`,
+      );
+      expect(
+        (next.body.data as JsonRecord[]).map((row) => record(row.brand).slug),
+      ).toEqual([late.slug]);
+
+      const firstPage = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${current}&pageSize=1`,
+      );
+      expect(firstPage.status, JSON.stringify(firstPage.body)).toBe(200);
+      expect(Object.keys(firstPage.body).sort()).toEqual(['data', 'meta']);
+      expect(Object.keys(record(firstPage.body.meta)).sort()).toEqual([
+        'nextCursor',
+        'pageSize',
+        'requestId',
+      ]);
+      expect(firstPage.headers.get('x-request-id')).toBe(
+        record(firstPage.body.meta).requestId,
+      );
+      const cursor = record(firstPage.body.meta).nextCursor as string;
+      expect(cursor).toMatch(/^[A-Za-z0-9_-]{1,256}$/);
+      const secondPage = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${current}&pageSize=100&cursor=${cursor}`,
+      );
+      expect(secondPage.status).toBe(200);
+      expect(record(secondPage.body.meta).nextCursor).toBeNull();
+      const names = [
+        ...(firstPage.body.data as JsonRecord[]),
+        ...(secondPage.body.data as JsonRecord[]),
+      ];
+      expect(names.map((row) => row.slug)).toEqual(
+        [first.slug, late.slug].sort(),
+      );
+      for (const row of names)
+        expect(Object.keys(row).sort()).toEqual(['name', 'slug']);
+      expect(
+        (
+          await guest.request(
+            'GET',
+            `/v1/public/catalog/brands?${current}&pageSize=1`,
+          )
+        ).body.data,
+      ).toEqual(firstPage.body.data);
+
+      // Draft, pending, archived and nullable brand do not add options.
+      await makeProduct(agent, parent.id, {
+        brandId: neverPublished.id,
+        displayName: prefix,
+      });
+      const pending = await makeProduct(agent, parent.id, {
+        brandId: pendingBrand.id,
+        displayName: prefix,
+      });
+      expect((await submitProduct(agent, pending)).status).toBe(200);
+      const archivedProduct = await publishProduct(
+        agent,
+        await makeProduct(agent, parent.id, {
+          brandId: archivedBrand.id,
+          displayName: prefix,
+        }),
+      );
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/products/${archivedProduct.id}/archive`,
+            { expectedVersion: archivedProduct.version },
+          )
+        ).status,
+      ).toBe(200);
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/brands/${archivedBrand.id}/archive`,
+            { expectedVersion: archivedBrand.version },
+          )
+        ).status,
+      ).toBe(200);
+      await publishProduct(
+        agent,
+        await makeProduct(agent, parent.id, {
+          brandId: null,
+          displayName: prefix,
+        }),
+      );
+      await publishProduct(
+        agent,
+        await makeProduct(agent, child.id, {
+          brandId: descendant.id,
+          displayName: prefix,
+        }),
+      );
+      const exact = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${current}`,
+      );
+      expect((exact.body.data as JsonRecord[]).map((row) => row.slug)).toEqual(
+        [first.slug, late.slug].sort(),
+      );
+      const descend = new URLSearchParams(current);
+      descend.delete('includeDescendants');
+      const nested = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${descend}`,
+      );
+      expect((nested.body.data as JsonRecord[]).map((row) => row.slug)).toEqual(
+        [first.slug, late.slug, descendant.slug].sort(),
+      );
+
+      const material = await makeAttribute(
+        agent,
+        parent.id,
+        'm2_material',
+        'TEXT',
+      );
+      const rating = await makeAttribute(
+        agent,
+        parent.id,
+        'm2_rating',
+        'INTEGER',
+      );
+      const literal = prefix + '%_';
+      const attrs = [
+        {
+          attributeDefinitionId: material.id,
+          valueType: 'TEXT',
+          value: 'steel%_',
+        },
+        { attributeDefinitionId: rating.id, valueType: 'INTEGER', value: 10 },
+      ];
+      const publicOld = await publishProduct(
+        agent,
+        await makeProduct(agent, parent.id, {
+          brandId: first.id,
+          displayName: literal,
+          attributes: attrs,
+        }),
+      );
+      await publishProduct(
+        agent,
+        await makeProduct(agent, parent.id, {
+          brandId: late.id,
+          displayName: literal,
+          attributes: attrs,
+        }),
+      );
+      const changed = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/products/${publicOld.id}`,
+        {
+          expectedVersion: publicOld.version,
+          baseRevisionId: publicOld.publishedRevisionId,
+          displayName: 'Draft-only text',
+          attributes: [
+            {
+              attributeDefinitionId: material.id,
+              valueType: 'TEXT',
+              value: 'unpublished',
+            },
+            {
+              attributeDefinitionId: rating.id,
+              valueType: 'INTEGER',
+              value: 2,
+            },
+          ],
+        },
+      );
+      expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+      expect(
+        (await submitProduct(agent, await getProduct(agent, publicOld.id)))
+          .status,
+      ).toBe(200);
+      const filterQuery = new URLSearchParams({
+        categorySlug: parent.slug!,
+        includeDescendants: 'false',
+        q: literal,
+      });
+      filterQuery.append('filter', 'm2_material:contains:%_');
+      filterQuery.append('filter', 'm2_rating:gte:10');
+      const filtered = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${filterQuery}&pageSize=1`,
+      );
+      expect(filtered.status, JSON.stringify(filtered.body)).toBe(200);
+      const filteredCursor = record(filtered.body.meta).nextCursor as string;
+      expect(filteredCursor).toEqual(expect.any(String));
+      const reordered = new URLSearchParams({
+        categorySlug: parent.slug!,
+        includeDescendants: 'false',
+        q: literal,
+      });
+      reordered.append('filter', 'm2_rating:gte:10');
+      reordered.append('filter', 'm2_material:contains:%_');
+      const filteredRest = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?${reordered}&cursor=${filteredCursor}`,
+      );
+      expect(filteredRest.status).toBe(200);
+      const matchingProducts = await guest.request(
+        'GET',
+        `/v1/public/catalog/products?${filterQuery}&pageSize=100`,
+      );
+      const productBrands = [
+        ...new Set(
+          (matchingProducts.body.data as JsonRecord[]).map(
+            (row) => record(row.brand).slug,
+          ),
+        ),
+      ].sort();
+      expect(productBrands).toEqual([first.slug, late.slug].sort());
+      expect(
+        [
+          ...(filtered.body.data as JsonRecord[]),
+          ...(filteredRest.body.data as JsonRecord[]),
+        ].map((row) => row.slug),
+      ).toEqual(productBrands);
+      for (const bad of [
+        `/v1/public/catalog/brands?${current}&cursor=${filteredCursor}`,
+        `/v1/public/catalog/brands?${descend}&cursor=${cursor}`,
+        `/v1/public/catalog/brands?categorySlug=${child.slug}&cursor=${cursor}`,
+        `/v1/public/catalog/categories/${parent.slug}/filters?cursor=${cursor}`,
+        `/v1/public/catalog/brands?${current}&cursor=invalid%25`,
+        `/v1/public/catalog/brands?${current}&brandSlug=${late.slug}`,
+        `/v1/public/catalog/brands?${current}&page=1`,
+        `/v1/public/catalog/brands?${current}&sort=name_asc`,
+        `/v1/public/catalog/brands?${current}&pageSize=101`,
+        `/v1/public/catalog/brands?categorySlug=${parent.slug}&filter=m2_rating%3Agte%3A1`,
+        `/v1/public/catalog/brands?categorySlug=${parent.slug}&includeDescendants=false&filter=m2_rating%3Acontains%3A1`,
+      ]) {
+        const denied = await guest.request('GET', bad);
+        expect(denied.status, bad).toBe(400);
+        expect(denied.body.code).toBe('VALIDATION_ERROR');
+      }
+      for (const categorySlug of [
+        archivedCategory.slug,
+        randomSlug('missing'),
+      ]) {
+        const denied = await guest.request(
+          'GET',
+          `/v1/public/catalog/brands?categorySlug=${categorySlug}`,
+        );
+        expect(denied.status).toBe(404);
+        expect(denied.body.code).toBe('NOT_FOUND');
+      }
+      const none = await guest.request(
+        'GET',
+        `/v1/public/catalog/brands?categorySlug=${empty.slug}`,
+      );
+      expect(none.status).toBe(200);
+      expect(none.body.data).toEqual([]);
+      expect(record(none.body.meta).nextCursor).toBeNull();
+    }, 60_000);
+
+    it('M2-CAT-01 filters: exact category, snapshot labels, published ENUM only, bounded cursors and deterministic ties', async () => {
+      const agent = fullActor.agent;
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const parent = await makeCategory(agent);
+      const category = await makeCategory(agent, { parentId: parent.id });
+      const sibling = await makeCategory(agent, { parentId: parent.id });
+      const child = await makeCategory(agent, { parentId: category.id });
+      const empty = await makeCategory(agent);
+      const archived = await makeCategory(agent);
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/categories/${archived.id}/archive`,
+            { expectedVersion: archived.version },
+          )
+        ).status,
+      ).toBe(200);
+      const material = await makeAttribute(
+        agent,
+        category.id,
+        'material',
+        'TEXT',
+      );
+      const amps = await makeAttribute(agent, category.id, 'amps', 'DECIMAL');
+      const poles = await makeAttribute(agent, category.id, 'poles', 'INTEGER');
+      const sealed = await makeAttribute(
+        agent,
+        category.id,
+        'sealed',
+        'BOOLEAN',
+      );
+      const finish = await makeAttribute(agent, category.id, 'finish', 'ENUM');
+      const archivedDef = await makeAttribute(
+        agent,
+        category.id,
+        'archived_attr',
+        'TEXT',
+      );
+      const draftOnly = await makeAttribute(
+        agent,
+        category.id,
+        'draft_only',
+        'TEXT',
+      );
+      await makeAttribute(agent, category.id, 'unused_attr', 'TEXT');
+      const hidden = await agent.write('POST', '/v1/staff/catalog/attributes', {
+        categoryId: category.id,
+        code: 'non_filterable',
+        label: 'Not filterable',
+        valueType: 'TEXT',
+        filterable: false,
+        comparable: true,
+        searchable: false,
+      });
+      expect(hidden.status, JSON.stringify(hidden.body)).toBe(201);
+      const childMaterial = await makeAttribute(
+        agent,
+        child.id,
+        'material',
+        'BOOLEAN',
+      );
+      const siblingMaterial = await makeAttribute(
+        agent,
+        sibling.id,
+        'material',
+        'DECIMAL',
+      );
+      await publishProduct(
+        agent,
+        await makeProduct(agent, child.id, {
+          attributes: [
+            {
+              attributeDefinitionId: childMaterial.id,
+              valueType: 'BOOLEAN',
+              value: true,
+            },
+          ],
+        }),
+      );
+      await publishProduct(
+        agent,
+        await makeProduct(agent, sibling.id, {
+          attributes: [
+            {
+              attributeDefinitionId: siblingMaterial.id,
+              valueType: 'DECIMAL',
+              value: '1.5',
+            },
+          ],
+        }),
+      );
+      const attrs = [
+        {
+          attributeDefinitionId: material.id,
+          valueType: 'TEXT',
+          value: 'public steel',
+        },
+        { attributeDefinitionId: amps.id, valueType: 'DECIMAL', value: '4.5' },
+        { attributeDefinitionId: poles.id, valueType: 'INTEGER', value: 2 },
+        {
+          attributeDefinitionId: sealed.id,
+          valueType: 'BOOLEAN',
+          value: false,
+        },
+        {
+          attributeDefinitionId: finish.id,
+          valueType: 'ENUM',
+          value: { code: 'known' },
+        },
+        {
+          attributeDefinitionId: archivedDef.id,
+          valueType: 'TEXT',
+          value: 'old value',
+        },
+        {
+          attributeDefinitionId: data(hidden).id,
+          valueType: 'TEXT',
+          value: 'hidden value',
+        },
+      ];
+      const a = await makeProduct(agent, category.id, {
+        slug: randomSlug('aa-filter'),
+        attributes: attrs,
+      });
+      const rename = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/attributes/${material.id}`,
+        {
+          expectedVersion: material.version,
+          label: 'Renamed material',
+        },
+      );
+      expect(rename.status, JSON.stringify(rename.body)).toBe(200);
+      const z = await makeProduct(agent, category.id, {
+        slug: randomSlug('zz-filter'),
+        attributes: attrs,
+      });
+      // Both valid DRAFT -> PENDING_REVIEW -> PUBLISHED transitions share one
+      // published_at timestamp; canonical product slug is the tie-break.
+      await publishFixtureDrafts([a.id, z.id], fullActor.id);
+      const aCurrent = await getProduct(agent, a.id),
+        zCurrent = await getProduct(agent, z.id);
+      const timestamps = await ownerPg!.query(
+        'SELECT published_at FROM catalog_product_revision WHERE id=ANY($1::uuid[])',
+        [[aCurrent.publishedRevisionId, zCurrent.publishedRevisionId]],
+      );
+      expect(timestamps.rows[0]?.published_at).toEqual(
+        timestamps.rows[1]?.published_at,
+      );
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/attributes/${archivedDef.id}/archive`,
+            { expectedVersion: archivedDef.version },
+          )
+        ).status,
+      ).toBe(200);
+      await makeProduct(agent, category.id, {
+        attributes: [
+          {
+            attributeDefinitionId: draftOnly.id,
+            valueType: 'TEXT',
+            value: 'draft only',
+          },
+          {
+            attributeDefinitionId: finish.id,
+            valueType: 'ENUM',
+            value: { code: 'other' },
+          },
+        ],
+      });
+      const path = `/v1/public/catalog/categories/${category.slug}/filters`;
+      const first = await guest.request('GET', `${path}?pageSize=2`);
+      expect(first.status, JSON.stringify(first.body)).toBe(200);
+      expect(Object.keys(record(first.body.meta)).sort()).toEqual([
+        'nextCursor',
+        'pageSize',
+        'requestId',
+      ]);
+      const firstCursor = record(first.body.meta).nextCursor as string;
+      expect(firstCursor).toMatch(/^[A-Za-z0-9_-]{1,256}$/);
+      const rest = await guest.request(
+        'GET',
+        `${path}?pageSize=10&cursor=${firstCursor}`,
+      );
+      expect(rest.status, JSON.stringify(rest.body)).toBe(200);
+      expect(record(rest.body.meta).nextCursor).toBeNull();
+      const filters = [
+        ...(first.body.data as JsonRecord[]),
+        ...(rest.body.data as JsonRecord[]),
+      ];
+      expect(filters.map((row) => row.code)).toEqual([
+        'amps',
+        'finish',
+        'material',
+        'poles',
+        'sealed',
+      ]);
+      expect(filters[0]).toEqual({
+        code: 'amps',
+        label: 'Attribute amps',
+        valueType: 'DECIMAL',
+        unitCode: 'unit',
+        unitLabel: 'unit',
+        operators: ['eq', 'gte', 'lte'],
+      });
+      expect(filters[1]).toEqual({
+        code: 'finish',
+        label: 'Attribute finish',
+        valueType: 'ENUM',
+        unitCode: null,
+        unitLabel: null,
+        operators: ['eq'],
+        enumOptions: [{ code: 'known', label: 'Known' }],
+      });
+      expect(filters[2]).toEqual({
+        code: 'material',
+        label: 'Attribute material',
+        valueType: 'TEXT',
+        unitCode: null,
+        unitLabel: null,
+        operators: ['eq', 'contains'],
+      });
+      expect(filters[3]?.operators).toEqual(['eq', 'gte', 'lte']);
+      expect(filters[4]?.operators).toEqual(['eq']);
+      for (const row of filters)
+        expect(Object.keys(row).sort()).toEqual(
+          row.valueType === 'ENUM'
+            ? [
+                'code',
+                'enumOptions',
+                'label',
+                'operators',
+                'unitCode',
+                'unitLabel',
+                'valueType',
+              ]
+            : [
+                'code',
+                'label',
+                'operators',
+                'unitCode',
+                'unitLabel',
+                'valueType',
+              ],
+        );
+      const childFilters = await guest.request(
+        'GET',
+        `/v1/public/catalog/categories/${child.slug}/filters`,
+      );
+      expect(childFilters.body.data).toMatchObject([
+        { code: 'material', valueType: 'BOOLEAN', operators: ['eq'] },
+      ]);
+      const siblingFilters = await guest.request(
+        'GET',
+        `/v1/public/catalog/categories/${sibling.slug}/filters`,
+      );
+      expect(siblingFilters.body.data).toMatchObject([
+        {
+          code: 'material',
+          valueType: 'DECIMAL',
+          operators: ['eq', 'gte', 'lte'],
+        },
+      ]);
+
+      // Pending revision does not replace the current public pointer, and the
+      // previous ENUM value drops out only after its last current publication is archived.
+      const kept = attrs
+        .filter((item) => item.attributeDefinitionId !== archivedDef.id)
+        .map((item) =>
+          item.attributeDefinitionId === finish.id
+            ? { ...item, value: { code: 'other' } }
+            : item,
+        );
+      const patch = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/products/${z.id}`,
+        {
+          expectedVersion: zCurrent.version,
+          baseRevisionId: zCurrent.publishedRevisionId,
+          attributes: kept,
+        },
+      );
+      expect(patch.status, JSON.stringify(patch.body)).toBe(200);
+      expect(
+        (await submitProduct(agent, await getProduct(agent, z.id))).status,
+      ).toBe(200);
+      const whilePending = await guest.request('GET', path);
+      expect(whilePending.body.data).toEqual(filters);
+      expect((await reviewPendingProduct(agent, z, 'PUBLISH')).status).toBe(
+        200,
+      );
+      const republished = await guest.request('GET', path);
+      expect(
+        (republished.body.data as JsonRecord[]).find(
+          (row) => row.code === 'material',
+        )?.label,
+      ).toBe('Renamed material');
+      expect(
+        (republished.body.data as JsonRecord[]).find(
+          (row) => row.code === 'finish',
+        )?.enumOptions,
+      ).toEqual([
+        { code: 'known', label: 'Known' },
+        { code: 'other', label: 'Other' },
+      ]);
+      expect(
+        (
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/products/${a.id}/archive`,
+            { expectedVersion: aCurrent.version },
+          )
+        ).status,
+      ).toBe(200);
+      const final = await guest.request('GET', path);
+      expect(
+        (final.body.data as JsonRecord[]).find((row) => row.code === 'finish')
+          ?.enumOptions,
+      ).toEqual([{ code: 'other', label: 'Other' }]);
+
+      for (const bad of [
+        `${path}?cursor=%25`,
+        `${path}?pageSize=11`,
+        `${path}?q=x`,
+        `${path}?includeDescendants=true`,
+        `${path}?brandSlug=foo`,
+        `${path}?filter=material%3Aeq%3Asteel`,
+        `/v1/public/catalog/categories/${sibling.slug}/filters?cursor=${firstCursor}`,
+        `/v1/public/catalog/brands?cursor=${firstCursor}`,
+      ]) {
+        const denied = await guest.request('GET', bad);
+        expect(denied.status, bad).toBe(400);
+        expect(denied.body.code).toBe('VALIDATION_ERROR');
+      }
+      for (const slug of [archived.slug, randomSlug('missing')]) {
+        const denied = await guest.request(
+          'GET',
+          `/v1/public/catalog/categories/${slug}/filters`,
+        );
+        expect(denied.status).toBe(404);
+        expect(denied.body.code).toBe('NOT_FOUND');
+      }
+      const none = await guest.request(
+        'GET',
+        `/v1/public/catalog/categories/${empty.slug}/filters`,
+      );
+      expect(none.status).toBe(200);
+      expect(none.body.data).toEqual([]);
+      expect(record(none.body.meta).nextCursor).toBeNull();
+    }, 60_000);
+    it('M2-CAT-01 ENUM bound: all 200 published options, fail closed for 201 outside-contract DB values', async () => {
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const category = await makeCategory(fullActor.agent);
+      const attrId = randomUUID();
+      const prefix = randomSlug('enum-bound');
+      const options = Array.from({ length: 201 }, (_, i) => ({
+        code: 'option_' + String(i).padStart(3, '0'),
+        label: 'Option ' + i,
+      }));
+      const payload = {
+        categoryId: category.id,
+        code: 'enum_bound',
+        label: 'ENUM bound',
+        valueType: 'ENUM',
+        enumOptions: options,
+        filterable: true,
+        searchable: false,
+        comparable: true,
+      };
+      // Normal staff contract refuses more than 200; no new DB schema or gate is needed.
+      const bad = await fullActor.agent.write(
+        'POST',
+        '/v1/staff/catalog/attributes',
+        payload,
+      );
+      expect(bad.status).toBe(400);
+      // Deliberately model legacy/out-of-contract data using owner access to
+      // the disposable fixture DB. No trigger or constraints are disabled.
+      await ownerPg!.query(
+        `INSERT INTO attribute_definition(id,category_id,code,label,value_type,enum_options,filterable,searchable,comparable,state)
+         VALUES($1,$2,'enum_bound','ENUM bound','ENUM',$3::jsonb,true,false,true,'ACTIVE')`,
+        [attrId, category.id, JSON.stringify(options)],
+      );
+      async function seedRange(lo: number, hi: number) {
+        let ids: string[];
+        await ownerPg!.query('BEGIN');
+        try {
+          const inserted = await ownerPg!.query<{ id: string }>(
+            `INSERT INTO catalog_product(id,slug,publication_state)
+             SELECT gen_random_uuid(),$1||'-'||lpad(n::text,3,'0'),'DRAFT'
+             FROM generate_series($2::integer,$3::integer) n RETURNING id::text`,
+            [prefix, lo, hi],
+          );
+          ids = inserted.rows.map((row) => row.id);
+          await ownerPg!.query(
+            `INSERT INTO catalog_product_revision(id,product_id,revision_no,category_id,state,display_name,
+              category_name_snapshot,category_slug_snapshot,created_by_user_id)
+             SELECT gen_random_uuid(),p.id,1,c.id,'DRAFT',p.slug,c.name,c.slug,$3::uuid
+             FROM catalog_product p CROSS JOIN category c WHERE p.id=ANY($1::uuid[]) AND c.id=$2::uuid`,
+            [ids, category.id, fullActor.id],
+          );
+          await ownerPg!.query(
+            `UPDATE catalog_product p SET current_draft_revision_id=r.id,version=p.version+1
+             FROM catalog_product_revision r WHERE p.id=ANY($1::uuid[]) AND r.product_id=p.id`,
+            [ids],
+          );
+          await ownerPg!.query(
+            `INSERT INTO product_attribute_value(product_revision_id,category_id,attribute_definition_id,value_type,
+              code_snapshot,label_snapshot,filterable_snapshot,searchable_snapshot,comparable_snapshot,enum_code_value,enum_label_snapshot)
+             SELECT r.id,r.category_id,$2::uuid,'ENUM','enum_bound','ENUM bound',true,false,true,
+               'option_'||right(p.slug,3),'Option '||right(p.slug,3)::integer
+             FROM catalog_product_revision r JOIN catalog_product p ON p.id=r.product_id WHERE p.id=ANY($1::uuid[])`,
+            [ids, attrId],
+          );
+          await ownerPg!.query('COMMIT');
+        } catch (error) {
+          await ownerPg!.query('ROLLBACK');
+          throw error;
+        }
+        await publishFixtureDrafts(ids, fullActor.id);
+      }
+      const path = `/v1/public/catalog/categories/${category.slug}/filters`;
+      await seedRange(0, 199);
+      const max = await guest.request('GET', path);
+      expect(max.status, JSON.stringify(max.body)).toBe(200);
+      expect((max.body.data as JsonRecord[])[0]?.enumOptions).toEqual(
+        options.slice(0, 200),
+      );
+      await seedRange(200, 200);
+      const tooMany = await guest.request('GET', path);
+      expect(tooMany.status).toBe(500);
+      expect(tooMany.body.code).toBe('INTERNAL_ERROR');
+      expect(tooMany.body).not.toHaveProperty('data');
+      expect(JSON.stringify(tooMany.body)).not.toContain('option_200');
+    }, 60_000);
   },
 );

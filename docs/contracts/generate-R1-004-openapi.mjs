@@ -566,6 +566,54 @@ const paths = {
       },
     },
   },
+  '/v1/public/catalog/brands': {
+    get: publicOperation({
+      operationId: 'listPublicCatalogBrands',
+      summary:
+        'List unique active brands in the published product search context',
+      responseSchema: 'PublicCatalogBrandListResponse',
+      parameters: [
+        ...queryParameters.filter(({ name }) =>
+          [
+            'categorySlug',
+            'includeDescendants',
+            'q',
+            'filter',
+            'pageSize',
+          ].includes(name),
+        ),
+        parameterRef('PublicDirectoryCursor'),
+      ],
+      invariants: [
+        'Same published product eligibility, q, category and technical filter validation as /products, without brandSlug, page or sort; reject unknown query fields.',
+        'Only unique ACTIVE brands with at least one matched current published product; no null brand, no counts.',
+        'Order by slug ASC (C collation); keyset pageSize 1..100 default 24. Return at most pageSize; nextCursor null at end.',
+        'Opaque canonical base64url cursor bound to this endpoint and normalized search context, excluding pageSize; invalid/mismatched cursor returns 400 VALIDATION_ERROR.',
+        'Unknown or archived selected category returns 404; active empty category returns an empty page.',
+      ],
+    }),
+  },
+  '/v1/public/catalog/categories/{slug}/filters': {
+    get: publicOperation({
+      operationId: 'listPublicCatalogCategoryFilters',
+      summary:
+        'List public technical filter definitions of one exact active category',
+      responseSchema: 'PublicCatalogCategoryFilterListResponse',
+      parameters: [
+        parameterRef('PublicFilterCategorySlug'),
+        parameterRef('PublicDirectoryCursor'),
+        parameterRef('PublicFilterPageSize'),
+      ],
+      invariants: [
+        'One exact ACTIVE category only; unknown/archived category 404; no descendant or parent inheritance, no q, brandSlug or filter query.',
+        'Only ACTIVE filterable definitions with a matching filterable snapshot on a current published product eligible for /products.',
+        'Label, code, type and units from published snapshot; deterministic latest publishedAt then product slug ASC (C collation). Never expose a current unpublished definition rename.',
+        'ENUM options only actually used valid published codes and snapshot labels, maximum 200; no truncation or unpublished options, no raw attribute values for other types.',
+        'Order by code ASC (C collation); pageSize 1..10 default 10. Context-bound canonical base64url keyset cursor; invalid/mismatched cursor 400 VALIDATION_ERROR.',
+        'No totals, counts, min/max, private identifiers or staff fields. Active empty category returns an empty page.',
+      ],
+    }),
+  },
   '/v1/public/catalog/products/{slug}': {
     get: publicOperation({
       operationId: 'getPublicCatalogProductBySlug',
@@ -777,6 +825,21 @@ const schemas = {
     },
   },
   PublicCategoryCursorPageMeta: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['requestId', 'pageSize', 'nextCursor'],
+    properties: {
+      requestId: { type: 'string', format: 'uuid' },
+      pageSize: { type: 'integer', minimum: 1, maximum: 100 },
+      nextCursor: {
+        type: ['string', 'null'],
+        minLength: 1,
+        maxLength: 256,
+        pattern: '^[A-Za-z0-9_-]+$',
+      },
+    },
+  },
+  PublicCatalogDirectoryCursorPageMeta: {
     type: 'object',
     additionalProperties: false,
     required: ['requestId', 'pageSize', 'nextCursor'],
@@ -1427,6 +1490,78 @@ const schemas = {
       sortOrder: { type: 'integer', minimum: 0, maximum: 2147483647 },
     },
   },
+  PublicCatalogCategoryFilter: {
+    type: 'object',
+    additionalProperties: false,
+    required: [
+      'code',
+      'label',
+      'valueType',
+      'unitCode',
+      'unitLabel',
+      'operators',
+    ],
+    properties: {
+      code: {
+        type: 'string',
+        pattern: '^[a-z][a-z0-9_]{1,79}$',
+        minLength: 2,
+        maxLength: 80,
+      },
+      label: { type: 'string', minLength: 1, maxLength: 160 },
+      valueType: {
+        type: 'string',
+        enum: ['TEXT', 'DECIMAL', 'INTEGER', 'BOOLEAN', 'ENUM'],
+      },
+      unitCode: { type: ['string', 'null'], maxLength: 32 },
+      unitLabel: { type: ['string', 'null'], maxLength: 48 },
+      operators: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 3,
+        uniqueItems: true,
+        items: { type: 'string', enum: ['eq', 'contains', 'gte', 'lte'] },
+      },
+      enumOptions: {
+        type: 'array',
+        minItems: 1,
+        maxItems: 200,
+        uniqueItems: true,
+        items: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['code', 'label'],
+          properties: {
+            code: {
+              type: 'string',
+              pattern: '^[a-z][a-z0-9_-]{0,79}$',
+              minLength: 1,
+              maxLength: 80,
+            },
+            label: { type: 'string', minLength: 1, maxLength: 160 },
+          },
+        },
+      },
+    },
+    allOf: [
+      ...[
+        [['TEXT'], ['eq', 'contains']],
+        [
+          ['DECIMAL', 'INTEGER'],
+          ['eq', 'gte', 'lte'],
+        ],
+        [['BOOLEAN', 'ENUM'], ['eq']],
+      ].map(([types, operators]) => ({
+        if: { properties: { valueType: { enum: types } } },
+        then: { properties: { operators: { const: operators } } },
+      })),
+      {
+        if: { properties: { valueType: { const: 'ENUM' } } },
+        then: { required: ['enumOptions'] },
+        else: { not: { required: ['enumOptions'] } },
+      },
+    ],
+  },
   PublicCatalogProductCard: {
     type: 'object',
     additionalProperties: false,
@@ -1632,6 +1767,36 @@ schemas.PublicCatalogCategoryListResponse = {
     meta: schema('PublicCategoryCursorPageMeta'),
   },
 };
+schemas.PublicCatalogBrandListResponse = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['data', 'meta'],
+  properties: {
+    data: { type: 'array', maxItems: 100, items: schema('PublicBrand') },
+    meta: schema('PublicCatalogDirectoryCursorPageMeta'),
+  },
+};
+schemas.PublicCatalogCategoryFilterListResponse = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['data', 'meta'],
+  properties: {
+    data: {
+      type: 'array',
+      maxItems: 10,
+      items: schema('PublicCatalogCategoryFilter'),
+    },
+    meta: {
+      allOf: [
+        schema('PublicCatalogDirectoryCursorPageMeta'),
+        {
+          type: 'object',
+          properties: { pageSize: { type: 'integer', maximum: 10 } },
+        },
+      ],
+    },
+  },
+};
 schemas.PublicCatalogProductListResponse = {
   type: 'object',
   additionalProperties: false,
@@ -1721,6 +1886,33 @@ const parameters = {
     'pageSize',
     'query',
     { type: 'integer', minimum: 1, maximum: 100, default: 24 },
+    { required: false },
+  ),
+  PublicFilterCategorySlug: parameter('slug', 'path', {
+    type: 'string',
+    pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$',
+    minLength: 1,
+    maxLength: 120,
+  }),
+  PublicDirectoryCursor: parameter(
+    'cursor',
+    'query',
+    {
+      type: 'string',
+      minLength: 1,
+      maxLength: 256,
+      pattern: '^[A-Za-z0-9_-]+$',
+    },
+    {
+      required: false,
+      description:
+        'Opaque unpadded canonical base64url keyset cursor bound to endpoint and normalized query context, not a credential.',
+    },
+  ),
+  PublicFilterPageSize: parameter(
+    'pageSize',
+    'query',
+    { type: 'integer', minimum: 1, maximum: 10, default: 10 },
     { required: false },
   ),
   StaffLimit: {
@@ -1839,9 +2031,9 @@ const document = {
   openapi: '3.1.0',
   info: {
     title: 'STDU R1-004 Catalog API',
-    version: '1.0.0',
+    version: '1.1.0',
     description:
-      'FROZEN 1.0.0. Owner approved OD-004A-01..11 at source SHA 8ae4dd8cfd15e3722d97259818b238924851c963 on 2026-10-24 (Asia/Vladivostok). R1-004B implementation is authorized after PR integration and post-integration CI. This document does not modify FROZEN R1-002 1.0.0 or authorize production operations or real permission assignments.',
+      'FROZEN 1.0.0. Owner approved OD-004A-01..11 at source SHA 8ae4dd8cfd15e3722d97259818b238924851c963 on 2026-10-24 (Asia/Vladivostok). R1-004B implementation is authorized after PR integration and post-integration CI. This document does not modify FROZEN R1-002 1.0.0 or authorize production operations or real permission assignments. Additive M2-CAT-01 1.1.0 approved 2026-12-27 17:09 UTC+10: only public brands and exact-category filters; see R1-004-M2-CAT-01-amendment.md.',
   },
   servers: [
     {
@@ -1881,6 +2073,13 @@ const document = {
   },
   'x-contract-status': 'FROZEN',
   'x-approved-source-sha': '8ae4dd8cfd15e3722d97259818b238924851c963',
+  'x-additive-amendment': {
+    task: 'M2-CAT-01',
+    baselineVersion: '1.0.0',
+    approvedProposalSha: '5fccac92824b8d9ab4f17aaeed49652c5ba21a87',
+    approvedAt: '2026-12-27T17:09:00+10:00',
+    document: 'R1-004-M2-CAT-01-amendment.md',
+  },
   'x-frozen-contracts': ['R1-002 1.0.0'],
   'x-pagination': {
     staff: 'limit 1..100 default 50; opaque createdAt/id cursor',

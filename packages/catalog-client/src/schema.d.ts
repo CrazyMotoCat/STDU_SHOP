@@ -364,6 +364,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/public/catalog/brands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List unique active brands in the published product search context */
+        get: operations["listPublicCatalogBrands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/public/catalog/categories/{slug}/filters": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List public technical filter definitions of one exact active category */
+        get: operations["listPublicCatalogCategoryFilters"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/public/catalog/products/{slug}": {
         parameters: {
             query?: never;
@@ -398,6 +432,12 @@ export interface components {
             totalPages: number;
         };
         PublicCategoryCursorPageMeta: {
+            /** Format: uuid */
+            requestId: string;
+            pageSize: number;
+            nextCursor: string | null;
+        };
+        PublicCatalogDirectoryCursorPageMeta: {
             /** Format: uuid */
             requestId: string;
             pageSize: number;
@@ -716,6 +756,19 @@ export interface components {
             name: string;
             sortOrder: number;
         };
+        PublicCatalogCategoryFilter: {
+            code: string;
+            label: string;
+            /** @enum {string} */
+            valueType: "TEXT" | "DECIMAL" | "INTEGER" | "BOOLEAN" | "ENUM";
+            unitCode: string | null;
+            unitLabel: string | null;
+            operators: ("eq" | "contains" | "gte" | "lte")[];
+            enumOptions?: {
+                code: string;
+                label: string;
+            }[];
+        } & (unknown & unknown & unknown & unknown);
         PublicCatalogProductCard: {
             slug: string;
             displayName: string;
@@ -952,6 +1005,16 @@ export interface components {
             data: components["schemas"]["PublicCatalogCategory"][];
             meta: components["schemas"]["PublicCategoryCursorPageMeta"];
         };
+        PublicCatalogBrandListResponse: {
+            data: components["schemas"]["PublicBrand"][];
+            meta: components["schemas"]["PublicCatalogDirectoryCursorPageMeta"];
+        };
+        PublicCatalogCategoryFilterListResponse: {
+            data: components["schemas"]["PublicCatalogCategoryFilter"][];
+            meta: components["schemas"]["PublicCatalogDirectoryCursorPageMeta"] & {
+                pageSize?: number;
+            };
+        };
         PublicCatalogProductListResponse: {
             data: components["schemas"]["PublicCatalogProductCard"][];
             meta: components["schemas"]["PublicPageMeta"];
@@ -1126,6 +1189,10 @@ export interface components {
         /** @description Opaque unpadded base64url cursor for the last returned sortOrder and slug tuple. */
         PublicCategoryCursor: string;
         PublicCategoryPageSize: number;
+        PublicFilterCategorySlug: string;
+        /** @description Opaque unpadded canonical base64url keyset cursor bound to endpoint and normalized query context, not a credential. */
+        PublicDirectoryCursor: string;
+        PublicFilterPageSize: number;
         StaffLimit: number;
         /** @description Opaque base64url cursor over stable createdAt/id ordering; not an authorization token. */
         StaffCursor: string;
@@ -2314,6 +2381,76 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PublicCatalogProductListResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listPublicCatalogBrands: {
+        parameters: {
+            query?: {
+                /** @description Exact active public category slug. Required when at least one technical filter is supplied; each filter resolves only this category's own AttributeDefinition, without inheritance or automatic matching by code across categories. */
+                categorySlug?: string;
+                /** @description Include products assigned to active descendant categories when no technical filter is supplied. Defaults to true when omitted. With at least one filter, this parameter must be explicitly false; true or omission returns 400 VALIDATION_ERROR before a database query. */
+                includeDescendants?: boolean;
+                /** @description Literal case-insensitive substring over published display name, brand, manufacturer, original part number, modification and searchable attribute snapshots. No regex or ranking. An empty string is treated as absent. */
+                q?: string;
+                /** @description Repeatable decoded grammar attributeCode:operator:value. At least one filter requires categorySlug and explicitly includeDescendants=false; true or omitted includeDescendants (default true), or missing categorySlug, returns 400 VALIDATION_ERROR before a database query. Filters use only the exact selected category's own AttributeDefinition, without inheritance or automatic matching by code across categories. Supported ops: eq all types, contains TEXT, gte/lte DECIMAL or INTEGER. Filters are ANDed; duplicate code/operator is invalid. */
+                filter?: string[];
+                pageSize?: number;
+                /** @description Opaque unpadded canonical base64url keyset cursor bound to endpoint and normalized query context, not a credential. */
+                cursor?: components["parameters"]["PublicDirectoryCursor"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published catalog data only. */
+            200: {
+                headers: {
+                    /** @description Generated server request UUID; not caller identity. */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCatalogBrandListResponse"];
+                };
+            };
+            400: components["responses"]["ValidationError"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    listPublicCatalogCategoryFilters: {
+        parameters: {
+            query?: {
+                /** @description Opaque unpadded canonical base64url keyset cursor bound to endpoint and normalized query context, not a credential. */
+                cursor?: components["parameters"]["PublicDirectoryCursor"];
+                pageSize?: components["parameters"]["PublicFilterPageSize"];
+            };
+            header?: never;
+            path: {
+                slug: components["parameters"]["PublicFilterCategorySlug"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Published catalog data only. */
+            200: {
+                headers: {
+                    /** @description Generated server request UUID; not caller identity. */
+                    "X-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicCatalogCategoryFilterListResponse"];
                 };
             };
             400: components["responses"]["ValidationError"];

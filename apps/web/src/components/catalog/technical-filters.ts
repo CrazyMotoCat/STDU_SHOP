@@ -1,3 +1,5 @@
+import type { FilterDefinition } from '../../lib/catalog/directories';
+
 export type FilterRow = {
   code: string;
   operator: 'eq' | 'contains' | 'range';
@@ -11,6 +13,25 @@ export const emptyFilter: FilterRow = {
   upper: '',
 };
 export const filterLimit = 40;
+export function operatorsFor(
+  definition?: FilterDefinition,
+): FilterRow['operator'][] {
+  if (!definition) return ['eq', 'contains', 'range'];
+  const operators: FilterRow['operator'][] = [];
+  if (definition.operators.includes('eq')) operators.push('eq');
+  if (definition.operators.includes('contains')) operators.push('contains');
+  if (
+    definition.operators.includes('gte') &&
+    definition.operators.includes('lte')
+  )
+    operators.push('range');
+  return operators;
+}
+export function numericDefinition(definition?: FilterDefinition) {
+  return (
+    definition?.valueType === 'DECIMAL' || definition?.valueType === 'INTEGER'
+  );
+}
 
 export function readFilters(filters: string[]) {
   const rows: FilterRow[] = [];
@@ -58,6 +79,7 @@ export type FilterError = {
 };
 export function buildFilters(
   rows: FilterRow[],
+  definitions: FilterDefinition[] = [],
 ): { filters: string[] } | { error: FilterError } {
   const filters: string[] = [];
   const seen = new Set<string>();
@@ -71,16 +93,28 @@ export function buildFilters(
         'code',
         'Введите от 2 до 80 символов. Начните со строчной латинской буквы, далее допустимы строчные буквы, цифры и знак _.',
       );
+    const definition = definitions.find((item) => item.code === code);
+    if (!operatorsFor(definition).includes(row.operator))
+      return fail(
+        'operator',
+        'Выберите допустимое условие для этой характеристики.',
+      );
     const entries: [string, string][] = [];
+    const normalizeNumber = (raw: string) =>
+      definition?.valueType === 'INTEGER' && !/^-?\d+$/.test(raw)
+        ? undefined
+        : decimal(raw);
     if (row.operator === 'range') {
       const from = row.value.trim();
       const to = row.upper.trim();
       if (!from && !to)
         return fail('value', 'Укажите хотя бы одну границу диапазона.');
-      const lower = decimal(from);
-      const upper = decimal(to);
+      const lower = normalizeNumber(from);
+      const upper = normalizeNumber(to);
       const hint =
-        'Введите число без единицы измерения, например 6,5. Допустимо до 64 символов.';
+        definition?.valueType === 'INTEGER'
+          ? 'Введите целое число без единицы измерения.'
+          : 'Введите число без единицы измерения, например 6,5. Допустимо до 64 символов.';
       if (from && (!lower || lower.length > 64)) return fail('value', hint);
       if (to && (!upper || upper.length > 64)) return fail('upper', hint);
       if (lower && upper && scaled(lower) > scaled(upper))
@@ -93,7 +127,27 @@ export function buildFilters(
     } else {
       if (!row.value.trim())
         return fail('value', 'Введите значение или удалите условие.');
-      entries.push([row.operator, row.value.trim()]);
+      let value = row.value.trim();
+      if (numericDefinition(definition)) {
+        const normalized = normalizeNumber(value);
+        if (!normalized || normalized.length > 64)
+          return fail(
+            'value',
+            definition?.valueType === 'INTEGER'
+              ? 'Введите целое число без единицы измерения.'
+              : 'Введите число без единицы измерения, например 6,5.',
+          );
+        value = normalized;
+      }
+      if (
+        definition?.valueType === 'BOOLEAN' &&
+        value !== 'true' &&
+        value !== 'false'
+      )
+        return fail('value', 'Выберите «Да» или «Нет».');
+      // Keep old ENUM codes visible if their published option has disappeared.
+      // The public API remains the authority for whether a code is valid.
+      entries.push([row.operator, value]);
     }
     for (const [operator, value] of entries) {
       const key = code + ':' + operator;

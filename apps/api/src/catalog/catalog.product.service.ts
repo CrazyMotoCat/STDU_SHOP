@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AuditService, createAuditEvent } from '../audit/audit.service.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
@@ -34,6 +34,30 @@ const STAFF_STATES = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'ARCHIVED'];
 
 type ProductState = string;
 type AttrType = 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM';
+type PublicDirectoryKind = 'brands' | 'filters';
+type PublicFilterOperator = 'eq' | 'contains' | 'gte' | 'lte';
+const PUBLIC_FILTER_OPERATORS: Record<
+  AttrType,
+  readonly PublicFilterOperator[]
+> = {
+  TEXT: ['eq', 'contains'],
+  DECIMAL: ['eq', 'gte', 'lte'],
+  INTEGER: ['eq', 'gte', 'lte'],
+  BOOLEAN: ['eq'],
+  ENUM: ['eq'],
+};
+type ParsedPublicSearch = {
+  categorySlug: string | undefined;
+  includeDescendants: boolean;
+  brandSlug: string | undefined;
+  searchText: string | undefined;
+  parsedFilters: { code: string; operator: string; value: string }[];
+  page: number;
+  pageSize: number;
+  sort: string;
+  cursorValue: unknown;
+};
+
 type RelationType = 'ACCESSORY' | 'COMPATIBLE_EQUIPMENT';
 type RelationTargetInput = {
   targetProductId: string;
@@ -286,6 +310,43 @@ function encodePublicCategoryCursor(row: { sortOrder: number; slug: string }) {
   return Buffer.from(`${row.sortOrder}:${row.slug}`, 'utf8').toString(
     'base64url',
   );
+}
+
+function publicDirectoryScope(kind: PublicDirectoryKind, context: unknown) {
+  return createHash('sha256')
+    .update(JSON.stringify([kind, context]), 'utf8')
+    .digest('hex');
+}
+
+function decodePublicDirectoryCursor(
+  cursor: unknown,
+  scope: string,
+  keyPattern: RegExp,
+  keyMax: number,
+): string | undefined {
+  if (cursor === undefined) return undefined;
+  if (
+    typeof cursor !== 'string' ||
+    cursor.length < 1 ||
+    cursor.length > 256 ||
+    !/^[A-Za-z0-9_-]+$/.test(cursor)
+  )
+    throw validation('cursor', 'INVALID_CURSOR');
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const prefix = `v1:${scope}:`;
+  const key = decoded.slice(prefix.length);
+  if (
+    Buffer.from(decoded, 'utf8').toString('base64url') !== cursor ||
+    !decoded.startsWith(prefix) ||
+    !keyPattern.test(key) ||
+    key.length > keyMax
+  )
+    throw validation('cursor', 'INVALID_CURSOR');
+  return key;
+}
+
+function encodePublicDirectoryCursor(scope: string, key: string) {
+  return Buffer.from(`v1:${scope}:${key}`, 'utf8').toString('base64url');
 }
 
 function allowedActionError(action: string, code: string) {
@@ -2738,7 +2799,10 @@ export class CatalogProductService {
     };
   }
 
-  async searchPublicProducts(request: StaffRequest, queryValue: unknown) {
+  private parsePublicSearchQuery(
+    queryValue: unknown,
+    kind: 'products' | 'brands',
+  ): ParsedPublicSearch {
     const query =
       queryValue && typeof queryValue === 'object' && !Array.isArray(queryValue)
         ? (queryValue as Record<string, unknown>)
@@ -2746,12 +2810,10 @@ export class CatalogProductService {
     const allowed = new Set([
       'categorySlug',
       'includeDescendants',
-      'brandSlug',
       'q',
       'filter',
-      'page',
       'pageSize',
-      'sort',
+      ...(kind === 'products' ? ['brandSlug', 'page', 'sort'] : ['cursor']),
     ]);
     for (const key of Object.keys(query))
       if (!allowed.has(key)) throw validation(key, 'UNKNOWN_FIELD');
@@ -2823,6 +2885,46 @@ export class CatalogProductService {
       (!SLUG.test(brandSlug) || brandSlug.length > 120)
     )
       throw validation('brandSlug', 'INVALID_SLUG');
+    return {
+      categorySlug,
+      includeDescendants,
+      brandSlug,
+      searchText,
+      parsedFilters,
+      page,
+      pageSize,
+      sort,
+      cursorValue: query.cursor,
+    };
+  }
+
+  private publicProductFrom(conditions: Prisma.Sql[]) {
+    const where = Prisma.join(
+      [
+        Prisma.sql`p.publication_state<>'ARCHIVED' AND p.published_revision_id=r.id AND r.state='PUBLISHED'`,
+        Prisma.sql`c.state='ACTIVE'`,
+        Prisma.sql`(r.brand_id IS NULL OR b.state='ACTIVE')`,
+        ...conditions,
+      ],
+      ' AND ',
+    );
+    return Prisma.sql`
+      FROM catalog_product p
+      JOIN catalog_product_revision r ON r.id=p.published_revision_id AND r.product_id=p.id
+      JOIN category c ON c.id=r.category_id
+      LEFT JOIN brand b ON b.id=r.brand_id
+      WHERE ${where}
+    `;
+  }
+
+  private async publicSearchFrom(parsed: ParsedPublicSearch) {
+    const {
+      categorySlug,
+      brandSlug,
+      includeDescendants,
+      searchText,
+      parsedFilters,
+    } = parsed;
     let category: { id: string } | null = null;
     if (categorySlug !== undefined) {
       category = await this.db.category.findFirst({
@@ -2837,7 +2939,7 @@ export class CatalogProductService {
         where: { slug: brandSlug, state: 'ACTIVE' },
         select: { id: true },
       });
-      if (!brand) return this.emptyPublicPage(request, page, pageSize);
+      if (!brand) return null;
     }
     const definitions = parsedFilters.length
       ? await this.db.attributeDefinition.findMany({
@@ -2918,11 +3020,7 @@ export class CatalogProductService {
           AND v.category_id=${category!.id}::uuid AND ${predicate}
       )`);
     }
-    const conditions: Prisma.Sql[] = [
-      Prisma.sql`p.publication_state<>'ARCHIVED' AND p.published_revision_id=r.id AND r.state='PUBLISHED'`,
-      Prisma.sql`c.state='ACTIVE'`,
-      Prisma.sql`(r.brand_id IS NULL OR b.state='ACTIVE')`,
-    ];
+    const conditions: Prisma.Sql[] = [];
     if (brand) conditions.push(Prisma.sql`r.brand_id=${brand.id}::uuid`);
     if (category) {
       conditions.push(
@@ -2950,7 +3048,14 @@ export class CatalogProductService {
             AND sv.value_type='ENUM' AND strpos(lower(coalesce(sv.enum_label_snapshot,'')),lower(${searchText}))>0)
       )`);
     conditions.push(...filterConditions);
-    const where = Prisma.join(conditions, ' AND ');
+    return this.publicProductFrom(conditions);
+  }
+
+  async searchPublicProducts(request: StaffRequest, queryValue: unknown) {
+    const parsed = this.parsePublicSearchQuery(queryValue, 'products');
+    const { page, pageSize, sort } = parsed;
+    const from = await this.publicSearchFrom(parsed);
+    if (!from) return this.emptyPublicPage(request, page, pageSize);
     const order =
       sort === 'name_desc'
         ? Prisma.sql`r.display_name DESC,p.slug ASC,p.id ASC`
@@ -2959,13 +3064,6 @@ export class CatalogProductService {
           : sort === 'part_number_asc'
             ? Prisma.sql`r.original_part_number_snapshot ASC NULLS LAST,r.display_name ASC,p.slug ASC,p.id ASC`
             : Prisma.sql`r.display_name ASC,p.slug ASC,p.id ASC`;
-    const from = Prisma.sql`
-      FROM catalog_product p
-      JOIN catalog_product_revision r ON r.id=p.published_revision_id AND r.product_id=p.id
-      JOIN category c ON c.id=r.category_id
-      LEFT JOIN brand b ON b.id=r.brand_id
-      WHERE ${where}
-    `;
     const countRows = await this.db.$queryRaw<
       { total: bigint }[]
     >`SELECT count(*)::bigint AS total ${from}`;
@@ -2985,6 +3083,187 @@ export class CatalogProductService {
         pageSize,
         total,
         totalPages: Math.ceil(total / pageSize),
+      },
+    };
+  }
+
+  async listPublicBrands(request: StaffRequest, queryValue: unknown) {
+    const parsed = this.parsePublicSearchQuery(queryValue, 'brands');
+    const {
+      categorySlug,
+      includeDescendants,
+      searchText,
+      parsedFilters,
+      pageSize,
+      cursorValue,
+    } = parsed;
+    const sorted = [...parsedFilters].sort((a, b) => {
+      const left = `${a.code}:${a.operator}`;
+      const right = `${b.code}:${b.operator}`;
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+    const scope = publicDirectoryScope('brands', [
+      categorySlug ?? null,
+      includeDescendants,
+      searchText ?? null,
+      sorted.map(({ code, operator, value }) => [code, operator, value]),
+    ]);
+    const after = decodePublicDirectoryCursor(cursorValue, scope, SLUG, 120);
+    const from = await this.publicSearchFrom(parsed);
+    // Brand search never accepts a selected brand; hence the shared short-circuit cannot occur.
+    if (!from) throw new StaffError('INTERNAL_ERROR');
+    const afterCondition =
+      after === undefined
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`candidate.slug COLLATE "C" > ${after}`;
+    const rows = await this.db.$queryRaw<{ slug: string; name: string }[]>`
+      SELECT candidate.slug,candidate.name
+      FROM brand candidate
+      WHERE candidate.state='ACTIVE' AND ${afterCondition}
+        AND EXISTS (SELECT 1 ${from} AND r.brand_id=candidate.id)
+      ORDER BY candidate.slug COLLATE "C" ASC LIMIT ${pageSize + 1}
+    `;
+    const data = rows.slice(0, pageSize);
+    return {
+      data,
+      meta: {
+        requestId: request.requestId,
+        pageSize,
+        nextCursor:
+          rows.length > pageSize
+            ? encodePublicDirectoryCursor(scope, data.at(-1)!.slug)
+            : null,
+      },
+    };
+  }
+
+  async listPublicCategoryFilters(
+    request: StaffRequest,
+    slug: string,
+    queryValue: unknown,
+  ) {
+    if (typeof slug !== 'string' || !SLUG.test(slug) || slug.length > 120)
+      throw validation('slug', 'INVALID_SLUG');
+    const query =
+      queryValue && typeof queryValue === 'object' && !Array.isArray(queryValue)
+        ? (queryValue as Record<string, unknown>)
+        : {};
+    for (const key of Object.keys(query))
+      if (key !== 'cursor' && key !== 'pageSize')
+        throw validation(key, 'UNKNOWN_FIELD');
+    const pageSize = pageNumber(query.pageSize, 10, 10, 'pageSize');
+    const scope = publicDirectoryScope('filters', slug);
+    const after = decodePublicDirectoryCursor(
+      query.cursor,
+      scope,
+      ATTRIBUTE_CODE,
+      80,
+    );
+    const category = await this.db.category.findFirst({
+      where: { slug, state: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!category) throw new StaffError('NOT_FOUND');
+    const from = this.publicProductFrom([
+      Prisma.sql`r.category_id=${category.id}::uuid`,
+    ]);
+    const afterCondition =
+      after === undefined
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`d.code COLLATE "C" > ${after}`;
+    // This query returns no product rows and no internal IDs. The key page is
+    // selected before fetching a snapshot / bounded ENUM options for each key.
+    // CTE inlining permits indexed restriction by definition and revision.
+    const rows = await this.db.$queryRaw<
+      {
+        code: string;
+        label: string;
+        valueType: AttrType;
+        unitCode: string | null;
+        unitLabel: string | null;
+        enumOptions: { code: string; label: string }[] | null;
+        hasMore: boolean;
+      }[]
+    >`
+      WITH public_values AS NOT MATERIALIZED (
+        SELECT v.attribute_definition_id,v.code_snapshot,v.label_snapshot,v.value_type,
+          v.unit_code_snapshot,v.unit_label_snapshot,v.enum_code_value,v.enum_label_snapshot,
+          eligible.published_at,eligible.product_slug
+        FROM product_attribute_value v
+        JOIN (SELECT r.id,r.published_at,p.slug AS product_slug ${from}) eligible
+          ON eligible.id=v.product_revision_id
+        WHERE v.category_id=${category.id}::uuid AND v.filterable_snapshot
+      ),
+      page_keys AS MATERIALIZED (
+        SELECT d.id,d.code,d.value_type,d.enum_options
+        FROM attribute_definition d
+        WHERE d.category_id=${category.id}::uuid AND d.state='ACTIVE' AND d.filterable
+          AND ${afterCondition}
+          AND EXISTS (SELECT 1 FROM public_values v WHERE v.attribute_definition_id=d.id)
+        ORDER BY d.code COLLATE "C" ASC LIMIT ${pageSize + 1}
+      ),
+      selected AS (
+        SELECT * FROM page_keys ORDER BY code COLLATE "C" ASC LIMIT ${pageSize}
+      )
+      SELECT snapshot.code_snapshot AS code,snapshot.label_snapshot AS label,
+        snapshot.value_type AS "valueType",snapshot.unit_code_snapshot AS "unitCode",
+        snapshot.unit_label_snapshot AS "unitLabel",enum_data.options AS "enumOptions",
+        EXISTS (SELECT 1 FROM page_keys OFFSET ${pageSize}) AS "hasMore"
+      FROM selected d
+      JOIN LATERAL (
+        SELECT v.code_snapshot,v.label_snapshot,v.value_type,v.unit_code_snapshot,v.unit_label_snapshot
+        FROM public_values v WHERE v.attribute_definition_id=d.id
+        ORDER BY v.published_at DESC NULLS LAST,v.product_slug COLLATE "C" ASC LIMIT 1
+      ) snapshot ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('code', option.code,'label',option.label)
+          ORDER BY option.code COLLATE "C") AS options
+        FROM (
+          SELECT DISTINCT ON (v.enum_code_value COLLATE "C")
+            v.enum_code_value AS code,v.enum_label_snapshot AS label
+          FROM public_values v
+          WHERE d.value_type='ENUM' AND v.attribute_definition_id=d.id
+            AND v.enum_code_value IS NOT NULL AND v.enum_label_snapshot IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(d.enum_options) allowed(value)
+              WHERE allowed.value->>'code'=v.enum_code_value
+            )
+          ORDER BY v.enum_code_value COLLATE "C",v.published_at DESC NULLS LAST,
+            v.product_slug COLLATE "C" ASC LIMIT 201
+        ) option
+      ) enum_data ON d.value_type='ENUM'
+      ORDER BY d.code COLLATE "C" ASC
+    `;
+    const data = rows.map(
+      ({ code, label, valueType, unitCode, unitLabel, enumOptions }) => {
+        const operators = PUBLIC_FILTER_OPERATORS[valueType];
+        if (
+          !operators ||
+          (valueType === 'ENUM' &&
+            (!Array.isArray(enumOptions) ||
+              enumOptions.length < 1 ||
+              enumOptions.length > 200))
+        )
+          throw new StaffError('INTERNAL_ERROR');
+        return {
+          code,
+          label,
+          valueType,
+          unitCode,
+          unitLabel,
+          operators,
+          ...(valueType === 'ENUM' ? { enumOptions } : {}),
+        };
+      },
+    );
+    return {
+      data,
+      meta: {
+        requestId: request.requestId,
+        pageSize,
+        nextCursor: rows[0]?.hasMore
+          ? encodePublicDirectoryCursor(scope, data.at(-1)!.code)
+          : null,
       },
     };
   }

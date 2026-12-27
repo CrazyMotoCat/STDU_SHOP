@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +7,17 @@ import SwaggerParser from '@apidevtools/swagger-parser';
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const frozenBaseline = '28d9a85aa82dc4bf3c116e16ca6a3973a9d7bc6e';
 const approvedSourceSha = '8ae4dd8cfd15e3722d97259818b238924851c963';
+const additiveAmendment = {
+  task: 'M2-CAT-01',
+  baselineVersion: '1.0.0',
+  approvedProposalSha: '5fccac92824b8d9ab4f17aaeed49652c5ba21a87',
+  approvedAt: '2026-12-27T17:09:00+10:00',
+  document: 'R1-004-M2-CAT-01-amendment.md',
+};
+const amendmentSuffix =
+  ' Additive M2-CAT-01 1.1.0 approved 2026-12-27 17:09 UTC+10: only public brands and exact-category filters; see R1-004-M2-CAT-01-amendment.md.';
+const frozenOpenApiDigest =
+  'df47b31685fdd2083e390c3ee87f9e935d677f503f27fbd1040b47f2b5744548';
 const methods = new Set([
   'get',
   'post',
@@ -67,6 +79,7 @@ export async function loadCatalogContract() {
     modelMarkdown,
     rbacMarkdown,
     implementationPlan,
+    amendment,
   ] = await Promise.all([
     json('docs/contracts/R1-004-catalog-data-model.json'),
     json('docs/contracts/R1-004-catalog-rbac-matrix.json'),
@@ -88,6 +101,10 @@ export async function loadCatalogContract() {
       resolve(root, 'docs/plans/R1-004B-implementation-plan.md'),
       'utf8',
     ),
+    readFile(
+      resolve(root, 'docs/contracts/R1-004-M2-CAT-01-amendment.md'),
+      'utf8',
+    ),
   ]);
   return {
     model,
@@ -103,6 +120,7 @@ export async function loadCatalogContract() {
     modelMarkdown,
     rbacMarkdown,
     implementationPlan,
+    amendment,
   };
 }
 
@@ -153,6 +171,164 @@ function referencedProperties(document, schema, seen = new Set()) {
   return [...own, ...nested];
 }
 
+function validateM2CatalogAmendment(openapi, amendment) {
+  requireThat(
+    JSON.stringify(openapi['x-additive-amendment']) ===
+      JSON.stringify(additiveAmendment) &&
+      amendment.includes('Статус: FROZEN. OpenAPI: 1.1.0') &&
+      amendment.includes(additiveAmendment.approvedProposalSha) &&
+      amendment.includes('27.12.2026 17:09') &&
+      openapi.info.description.endsWith(amendmentSuffix),
+    'M2-CAT-01 requires the exact owner-approved additive amendment and provenance.',
+  );
+  const baseline = structuredClone(openapi);
+  delete baseline['x-additive-amendment'];
+  baseline.info.version = '1.0.0';
+  baseline.info.description = baseline.info.description.slice(
+    0,
+    -amendmentSuffix.length,
+  );
+  for (const path of [
+    '/v1/public/catalog/brands',
+    '/v1/public/catalog/categories/{slug}/filters',
+  ])
+    delete baseline.paths[path];
+  for (const name of [
+    'PublicDirectoryCursor',
+    'PublicFilterCategorySlug',
+    'PublicFilterPageSize',
+  ])
+    delete baseline.components.parameters[name];
+  for (const name of [
+    'PublicCatalogDirectoryCursorPageMeta',
+    'PublicCatalogCategoryFilter',
+    'PublicCatalogBrandListResponse',
+    'PublicCatalogCategoryFilterListResponse',
+  ])
+    delete baseline.components.schemas[name];
+  requireThat(
+    createHash('sha256').update(JSON.stringify(baseline)).digest('hex') ===
+      frozenOpenApiDigest,
+    'M2-CAT-01 changed the original frozen 1.0.0 OpenAPI beyond the approved additive routes and schemas.',
+  );
+  const resolveParameter = (p) =>
+    p.$ref ? openapi.components.parameters[p.$ref.split('/').at(-1)] : p;
+  const brand = openapi.paths['/v1/public/catalog/brands']?.get;
+  const filters =
+    openapi.paths['/v1/public/catalog/categories/{slug}/filters']?.get;
+  requireThat(
+    brand &&
+      filters &&
+      brand.operationId === 'listPublicCatalogBrands' &&
+      filters.operationId === 'listPublicCatalogCategoryFilters',
+    'Both approved M2-CAT-01 operations must exist.',
+  );
+  const bp = Object.fromEntries(
+    brand.parameters.map(resolveParameter).map((p) => [p.name, p]),
+  );
+  const fp = Object.fromEntries(
+    filters.parameters.map(resolveParameter).map((p) => [p.name, p]),
+  );
+  requireThat(
+    JSON.stringify(Object.keys(bp).sort()) ===
+      JSON.stringify([
+        'categorySlug',
+        'cursor',
+        'filter',
+        'includeDescendants',
+        'pageSize',
+        'q',
+      ]) &&
+      JSON.stringify(Object.keys(fp).sort()) ===
+        JSON.stringify(['cursor', 'pageSize', 'slug']) &&
+      fp.slug.in === 'path' &&
+      fp.slug.required === true &&
+      fp.slug.schema.maxLength === 120 &&
+      bp.pageSize.schema.default === 24 &&
+      bp.pageSize.schema.maximum === 100 &&
+      fp.pageSize.schema.default === 10 &&
+      fp.pageSize.schema.maximum === 10 &&
+      bp.cursor.schema.maxLength === 256 &&
+      bp.cursor.schema.pattern === '^[A-Za-z0-9_-]+$',
+    'M2-CAT-01 query parameters and cursor/page bounds must match the approved scope.',
+  );
+  const old = Object.fromEntries(
+    openapi.paths['/v1/public/catalog/products'].get.parameters.map((p) => [
+      p.name,
+      p,
+    ]),
+  );
+  requireThat(
+    ['categorySlug', 'includeDescendants', 'q', 'filter', 'pageSize'].every(
+      (key) => JSON.stringify(bp[key]) === JSON.stringify(old[key]),
+    ),
+    'Brand search must use the exact frozen /products search context parameters.',
+  );
+  const schemas = openapi.components.schemas;
+  const meta = schemas.PublicCatalogDirectoryCursorPageMeta;
+  const attr = schemas.PublicCatalogCategoryFilter;
+  const brandResponse = schemas.PublicCatalogBrandListResponse;
+  const filterResponse = schemas.PublicCatalogCategoryFilterListResponse;
+  requireThat(
+    meta.additionalProperties === false &&
+      JSON.stringify(Object.keys(meta.properties).sort()) ===
+        JSON.stringify(['nextCursor', 'pageSize', 'requestId']) &&
+      meta.properties.nextCursor.maxLength === 256 &&
+      brandResponse.additionalProperties === false &&
+      filterResponse.additionalProperties === false &&
+      JSON.stringify(Object.keys(brandResponse.properties).sort()) ===
+        JSON.stringify(['data', 'meta']) &&
+      JSON.stringify(Object.keys(filterResponse.properties).sort()) ===
+        JSON.stringify(['data', 'meta']) &&
+      brandResponse.properties.data.maxItems === 100 &&
+      brandResponse.properties.data.items.$ref ===
+        '#/components/schemas/PublicBrand' &&
+      brandResponse.properties.meta.$ref ===
+        '#/components/schemas/PublicCatalogDirectoryCursorPageMeta' &&
+      filterResponse.properties.data.maxItems === 10 &&
+      filterResponse.properties.data.items.$ref ===
+        '#/components/schemas/PublicCatalogCategoryFilter' &&
+      filterResponse.properties.meta.allOf[0].$ref ===
+        '#/components/schemas/PublicCatalogDirectoryCursorPageMeta' &&
+      filterResponse.properties.meta.allOf[1].properties.pageSize.maximum ===
+        10 &&
+      attr.additionalProperties === false &&
+      JSON.stringify(Object.keys(attr.properties).sort()) ===
+        JSON.stringify([
+          'code',
+          'enumOptions',
+          'label',
+          'operators',
+          'unitCode',
+          'unitLabel',
+          'valueType',
+        ]) &&
+      attr.properties.enumOptions.maxItems === 200 &&
+      attr.properties.enumOptions.items.additionalProperties === false &&
+      JSON.stringify(
+        Object.keys(attr.properties.enumOptions.items.properties).sort(),
+      ) === JSON.stringify(['code', 'label']) &&
+      JSON.stringify(
+        attr.allOf.slice(0, 3).map((x) => x.then.properties.operators.const),
+      ) ===
+        JSON.stringify([['eq', 'contains'], ['eq', 'gte', 'lte'], ['eq']]) &&
+      JSON.stringify(attr.allOf[3]) ===
+        JSON.stringify({
+          if: { properties: { valueType: { const: 'ENUM' } } },
+          then: { required: ['enumOptions'] },
+          else: { not: { required: ['enumOptions'] } },
+        }),
+    'M2-CAT-01 public response allowlists, bounded pages, operator grammar, and ENUM-only bounded options are frozen.',
+  );
+  requireThat(
+    brand.responses['200'].content['application/json'].schema.$ref ===
+      '#/components/schemas/PublicCatalogBrandListResponse' &&
+      filters.responses['200'].content['application/json'].schema.$ref ===
+        '#/components/schemas/PublicCatalogCategoryFilterListResponse',
+    'M2-CAT-01 operations must use their exact public response DTOs.',
+  );
+}
+
 export function validateCatalogContract(bundle) {
   const {
     model,
@@ -168,6 +344,7 @@ export function validateCatalogContract(bundle) {
     modelMarkdown,
     rbacMarkdown,
     implementationPlan,
+    amendment,
   } = bundle;
   const expectedPermissions = [
     'catalog.references.read',
@@ -325,8 +502,8 @@ export function validateCatalogContract(bundle) {
     `Expected 28 staff catalog operations, found ${staff.length}.`,
   );
   requireThat(
-    publicOperations.length === 3,
-    `Expected 3 public catalog operations, found ${publicOperations.length}.`,
+    publicOperations.length === 5,
+    `Expected 5 public catalog operations, found ${publicOperations.length}.`,
   );
   requireThat(
     operations.length === staff.length + publicOperations.length,
@@ -531,15 +708,16 @@ export function validateCatalogContract(bundle) {
   );
   requireThat(
     openapi['x-contract-status'] === 'FROZEN' &&
-      openapi.info.version === '1.0.0' &&
+      openapi.info.version === '1.1.0' &&
       openapi['x-approved-source-sha'] === approvedSourceSha &&
       openapi.info.description.includes(approvedSourceSha),
-    'OpenAPI contract must remain FROZEN 1.0.0 with exact owner-approved provenance.',
+    'OpenAPI must be FROZEN 1.1.0, preserving the original 1.0.0 owner-approved provenance.',
   );
   requireThat(
     openapi['x-frozen-contracts']?.includes('R1-002 1.0.0'),
     'OpenAPI must identify FROZEN R1-002 1.0.0.',
   );
+  validateM2CatalogAmendment(openapi, amendment);
   const patchProduct =
     openapi.paths['/v1/staff/catalog/products/{productId}']?.patch;
   const patchProductSchema =
@@ -670,6 +848,8 @@ export function validateCatalogContract(bundle) {
 
   const expectedPublicPaths = [
     '/v1/public/catalog/categories',
+    '/v1/public/catalog/brands',
+    '/v1/public/catalog/categories/{slug}/filters',
     '/v1/public/catalog/products',
     '/v1/public/catalog/products/{slug}',
   ];
@@ -679,7 +859,7 @@ export function validateCatalogContract(bundle) {
         .filter((path) => path.startsWith('/v1/public/'))
         .sort(),
     ) === JSON.stringify(expectedPublicPaths.sort()),
-    'Public catalog route set differs from the proposed three read-only routes.',
+    'Public catalog route set differs from five frozen read-only routes.',
   );
   for (const { path, method, operation } of publicOperations) {
     requireThat(
@@ -963,7 +1143,7 @@ async function main() {
     resolve(root, 'docs/contracts/R1-004-catalog.openapi.json'),
   );
   console.log(
-    'PASS FROZEN R1-004 1.0.0 catalog model, RBAC, OpenAPI (31 operations: 28 staff, 3 public), audit, owner approval and R1-004B test matrix are consistent.',
+    'PASS FROZEN R1-004 1.0.0 model/RBAC/audit and additive OpenAPI 1.1.0 (33 operations: 28 staff, 5 public), owner approval, baseline golden and test matrix are consistent.',
   );
 }
 

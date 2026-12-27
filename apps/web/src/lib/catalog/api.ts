@@ -1,10 +1,24 @@
 import { catalogTestSiteEnabled } from './test-site-config';
 import {
+  testSiteBrands,
   testSiteCategories,
   testSiteProduct,
   testSiteProducts,
 } from './test-site';
 import type { components, operations } from '@stdu/catalog-client/schema';
+import {
+  brandDirectoryParams,
+  filterDirectoryParams,
+  parseBrandPage,
+  parseFilterPage,
+  validBrandContext,
+  validDirectoryCursor,
+  validDirectorySlug,
+  type BrandContext,
+  type DirectoryPage,
+  type FilterDefinition,
+  type PublicBrand,
+} from './directories';
 
 type CategoryList = components['schemas']['PublicCatalogCategoryListResponse'];
 type ProductList = components['schemas']['PublicCatalogProductListResponse'];
@@ -58,6 +72,46 @@ async function readJson<T>(
   } catch {
     return { ok: false, kind: 'unavailable' };
   }
+}
+
+// M2 catalog directories are public reads, not staff endpoints. Keep the
+// existing product read contract untouched and validate directory envelopes.
+export async function listPublicCatalogBrands(
+  context: BrandContext,
+  cursor?: string,
+): Promise<ApiResult<DirectoryPage<PublicBrand>>> {
+  if (!validBrandContext(context) || !validDirectoryCursor(cursor))
+    return { ok: false, kind: 'validation' };
+  if (catalogTestSiteEnabled()) return testSiteBrands(context, cursor);
+  const result = await readJson<unknown>(
+    '/v1/public/catalog/brands',
+    brandDirectoryParams(context, cursor),
+  );
+  if (!result.ok) return result;
+  const parsed = parseBrandPage(result.data);
+  return parsed
+    ? { ok: true, data: parsed }
+    : { ok: false, kind: 'invalid-response' };
+}
+export async function listPublicCategoryFilters(
+  categorySlug: string,
+  cursor?: string,
+): Promise<ApiResult<DirectoryPage<FilterDefinition>>> {
+  if (!validDirectorySlug(categorySlug) || !validDirectoryCursor(cursor))
+    return { ok: false, kind: 'validation' };
+  // Staging IEK fixtures deliberately do not model the public filter engine.
+  if (catalogTestSiteEnabled()) return { ok: false, kind: 'validation' };
+  const result = await readJson<unknown>(
+    '/v1/public/catalog/categories/' +
+      encodeURIComponent(categorySlug) +
+      '/filters',
+    filterDirectoryParams(cursor),
+  );
+  if (!result.ok) return result;
+  const parsed = parseFilterPage(result.data);
+  return parsed
+    ? { ok: true, data: parsed }
+    : { ok: false, kind: 'invalid-response' };
 }
 
 export function listPublicCategories(

@@ -73,6 +73,15 @@ export function browseCategoryHref(slugs: string[], params: PageSearchParams) {
     const value = firstValue(params, key);
     if (value) query.set(key, value);
   }
+  // Preserve an independently selected scope, not the old technical filter's
+  // forced exact-category scope. Category path/cursor/page must still reset.
+  const include = firstValue(params, 'includeDescendants');
+  if (
+    slugs.length &&
+    !valuesFor(params, 'filter').length &&
+    (include === 'true' || include === 'false')
+  )
+    query.set('includeDescendants', include);
   if (!query.size) return path;
   return path + (path.includes('?') ? '&' : '?') + query.toString();
 }

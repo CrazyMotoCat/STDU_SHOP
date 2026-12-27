@@ -2473,3 +2473,44 @@
 .brandCategories a:hover {
   background: var(--color-soft-petrol);
 }
+
+/* Bounded catalog directories keep form controls in the existing grid. */
+.directoryPicker {
+  display: grid;
+  min-width: 0;
+  gap: 0.4rem;
+}
+.directoryStatus {
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.directoryStatus:empty {
+  display: none;
+}
+.directoryPicker button,
+.directoryLoad {
+  max-width: 100%;
+  justify-self: start;
+  white-space: normal;
+  text-align: left;
+}
+.filterRow .field select,
+.directoryPicker select {
+  max-width: 100%;
+}
+.filterRow .field small {
+  color: var(--color-text-secondary);
+  font-size: 0.75rem;
+  overflow-wrap: anywhere;
+}
+.filterRow select[aria-invalid='true'] {
+  border-color: var(--color-status-error);
+}
+.directoryPicker button[aria-disabled='true'],
+.directoryLoad[aria-disabled='true'] {
+  color: var(--color-text-secondary);
+  background: var(--color-surface-subtle);
+  cursor: default;
+}

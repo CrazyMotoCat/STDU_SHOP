@@ -75,6 +75,18 @@
       "approval": "Product owner approved the additive permission enum extension during R1-004B execution on 2026-10-24 (Asia/Vladivostok)."
     }
   ],
+  "additiveOpenApiAmendment": {
+    "task": "M2-CAT-01",
+    "artifact": "docs/contracts/R1-004-catalog.openapi.json",
+    "baselineVersion": "1.0.0",
+    "effectiveVersion": "1.1.0",
+    "baselineSha256": "3ce7148acbb15008f3d8ae23242bcb1c8ffa863d115d3eac6252219c02d51639",
+    "baselineJsonSha256": "df47b31685fdd2083e390c3ee87f9e935d677f503f27fbd1040b47f2b5744548",
+    "effectiveSha256": "5b5e919ef70596800e02bca6cbb36cc117c0f40f8bd0e15ef52461486511135e",
+    "approvedProposalSha": "5fccac92824b8d9ab4f17aaeed49652c5ba21a87",
+    "approvedAt": "2026-12-27T17:09:00+10:00",
+    "document": "docs/contracts/R1-004-M2-CAT-01-amendment.md"
+  },
   "hashAlgorithm": "SHA-256",
   "textNormalization": "UTF-8 LF (CRLF normalized to LF)"
 }
