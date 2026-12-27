@@ -4331,4 +4331,373 @@ describe.skipIf(
     );
     await restoreTwoFullAdmins();
   });
+
+  it('A02 general audit is a closed administrative projection before pagination, independent of domain grants', async () => {
+    if (process.env.A02_EXPECTED_DB_TZ) {
+      const runtimeDb = app.get(DATABASE) as PrismaClient;
+      expect(
+        await runtimeDb.$queryRaw`SELECT current_setting('TimeZone') AS timezone`,
+      ).toEqual([{ timezone: process.env.A02_EXPECTED_DB_TZ }]);
+    }
+    // All actors, supplier/offer and pagination rows here are synthetic. The
+    // real supplier commands below exercise the domain writers; direct audit
+    // inserts only establish deterministic keyset boundary witnesses.
+    const suffix = randomBytes(5).toString('hex');
+    const loggedIn = async (label: string, permissions: string[]) => {
+      const actor = await directEmployee(
+        `a02-${label}-${suffix}@example.test`,
+        [{ code: `a02-${label}-${suffix}`, permissions }],
+      );
+      await flushRedis();
+      const agent = new StaffAgent();
+      agent.baseUrl = apiUrl;
+      expect((await agent.login(actor.email, actor.password)).status).toBe(200);
+      expect(
+        (await agent.request('GET', '/v1/staff/auth/me')).body.data.permissions,
+      ).toEqual([...permissions].sort());
+      return { actor, agent };
+    };
+    const writer = await loggedIn('writer', [
+      'suppliers.read',
+      'suppliers.write',
+      'suppliers.offers.read',
+      'suppliers.offers.write',
+    ]);
+    const auditOnly = await loggedIn('audit', ['audit.read']);
+    const supplierReader = await loggedIn('supplier', [
+      'audit.read',
+      'suppliers.read',
+    ]);
+    const offerReader = await loggedIn('offer', [
+      'audit.read',
+      'suppliers.read',
+      'suppliers.offers.read',
+    ]);
+    const offerWithoutSupplier = await loggedIn('offer-partial', [
+      'audit.read',
+      'suppliers.offers.read',
+    ]);
+    const unauth = new StaffAgent();
+    unauth.baseUrl = apiUrl;
+
+    const post = async (path: string, data: object) => {
+      const response = await fetch(new URL(path, apiUrl), {
+        method: 'POST',
+        headers: {
+          Origin: origin,
+          Cookie: writer.agent.cookieHeader(),
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': await writer.agent.csrf(),
+          'Idempotency-Key': randomUUID(),
+        },
+        body: JSON.stringify(data),
+      });
+      writer.agent.remember(response);
+      expect(response.status).toBe(201);
+      const body = (await response.json()) as {
+        data: { id: string; revisionId: string };
+      };
+      return body.data;
+    };
+    const supplier = await post('/v1/staff/suppliers', {
+      legalName: `A02 synthetic supplier ${suffix}`,
+    });
+    const offer = await post('/v1/staff/supplier-offers', {
+      supplierId: supplier.id,
+      brandId: null,
+      manufacturerName: 'A02 synthetic manufacturer',
+      originalPartNumber: `A02-${suffix}`,
+      modification: null,
+      modificationEvidence: 'CONFIRMED_NONE',
+      purchaseCost: '123.45',
+      currency: 'RUB',
+      sourceObservedAt: new Date().toISOString(),
+    });
+    const actual = await ownerPg.query<{ id: string; action: string }>(
+      `SELECT id::text, action FROM audit_event WHERE (action, entity_id) IN
+       (('supplier.created',$1::uuid),('supplier_offer.created',$2::uuid)) ORDER BY action`,
+      [supplier.id, offer.id],
+    );
+    expect(actual.rows.map((row) => row.action)).toEqual([
+      'supplier.created',
+      'supplier_offer.created',
+    ]);
+    const supplierEvent = actual.rows[0]!.id;
+    const offerEvent = actual.rows[1]!.id;
+    const timestamp = '2099-01-01T00:00:00.123Z';
+    const tailTimestamp = '1900-01-01T00:00:00.123Z';
+    const id = (n: number) =>
+      `a0200000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+    // Copy an already registry-valid domain event solely as synthetic audit
+    // pagination input (no new domain command, grant or changed source row).
+    const domainRow = async (n: number, eventId: string, at = timestamp) => {
+      const inserted = await ownerPg.query(
+        `INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,operator_label,action,entity_type,entity_id,outcome,reason_code,request_id,source_hash,changes)
+         SELECT $1::uuid,$2::timestamptz,actor_kind,actor_user_id,operator_label,action,entity_type,entity_id,outcome,reason_code,$3::uuid,source_hash,changes
+         FROM audit_event WHERE id=$4::uuid`,
+        [id(n), at, randomUUID(), eventId],
+      );
+      expect(inserted.rowCount).toBe(1);
+    };
+    const adminRow = async (
+      n: number,
+      at = timestamp,
+      foreignEntity = false,
+    ) => {
+      await ownerPg.query(
+        `INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes)
+         VALUES ($1::uuid,$2::timestamptz,'STAFF',$3::uuid,'staff.user.created',$4,$5::uuid,'DENIED','FORBIDDEN',$6::uuid,'{}'::jsonb)`,
+        [
+          id(n),
+          at,
+          writer.actor.id,
+          foreignEntity ? 'Supplier' : 'StaffUser',
+          foreignEntity ? supplier.id : writer.actor.id,
+          randomUUID(),
+        ],
+      );
+    };
+    // Same exact timestamp, descending UUID ties, foreign rows above and
+    // between admin rows. An allowed action can still have a foreign entity
+    // type in the additive storage registry; that row must also be excluded.
+    await domainRow(12, offerEvent);
+    await domainRow(11, supplierEvent);
+    await adminRow(10);
+    await adminRow(9, timestamp, true);
+    await domainRow(8, offerEvent);
+    await adminRow(7);
+    await domainRow(6, supplierEvent);
+    await adminRow(5);
+    // Administrative role events retain additive permission codes. These are
+    // permission metadata, not domain object IDs or domain audit visibility.
+    const roleChanges = {
+      roleId: offerReader.actor.roleIds[0],
+      addedPermissions: ['ingestion.read'],
+      removedPermissions: [],
+      affectedUserCount: 1,
+    };
+    await ownerPg.query(
+      `INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes)
+       VALUES ($1::uuid,$2::timestamptz,'STAFF',$3::uuid,'staff.role.permissions.changed','Role',$4::uuid,'SUCCESS','ROLE_PERMISSIONS_CHANGED',$5::uuid,$6::jsonb)`,
+      [
+        id(4),
+        timestamp,
+        writer.actor.id,
+        roleChanges.roleId,
+        randomUUID(),
+        JSON.stringify(roleChanges),
+      ],
+    );
+    // A real cursor emitted from an admin row reaches a final admin event
+    // with an otherwise nonempty domain tail: nextCursor must be null.
+    await adminRow(3, '1900-01-02T00:00:00.123Z');
+    await adminRow(2, tailTimestamp);
+    await domainRow(1, offerEvent, tailTimestamp);
+    const foreignIds = [
+      supplierEvent,
+      offerEvent,
+      ...[12, 11, 9, 8, 6, 1].map(id),
+    ];
+    const foreignSnapshot = async () =>
+      (
+        await ownerPg.query(
+          `SELECT id::text, to_jsonb(audit_event) AS event FROM audit_event WHERE id=ANY($1::uuid[]) ORDER BY id`,
+          [foreignIds],
+        )
+      ).rows;
+    const before = await foreignSnapshot();
+    expect(before).toHaveLength(foreignIds.length);
+
+    type AuditRow = {
+      id: string;
+      occurredAt: string;
+      action: string;
+      entityType: string | null;
+      entityId: string | null;
+      actorKind: string;
+      outcome: string;
+      reasonCode: string | null;
+      changes: Record<string, unknown>;
+    };
+    const get = async (agent: StaffAgent, path: string, status = 200) => {
+      const response = await fetch(new URL(path, apiUrl), {
+        headers: { Origin: origin, Cookie: agent.cookieHeader() },
+      });
+      agent.remember(response);
+      expect(response.status).toBe(status);
+      const body = (await response.json()) as {
+        data: AuditRow[];
+        meta: { nextCursor: string | null };
+      };
+      return body;
+    };
+    const spec = JSON.parse(
+      await readFile(
+        new URL(
+          '../../../docs/contracts/R1-002-staff.openapi.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      components: {
+        schemas: {
+          AuditEvent: {
+            required: string[];
+            properties: Record<string, { enum?: (string | null)[] }>;
+          };
+        };
+      };
+    };
+    const registry = JSON.parse(
+      await readFile(
+        new URL(
+          '../../../docs/contracts/R1-002-audit-registry.json',
+          import.meta.url,
+        ),
+        'utf8',
+      ),
+    ) as {
+      actions: Record<
+        string,
+        { changesKeys: string[]; outcomes: Record<string, (string | null)[]> }
+      >;
+    };
+    const assertProjection = (rows: AuditRow[]) => {
+      const frozen = spec.components.schemas.AuditEvent;
+      const serialized = JSON.stringify(rows);
+      for (const secret of [
+        supplier.id,
+        supplier.revisionId,
+        offer.id,
+        offer.revisionId,
+        ...foreignIds,
+      ])
+        expect(serialized).not.toContain(secret);
+      for (const event of rows) {
+        expect(Object.keys(event).sort()).toEqual([...frozen.required].sort());
+        for (const field of [
+          'action',
+          'entityType',
+          'actorKind',
+          'outcome',
+          'reasonCode',
+        ] as const)
+          expect(frozen.properties[field]!.enum).toContain(event[field]);
+        const rule = registry.actions[event.action]!;
+        expect(rule.outcomes[event.outcome]).toContain(event.reasonCode);
+        expect(
+          Object.keys(event.changes).every((key) =>
+            rule.changesKeys.includes(key),
+          ),
+        ).toBe(true);
+      }
+    };
+    const general = '/v1/staff/audit';
+    await get(unauth, general, 401);
+    await get(writer.agent, general, 403);
+    const expected = [10, 7, 5, 4].map(id);
+    for (const agent of [
+      auditOnly.agent,
+      supplierReader.agent,
+      offerReader.agent,
+      offerWithoutSupplier.agent,
+    ]) {
+      for (const limit of [1, 2]) {
+        let cursor: string | null = null;
+        const seen: string[] = [];
+        for (let i = 0; i < expected.length / limit; i++) {
+          const page = await get(
+            agent,
+            `${general}?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          );
+          expect(page.data).toHaveLength(limit);
+          assertProjection(page.data);
+          seen.push(...page.data.map((event) => event.id));
+          cursor = page.meta.nextCursor;
+          expect(cursor).not.toBeNull();
+          const decoded = JSON.parse(
+            Buffer.from(cursor!, 'base64url').toString('utf8'),
+          );
+          expect(decoded).toEqual({ id: seen.at(-1), occurredAt: timestamp });
+        }
+        expect(seen).toEqual(expected);
+      }
+      const page = await get(agent, `${general}?limit=100`);
+      assertProjection(page.data);
+      expect(page.data.slice(0, 4).map((event) => event.id)).toEqual(expected);
+      expect(page.data.find((event) => event.id === id(4))?.changes).toEqual(
+        roleChanges,
+      );
+      const tailCursor = Buffer.from(
+        JSON.stringify({ occurredAt: '1900-01-02T00:00:00.123Z', id: id(3) }),
+      ).toString('base64url');
+      const tail = await get(agent, `${general}?limit=1&cursor=${tailCursor}`);
+      expect(tail.data.map((event) => event.id)).toEqual([id(2)]);
+      expect(tail.meta.nextCursor).toBeNull();
+      assertProjection(tail.data);
+    }
+    expect(await foreignSnapshot()).toEqual(before);
+
+    const supplierAudit = `/v1/staff/suppliers/${supplier.id}/audit`;
+    const offerAudit = `/v1/staff/supplier-offers/${offer.id}/audit`;
+    for (const agent of [
+      unauth,
+      auditOnly.agent,
+      writer.agent,
+      offerWithoutSupplier.agent,
+    ]) {
+      await get(agent, supplierAudit, agent === unauth ? 401 : 403);
+      await get(agent, offerAudit, agent === unauth ? 401 : 403);
+    }
+    await get(supplierReader.agent, offerAudit, 403);
+    const supplierPage = await get(
+      supplierReader.agent,
+      supplierAudit + '?limit=50',
+    );
+    expect(supplierPage.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: supplierEvent,
+          action: 'supplier.created',
+          entityId: supplier.id,
+        }),
+        expect.objectContaining({
+          id: offerEvent,
+          action: 'supplier_offer.created',
+          entityId: offer.id,
+        }),
+      ]),
+    );
+    const offerPage = await get(offerReader.agent, offerAudit + '?limit=50');
+    expect(offerPage.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: offerEvent,
+          action: 'supplier_offer.created',
+          entityId: offer.id,
+        }),
+      ]),
+    );
+    expect(offerPage.data.some((event) => event.entityId === supplier.id)).toBe(
+      false,
+    );
+    // The dedicated read itself writes a domain audit event; it also remains
+    // hidden in the generic projection, even for the same authorized actor.
+    expect(
+      (
+        await ownerPg.query(
+          "SELECT count(*)::int AS count FROM audit_event WHERE action='supplier.audit.read' AND entity_id=ANY($1::uuid[])",
+          [[supplier.id, offer.id]],
+        )
+      ).rows[0].count,
+    ).toBeGreaterThanOrEqual(2);
+    assertProjection(
+      (await get(offerReader.agent, `${general}?limit=100`)).data,
+    );
+    expect(await foreignSnapshot()).toEqual(before);
+    console.log(
+      'PASS A02 administrative projection: exact DTO/registry, mixed timestamp+UUID keyset, no foreign identifiers/phantom cursor, scoped supplier readers, unchanged source events',
+    );
+  });
 });

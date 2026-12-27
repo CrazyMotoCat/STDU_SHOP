@@ -5,6 +5,10 @@ import {
   createAuditEvent,
   type AuditInput,
 } from '../audit/audit.service.js';
+import {
+  ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_ENTITY_TYPES,
+} from '../audit/admin-audit-projection.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { StaffError } from '../identity/errors.js';
@@ -801,14 +805,46 @@ export class StaffService {
   async listAudit(request: StaffRequest, limit: number, cursor?: string) {
     const after = cursor ? decodeAuditCursor(cursor) : undefined;
     const rows = await this.db.auditEvent.findMany({
-      where: after
-        ? {
-            OR: [
-              { occurredAt: { lt: new Date(after.occurredAt) } },
-              { occurredAt: new Date(after.occurredAt), id: { lt: after.id } },
-            ],
-          }
-        : undefined,
+      // Scope the rows in SQL *before* keyset pagination and limit+1. The
+      // global administrative permission does not imply any domain read right.
+      // A later registry entry (even with audit.read + domain rights) belongs
+      // to its dedicated reader, never this frozen administrative DTO.
+      where: {
+        action: { in: [...ADMIN_AUDIT_ACTIONS] },
+        OR: [
+          { entityType: null },
+          { entityType: { in: [...ADMIN_AUDIT_ENTITY_TYPES] } },
+        ],
+        ...(after
+          ? {
+              AND: [
+                {
+                  OR: [
+                    { occurredAt: { lt: new Date(after.occurredAt) } },
+                    {
+                      occurredAt: new Date(after.occurredAt),
+                      id: { lt: after.id },
+                    },
+                  ],
+                },
+              ],
+            }
+          : {}),
+      },
+      select: {
+        id: true,
+        occurredAt: true,
+        actorKind: true,
+        actorUserId: true,
+        operatorLabel: true,
+        action: true,
+        entityType: true,
+        entityId: true,
+        outcome: true,
+        reasonCode: true,
+        requestId: true,
+        changes: true,
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });
