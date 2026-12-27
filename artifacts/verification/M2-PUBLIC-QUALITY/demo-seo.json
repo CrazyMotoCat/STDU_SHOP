@@ -1,0 +1,43 @@
+[
+  {
+    "route": "/",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/panels",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/panels",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/engineering",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/engineering",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/catalog",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog/product/iek-armat-c6-m06n-demo",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/catalog/product/iek-armat-c6-m06n-demo",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/robots.txt",
+    "status": 200,
+    "text": "User-Agent: *\nDisallow: /"
+  },
+  {
+    "route": "/sitemap.xml",
+    "status": 200,
+    "urls": 0,
+    "publishedFixtureProducts": 0
+  }
+]

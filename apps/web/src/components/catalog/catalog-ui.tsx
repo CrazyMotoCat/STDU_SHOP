@@ -285,6 +285,8 @@ function ProductMedia({
 }
 
 type ListingItemProps = { product: PublicProductCard; suffix: string };
+// Dense listing views can render up to 100 products. Their duplicate title/action
+// links should not speculatively load server-rendered detail pages while browsing.
 function ProductIdentity({ product, suffix }: ListingItemProps) {
   return (
     <div className={styles.productIdentity}>
@@ -294,6 +296,7 @@ function ProductIdentity({ product, suffix }: ListingItemProps) {
       </div>
       <h3 className={styles.productName}>
         <Link
+          prefetch={false}
           href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
         >
           {product.displayName}
@@ -354,6 +357,7 @@ function ProductTile({ product, suffix }: ListingItemProps) {
           <PriceDisplay product={product} />
           <Link
             className={styles.detailsLink}
+            prefetch={false}
             href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
           >
             Технические данные <span aria-hidden="true">→</span>
@@ -372,6 +376,7 @@ function ProductListItem({ product, suffix }: ListingItemProps) {
       <PriceDisplay product={product} />
       <Link
         className={styles.detailsLink}
+        prefetch={false}
         href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
       >
         Открыть <span aria-hidden="true">→</span>
@@ -412,6 +417,7 @@ function ProductTable({
               <td>
                 <Link
                   className={styles.tableProductLink}
+                  prefetch={false}
                   href={`/catalog/product/${encodeURIComponent(product.slug)}${suffix}`}
                 >
                   {product.displayName}

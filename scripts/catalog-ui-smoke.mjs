@@ -16,6 +16,7 @@ import { chromium } from 'playwright';
 import { createCatalogDirectoryFixture } from './catalog-directory-fixture.mjs';
 import { assertCatalogDirectoryUi } from './catalog-directory-smoke.mjs';
 import { assertComparisonKeyboardNavigation } from './comparison-keyboard-smoke.mjs';
+import { assertListingProductNavigation } from './catalog-prefetch-smoke.mjs';
 import { root, requireFreePort } from './lib.mjs';
 import { withProcesses } from './process-lifecycle.mjs';
 
@@ -687,6 +688,7 @@ async function main() {
         const browser = await chromium.launch({ headless: true });
         const pageErrors = [];
         try {
+          await assertListingProductNavigation(browser, baseUrl);
           const page = await browser.newPage({
             viewport: { width: 1440, height: 1000 },
           });

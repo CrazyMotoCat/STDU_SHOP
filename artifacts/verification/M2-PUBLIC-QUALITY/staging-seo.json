@@ -1,0 +1,61 @@
+[
+  {
+    "route": "/",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/panels",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/panels",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/engineering",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/engineering",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog/category/m2-perf-live",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/catalog/category/m2-perf-live",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog/category/m2-perf-live?pageSize=100",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/catalog/category/m2-perf-live",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog/product/m2-perf-001",
+    "status": 200,
+    "canonical": "https://seo-laboratory.invalid/catalog/product/m2-perf-001",
+    "robots": "noindex, nofollow"
+  },
+  {
+    "route": "/catalog/product/m2-perf-104",
+    "status": 404,
+    "canonical": null,
+    "robots": "noindex"
+  },
+  {
+    "route": "/catalog/product/m2-perf-105",
+    "status": 404,
+    "canonical": null,
+    "robots": "noindex"
+  },
+  {
+    "route": "/robots.txt",
+    "status": 200,
+    "text": "User-Agent: *\nDisallow: /"
+  },
+  {
+    "route": "/sitemap.xml",
+    "status": 200,
+    "urls": 0,
+    "publishedFixtureProducts": 0
+  }
+]
