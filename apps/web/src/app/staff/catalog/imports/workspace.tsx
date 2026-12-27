@@ -45,6 +45,19 @@ type SheetMap = {
   }[];
 };
 
+function withNewSheets(prior: Record<number, SheetMap>, rows: Row[]) {
+  const next = { ...prior };
+  for (const { sheetIndex, sourceRowNumber } of rows) {
+    next[sheetIndex] ??= {
+      sheetIndex,
+      headerRowNumber: sourceRowNumber,
+      columnMappings: [],
+      referenceMappings: [],
+    };
+  }
+  return next;
+}
+
 const targets = [
   ['displayName', 'Название'],
   ['summary', 'Краткое описание'],
@@ -148,13 +161,35 @@ export default function CatalogImportsWorkspace() {
   }, [request]);
 
   const loadRun = useCallback(
-    async (id: string, switching = false) => {
+    async (id: string, reset = false, saved?: Run) => {
       setBusy(true);
       setError('');
       try {
         const selected = getData<Run>(
           await request(`/v1/staff/catalog/imports/${id}`),
         );
+        // A run response contains versions, never the saved sheet mappings.
+        if (!reset && !saved && mappingDirty && run?.id === id) {
+          setMessage('');
+          if (
+            selected.version !== run.version ||
+            selected.mappingVersion !== run.mappingVersion
+          ) {
+            setError(
+              `Конфликт версий. На сервере версия ${selected.version}, ваши изменения основаны на версии ${run.version}. Ввод сохранён в этой вкладке. Скопируйте нужные значения перед сбросом.`,
+            );
+          } else {
+            setMessage(
+              'Версия не изменилась. Несохранённые данные и открытые строки оставлены без изменений.',
+            );
+          }
+          return;
+        }
+        const base = saved ?? run;
+        const clear =
+          reset ||
+          base?.id !== id ||
+          base.mappingVersion !== selected.mappingVersion;
         const rowResponse = await request(
           `/v1/staff/catalog/imports/${id}/rows?pageSize=100`,
         );
@@ -165,22 +200,12 @@ export default function CatalogImportsWorkspace() {
         );
         setRun(selected);
         setRows(listed);
-        if (switching) {
+        if (clear) {
+          if (reset) setMessage('');
           setReferenceDraft({});
           setMappingDirty(false);
         }
-        setSheetMaps((prior) => {
-          const next: Record<number, SheetMap> = switching ? {} : { ...prior };
-          for (const row of listed)
-            if (!(row.sheetIndex in next))
-              next[row.sheetIndex] = {
-                sheetIndex: row.sheetIndex,
-                headerRowNumber: 1,
-                columnMappings: [],
-                referenceMappings: [],
-              };
-          return next;
-        });
+        setSheetMaps((prior) => withNewSheets(clear ? {} : prior, listed));
       } catch (caught) {
         setError(
           caught instanceof Error
@@ -191,7 +216,7 @@ export default function CatalogImportsWorkspace() {
         setBusy(false);
       }
     },
-    [request],
+    [request, mappingDirty, run],
   );
 
   const loadMoreRows = useCallback(async () => {
@@ -202,7 +227,9 @@ export default function CatalogImportsWorkspace() {
       const result = await request(
         `/v1/staff/catalog/imports/${run.id}/rows?pageSize=100&cursor=${encodeURIComponent(rowCursor)}`,
       );
-      setRows((prior) => [...prior, ...getData<Row[]>(result)]);
+      const listed = getData<Row[]>(result);
+      setSheetMaps((prior) => withNewSheets(prior, listed));
+      setRows((prior) => [...prior, ...listed]);
       const meta = result.meta as RecordValue | undefined;
       setRowCursor(
         typeof meta?.nextCursor === 'string' ? meta.nextCursor : null,
@@ -301,7 +328,7 @@ export default function CatalogImportsWorkspace() {
       setMappingDirty(false);
       setRows([]);
       setRowCursor(null);
-      await Promise.all([loadRuns(), loadRun(result.id)]);
+      await Promise.all([loadRuns(), loadRun(result.id, true)]);
       setMessage(
         'Источник сохранён приватно; его статус безопасности остался UNCHECKED.',
       );
@@ -358,33 +385,32 @@ export default function CatalogImportsWorkspace() {
   }
 
   async function saveMapping() {
-    if (!run || !canMap || busy) return;
+    if (!run || !canMap || busy || rowCursor || !mappingDirty) return;
     setBusy(true);
     setError('');
     setMessage('');
     try {
-      const selectedSheets = sheets
-        .map((index) => {
-          const sheet = sheetMaps[index]!;
-          const referenceText = referenceDraft[index];
-          if (referenceText === undefined) return sheet;
-          let referenceMappings: SheetMap['referenceMappings'];
-          try {
-            referenceMappings = JSON.parse(
-              referenceText,
-            ) as SheetMap['referenceMappings'];
-          } catch {
-            throw new Error(
-              `Reference mappings для листа ${index + 1} должны быть корректным JSON-массивом.`,
-            );
-          }
-          if (!Array.isArray(referenceMappings))
-            throw new Error(
-              `Reference mappings листа ${index + 1} должны быть массивом.`,
-            );
-          return { ...sheet, referenceMappings };
-        })
-        .filter(Boolean);
+      const selectedSheets = sheets.map((index) => {
+        const sheet = sheetMaps[index];
+        if (!sheet) throw new Error('Для листа не найдено сопоставление.');
+        const referenceText = referenceDraft[index];
+        if (referenceText === undefined) return sheet;
+        let referenceMappings: SheetMap['referenceMappings'];
+        try {
+          referenceMappings = JSON.parse(
+            referenceText,
+          ) as SheetMap['referenceMappings'];
+        } catch {
+          throw new Error(
+            `Reference mappings для листа ${index + 1} должны быть корректным JSON-массивом.`,
+          );
+        }
+        if (!Array.isArray(referenceMappings))
+          throw new Error(
+            `Reference mappings листа ${index + 1} должны быть массивом.`,
+          );
+        return { ...sheet, referenceMappings };
+      });
       const result = getData<Run>(
         await request(`/v1/staff/catalog/imports/${run.id}/mapping`, {
           method: 'PUT',
@@ -399,7 +425,7 @@ export default function CatalogImportsWorkspace() {
       setRun(result);
       setMappingDirty(false);
       setMessage('Mapping сохранён с контролем версии.');
-      await loadRun(run.id);
+      await loadRun(run.id, false, result);
     } catch (caught) {
       setError(
         caught instanceof Error ? caught.message : 'Mapping не сохранён.',
@@ -708,6 +734,17 @@ export default function CatalogImportsWorkspace() {
                 >
                   Перечитать
                 </button>
+                {mappingDirty && (
+                  <button
+                    className={styles.secondary}
+                    disabled={busy}
+                    onClick={() => {
+                      if (discardMapping()) void loadRun(run.id, true);
+                    }}
+                  >
+                    Сбросить ввод и перечитать
+                  </button>
+                )}
               </div>
               <div className={styles.summary}>
                 <span>
@@ -746,6 +783,10 @@ export default function CatalogImportsWorkspace() {
                 <p className={styles.muted}>
                   Выберите заголовок и назначьте поля. Фиксированные справочники
                   действуют только на этот лист.
+                  {run.mappingVersion > 0 &&
+                    ' Форма показывает только локальный ввод. Сохранённые настройки не загружаются. Новое сохранение заменит их.'}
+                  {rowCursor &&
+                    ' Перед сохранением загрузите все строки, чтобы проверить каждый лист.'}
                 </p>
               </div>
               {mappingDirty && (
@@ -754,7 +795,9 @@ export default function CatalogImportsWorkspace() {
               <div className={styles.actions}>
                 <button
                   className={styles.secondary}
-                  disabled={busy || !canMap}
+                  disabled={
+                    busy || !canMap || Boolean(rowCursor) || !mappingDirty
+                  }
                   onClick={() => void saveMapping()}
                 >
                   Сохранить mapping

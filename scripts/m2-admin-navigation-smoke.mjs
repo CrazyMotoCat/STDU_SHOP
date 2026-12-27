@@ -28,6 +28,14 @@ try {
     mappingVersion: 1,
     state: 'PREVIEW_PARTIAL',
   };
+  const paged = {
+    ...workbook,
+    id: 'paged',
+    originalFilename: 'pages.xlsx',
+    state: 'SOURCE_READY',
+    mappingVersion: 0,
+  };
+  const puts = [];
   let noReferences = false;
   const product = {
     id: 'example',
@@ -42,6 +50,40 @@ try {
     if (url.origin !== origin) return route.abort();
     const path = url.pathname;
     if (!path.startsWith('/fixture/')) return route.continue();
+    if (path.endsWith('/paged'))
+      return route.fulfill({ json: { data: paged } });
+    if (path.endsWith('/paged/rows')) {
+      const second = url.searchParams.get('cursor') === 'second';
+      const sheetIndex = second ? 1 : 0;
+      const data = Array.from({ length: second ? 2 : 100 }, (_, i) => ({
+        id: sheetIndex + '-' + i,
+        sheetIndex,
+        sheetName: second ? 'Детали' : 'Товары',
+        sourceRowNumber: i + 1,
+        sourceCells: [
+          { columnIndex: 0, value: i ? 'item' : second ? 'Код' : 'Название' },
+        ],
+        version: 1,
+        candidateState: i ? 'IGNORED' : 'HEADER',
+        normalizedCandidate: null,
+      }));
+      return route.fulfill({
+        json: { data, meta: { nextCursor: second ? null : 'second' } },
+      });
+    }
+    if (path.endsWith('/paged/mapping') && route.request().method() === 'PUT') {
+      const input = route.request().postDataJSON();
+      puts.push(input);
+      if (input.expectedVersion !== paged.version)
+        return route.fulfill({
+          status: 409,
+          json: { code: 'VERSION_CONFLICT' },
+        });
+      paged.version++;
+      paged.mappingVersion++;
+      paged.state = 'MAPPED';
+      return route.fulfill({ json: { data: paged } });
+    }
     if (path.endsWith('/history'))
       return route.fulfill({
         json: {
@@ -78,7 +120,7 @@ try {
         : path.endsWith('/csrf')
           ? { token: 'fixture' }
           : path.endsWith('/imports')
-            ? [run, workbook]
+            ? [run, workbook, paged]
             : path.endsWith('/demo')
               ? run
               : path.endsWith('/rows')
@@ -208,6 +250,93 @@ try {
     }
     status = 200;
     await leave(input, 'Импорт', 'imports');
+    const save = (tab) =>
+      tab.getByRole('button', { name: 'Сохранить mapping' });
+    const columns = (tab) => tab.getByLabel('Назначение колонки 1');
+    async function mapBook(tab, firstTarget) {
+      await tab.getByText('pages.xlsx').click();
+      await columns(tab).first().selectOption(firstTarget);
+      await tab.getByLabel('Reference mappings sheet 1').fill('[ ]');
+      assert.ok(await save(tab).isDisabled());
+      await tab.getByText('Загрузить следующие строки').click();
+      await tab.getByText('Лист 2 · Детали').waitFor();
+      assert.equal(await columns(tab).first().inputValue(), firstTarget);
+      assert.equal(
+        await tab.getByLabel('Reference mappings sheet 1').inputValue(),
+        '[ ]',
+      );
+      await columns(tab).nth(1).selectOption('originalPartNumber');
+    }
+    await mapBook(page, 'displayName');
+    const other = await context.newPage();
+    other.setDefaultTimeout(12000);
+    await other.goto(base + 'imports');
+    await mapBook(other, 'summary');
+    await save(other).click();
+    await other.getByText('Mapping сохранён с контролем версии.').waitFor();
+    await other.close();
+    for (const action of [
+      page.getByRole('button', { name: 'Перечитать', exact: true }),
+      page.getByRole('button', { name: /pages\.xlsx/ }),
+    ]) {
+      await action.click();
+      await page.getByText(/Конфликт версий/).waitFor();
+      await save(page).click();
+      await page.getByText(/HTTP 409/).waitFor();
+      assert.deepEqual(
+        puts
+          .at(-1)
+          .sheetMappings.map((m) => [
+            m.sheetIndex,
+            m.headerRowNumber,
+            m.columnMappings[0].target,
+          ]),
+        [
+          [0, 1, 'displayName'],
+          [1, 1, 'originalPartNumber'],
+        ],
+      );
+      assert.equal(await columns(page).first().inputValue(), 'displayName');
+      assert.equal(
+        await columns(page).nth(1).inputValue(),
+        'originalPartNumber',
+      );
+      assert.equal(
+        await page.getByLabel('Reference mappings sheet 1').inputValue(),
+        '[ ]',
+      );
+    }
+    assert.deepEqual(
+      puts.map((p) => p.expectedVersion),
+      [1, 1, 1],
+    );
+    assert.equal(paged.version, 2);
+    if (process.env.M2_SCREENSHOTS) {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      for (const width of [360, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.equal(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          ),
+          0,
+        );
+        await page.screenshot({
+          path: process.env.M2_SCREENSHOTS + '/conflict-' + width + '.png',
+          style: 'nextjs-portal {display:none!important}',
+        });
+      }
+    }
+    const reset = page.getByText('Сбросить ввод и перечитать');
+    accept = false;
+    await reset.click();
+    assert.equal(await columns(page).nth(1).inputValue(), 'originalPartNumber');
+    accept = true;
+    await reset.click();
+    await reset.waitFor({ state: 'hidden' });
+    assert.equal(await columns(page).first().inputValue(), '');
+    assert.ok(await save(page).isDisabled());
+    console.log('XLSX pagination and two editors: PASS');
     await page.getByText('demo.csv').click();
     const column = page.getByLabel('Назначение колонки 1');
     await page.getByText(/REQUIRED/).waitFor();
