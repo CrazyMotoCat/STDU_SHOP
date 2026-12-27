@@ -9,6 +9,8 @@ import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { StaffError, safeMessage } from './errors.js';
 import type { StaffRequest } from './request.js';
+import { isCat03Path, isCat03Upload } from '../catalog-document/ingress.js';
+import { Cat03Error } from '../catalog-document/errors.js';
 
 @Catch()
 export class HttpBoundaryFilter implements ExceptionFilter {
@@ -17,6 +19,51 @@ export class HttpBoundaryFilter implements ExceptionFilter {
     const request = http.getRequest<StaffRequest>();
     const response = http.getResponse<Response>();
     const requestId = request.requestId ?? randomUUID();
+    if (isCat03Path(request.path)) {
+      const head = request.method === 'HEAD';
+      const known = exception instanceof StaffError ? exception : null;
+      const httpError =
+        exception instanceof HttpException ? exception.getStatus() : 500;
+      const overflow =
+        exception &&
+        typeof exception === 'object' &&
+        'status' in exception &&
+        exception.status === 413;
+      const error =
+        known ??
+        new StaffError(
+          exception instanceof NotFoundException || httpError === 404
+            ? 'NOT_FOUND'
+            : overflow && isCat03Upload(request.path)
+              ? 'FILE_TOO_LARGE'
+              : httpError === 400 || overflow
+                ? 'VALIDATION_ERROR'
+                : httpError === 415
+                  ? 'UNSUPPORTED_MEDIA_TYPE'
+                  : 'INTERNAL_ERROR',
+        );
+      const idem = exception instanceof Cat03Error;
+      const code = idem ? 'IDEMPOTENCY_CONFLICT' : error.code;
+      const status = idem ? 409 : error.getStatus();
+      response.setHeader('Cache-Control', 'no-store');
+      response.setHeader('X-Content-Type-Options', 'nosniff');
+      if (status >= 500) console.error(`requestId=${requestId} code=${code}`);
+      if (head) {
+        response.status(status).end();
+        return;
+      }
+      response
+        .status(status)
+        .json({
+          code,
+          message: idem
+            ? 'The idempotency key was used for a different upload.'
+            : safeMessage(error.code),
+          requestId,
+          ...(error.fields?.length ? { fields: error.fields } : {}),
+        });
+      return;
+    }
     const catalogRequest =
       request.path.startsWith('/v1/staff/catalog') ||
       request.path.startsWith('/v1/public/catalog');
