@@ -63,6 +63,13 @@ export const INQUIRY_PERMISSION_CODES = [
   'inquiries.documents.download',
 ] as const;
 
+/** R1-018 reader/enum compatibility only; no database rows or grants. */
+export const CONTENT_PERMISSION_CODES = [
+  'content.pages.read',
+  'content.pages.write',
+  'content.pages.publish',
+] as const;
+
 export const REGISTERED_PERMISSION_CODES = [
   ...PERMISSION_CODES,
   ...CATALOG_PERMISSION_CODES,
@@ -77,6 +84,7 @@ export const REGISTERED_PERMISSION_CODES = [
   'ingestion.reconcile.submit',
   'ingestion.reconcile.approve',
   'ingestion.reconcile.execute',
+  ...CONTENT_PERMISSION_CODES,
 ] as const;
 
 export const FULL_ADMIN_PERMISSIONS = PERMISSION_CODES;

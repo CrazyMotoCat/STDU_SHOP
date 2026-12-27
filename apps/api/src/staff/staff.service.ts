@@ -5,6 +5,7 @@ import {
   createAuditEvent,
   type AuditInput,
 } from '../audit/audit.service.js';
+import { CONTENT_AUDIT_ACTIONS } from '../audit/content-compat.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { StaffError } from '../identity/errors.js';
@@ -801,14 +802,22 @@ export class StaffService {
   async listAudit(request: StaffRequest, limit: number, cursor?: string) {
     const after = cursor ? decodeAuditCursor(cursor) : undefined;
     const rows = await this.db.auditEvent.findMany({
-      where: after
-        ? {
-            OR: [
-              { occurredAt: { lt: new Date(after.occurredAt) } },
-              { occurredAt: new Date(after.occurredAt), id: { lt: after.id } },
-            ],
-          }
-        : undefined,
+      // Apply the exact R1-018 exclusion in PostgreSQL before the existing
+      // cursor/limit+1. Never filter after pagination or suppress older actions.
+      where: {
+        action: { notIn: [...CONTENT_AUDIT_ACTIONS] },
+        ...(after
+          ? {
+              OR: [
+                { occurredAt: { lt: new Date(after.occurredAt) } },
+                {
+                  occurredAt: new Date(after.occurredAt),
+                  id: { lt: after.id },
+                },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });
