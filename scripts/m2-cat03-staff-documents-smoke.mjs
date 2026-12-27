@@ -768,13 +768,11 @@ async function verifyCsrfActorRaces() {
   for (const hide of [true, false]) {
     const state = await open('writer');
     const page = state.page;
-    await page
-      .getByLabel('Оригинал PDF')
-      .setInputFiles({
-        name: 'synthetic-fixture.pdf',
-        mimeType: 'application/pdf',
-        buffer: PDF,
-      });
+    await page.getByLabel('Оригинал PDF').setInputFiles({
+      name: 'synthetic-fixture.pdf',
+      mimeType: 'application/pdf',
+      buffer: PDF,
+    });
     await page.getByLabel('Происхождение документа').selectOption('OWNED');
     await page.getByLabel('Ссылка на источник (ID)').fill('SRC.NEW');
     await page.getByLabel('Ссылка на основание прав (ID)').fill('RIGHTS.NEW');
