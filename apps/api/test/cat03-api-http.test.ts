@@ -1852,6 +1852,228 @@ describe.skipIf(!enabled)(
       },
       240000,
     );
+    it.skipIf(
+      !admitted ||
+        realScanner ||
+        process.env.CAT03_LEDGER_RECOVERY_TEST !== '1',
+    )(
+      'DOC-04 explicit synthetic restart ledger recovery uses actual DB proof and preserves uncertain bytes',
+      async () => {
+        const path =
+          '/v2/staff/catalog/products/' + product + '/document-files';
+        const ns = join(
+          process.env.FILE_STORAGE_ROOT!,
+          'catalog-document-quarantine',
+        );
+        const storage = app!.get(CatalogDocumentStorage);
+        const cli = async (key: string, optIn = lab!) => {
+          const env = {
+            PATH: process.env.PATH,
+            LANG: 'C.UTF-8',
+            NODE_ENV: 'test',
+            TZ: process.env.CAT03_LAB_ZONE,
+            CAT03_LAB_ID: lab,
+            CAT03_LAB_RUN_DIR: process.env.CAT03_LAB_RUN_DIR,
+            CAT03_SYNTHETIC_LAB_RECONCILE: optIn,
+            CAT03_LEDGER_KEY: key,
+            FILE_STORAGE_ROOT: process.env.FILE_STORAGE_ROOT,
+            MIGRATION_DATABASE_URL: process.env.MIGRATION_DATABASE_URL,
+            STAFF_DATABASE_URL: process.env.STAFF_DATABASE_URL,
+          };
+          const out = await promisify(execFile)(
+            process.execPath,
+            [
+              '--import',
+              'tsx',
+              fileURLToPath(
+                new URL(
+                  '../scripts/cat03-synthetic-ledger-reconcile.ts',
+                  import.meta.url,
+                ),
+              ),
+            ],
+            { env, timeout: 30000 },
+          ).then(
+            (v) => ({
+              code: 0,
+              stdout: v.stdout.trim(),
+              stderr: v.stderr.trim(),
+            }),
+            (e: { code: number; stdout: string; stderr: string }) => ({
+              code: e.code,
+              stdout: e.stdout.trim(),
+              stderr: e.stderr.trim(),
+            }),
+          );
+          expect(out.stdout + out.stderr).not.toContain(key);
+          expect(out.stdout + out.stderr).not.toContain(
+            process.env.FILE_STORAGE_ROOT!,
+          );
+          return out;
+        };
+        const aliases = (key: string) => [
+          key,
+          '.stage-' + key,
+          '.ledger-' + key,
+        ];
+        const owns = async (key: string) =>
+          (await readdir(ns)).filter((v) => aliases(key).includes(v)).sort();
+        // Pause the real upload after actual staging. Recovery must see BUSY
+        // while the actual writer holds the shared DB transaction lock.
+        let staged!: (key: string) => void, release!: () => void;
+        const reached = new Promise<string>((r) => {
+          staged = r;
+        });
+        const gate = new Promise<void>((r) => {
+          release = r;
+        });
+        const original = storage.stage.bind(storage);
+        const stage = vi
+          .spyOn(storage, 'stage')
+          .mockImplementation(async (data) => {
+            const pending = await original(data);
+            staged(pending.key);
+            await gate;
+            return pending;
+          });
+        // Simulate process loss immediately after the actual DB COMMIT: close
+        // the in-memory receipt without cleaning the persisted private ledger.
+        // The separate CLI uses a fresh process, actual DB, and exact bytes.
+        const finish = vi
+          .spyOn(storage, 'finish')
+          .mockImplementation(async (p) => {
+            await storage.abandon(p);
+          });
+        const pending = upload(full, path, 'synthetic-ledger-restart-001');
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let key: string;
+        try {
+          key = await Promise.race([
+            reached,
+            pending.then(() => {
+              throw new Error('upload exited before staging barrier');
+            }),
+            new Promise<never>((_, reject) => {
+              timer = setTimeout(
+                () => reject(new Error('staging barrier timeout')),
+                30000,
+              );
+            }),
+          ]);
+          expect(await cli(key)).toEqual({
+            code: 1,
+            stdout: 'CAT03 synthetic ledger reconciliation BUSY',
+            stderr: '',
+          });
+          expect(await owns(key)).toEqual(
+            ['.ledger-' + key, '.stage-' + key].sort(),
+          );
+        } catch (error) {
+          release();
+          await pending.catch(() => {});
+          stage.mockRestore();
+          finish.mockRestore();
+          throw error;
+        } finally {
+          if (timer) clearTimeout(timer);
+          release();
+        }
+        const uploaded = await pending.finally(() => {
+          stage.mockRestore();
+          finish.mockRestore();
+        });
+        expect(uploaded.status).toBe(202);
+        const asset = String(value(uploaded).assetId);
+        const proof = await owner.query(
+          'SELECT f.storage_key FROM catalog_document_asset a JOIN file_version f ON f.id=a.file_version_id WHERE a.id=$1',
+          [asset],
+        );
+        expect(proof.rows).toEqual([{ storage_key: key! }]);
+        expect(await owns(key!)).toEqual(aliases(key!).sort());
+        expect((await cli(key!, 'wrong')).code).toBe(1);
+        expect(await owns(key!)).toEqual(aliases(key!).sort());
+        expect(await cli(key!)).toEqual({
+          code: 0,
+          stdout: 'CAT03 synthetic ledger reconciliation COMMITTED_CLEANED',
+          stderr: '',
+        });
+        expect(await owns(key!)).toEqual([key!]);
+        expect(
+          await storage.readVerified(
+            key!,
+            createHash('sha256').update(bytes).digest(),
+            bytes.length,
+          ),
+        ).toEqual(bytes);
+        expect(await cli(key!)).toEqual({
+          code: 0,
+          stdout: 'CAT03 synthetic ledger reconciliation NO_LEDGER',
+          stderr: '',
+        });
+        const replay = await upload(full, path, 'synthetic-ledger-restart-001');
+        expect(replay.status).toBe(202);
+        expect(replay.body.data).toEqual(uploaded.body.data);
+        // A truly unreferenced staged+linked original in this marked lab is
+        // eligible for exact ownership-only recovery, never a generic sweep.
+        const orphan = await storage.stage(bytes);
+        await storage.commit(orphan);
+        await storage.abandon(orphan);
+        expect(await owns(orphan.key)).toEqual(aliases(orphan.key).sort());
+        expect(await cli(orphan.key)).toEqual({
+          code: 0,
+          stdout: 'CAT03 synthetic ledger reconciliation ORPHAN_CLEANED',
+          stderr: '',
+        });
+        expect(await owns(orphan.key)).toEqual([]);
+        // A conflicting LEGACY reference is never mistaken for absence.
+        const collision = await storage.stage(bytes);
+        await storage.commit(collision);
+        await storage.abandon(collision);
+        const object = randomUUID(),
+          version = randomUUID();
+        await owner.query(
+          "INSERT INTO file_object(id,owner_staff_user_id,display_name,visibility,state) VALUES($1,$2,'Synthetic collision','PRIVATE','ACTIVE')",
+          [object, fullId],
+        );
+        await owner.query(
+          "INSERT INTO file_version(id,file_object_id,number,storage_key,sha256,size_bytes,mime_type,original_filename,safety_state,created_by_user_id) VALUES($1,$2,1,$3,$4,$5,'application/pdf','synthetic-collision.pdf','SAFE',$6)",
+          [
+            version,
+            object,
+            collision.key,
+            collision.sha256,
+            collision.size,
+            fullId,
+          ],
+        );
+        expect(await cli(collision.key)).toEqual({
+          code: 1,
+          stdout: 'CAT03 synthetic ledger reconciliation RETAINED',
+          stderr: '',
+        });
+        expect(await owns(collision.key)).toEqual(
+          aliases(collision.key).sort(),
+        );
+        expect(
+          await storage.readVerified(
+            collision.key,
+            collision.sha256,
+            collision.size,
+          ),
+        ).toEqual(bytes);
+        expect(
+          await storage.readVerified(
+            key!,
+            createHash('sha256').update(bytes).digest(),
+            bytes.length,
+          ),
+        ).toEqual(bytes);
+        console.log(
+          'CAT03 DOC-04 actual separate-process ledger recovery busy/exact commit/absent/collision PASS',
+        );
+      },
+      180000,
+    );
     it('actual session revocation denies the next typed staff request', async () => {
       await owner.query(
         "UPDATE staff_session SET revoked_at=clock_timestamp(),revocation_reason='LOGOUT' WHERE staff_user_id=$1 AND revoked_at IS NULL",

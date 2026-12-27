@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
-import { constants } from 'node:fs';
+import { constants, type BigIntStats } from 'node:fs';
 import {
   link,
   lstat,
@@ -21,7 +21,35 @@ export interface PendingDocument {
   readonly size: number;
   readonly receipt: object;
 }
+export interface LedgerDescriptor {
+  readonly key: string;
+  readonly sha256: Buffer;
+  readonly size: number;
+}
+export type LedgerClassification = 'COMMITTED' | 'ABSENT' | 'UNKNOWN';
+export type LedgerReconciliation =
+  'COMMITTED_CLEANED' | 'ORPHAN_CLEANED' | 'RETAINED' | 'NO_LEDGER';
 type Identity = { dev: bigint; ino: bigint };
+type RecoveryFile = {
+  fd: FileHandle;
+  path: string;
+  stat: BigIntStats;
+};
+const canonicalUint64 = /^(0|[1-9][0-9]{0,19})$/;
+const maxUint64 = (1n << 64n) - 1n;
+const LEDGER_MAX_BYTES = 512;
+const absent = (e: unknown) => (e as NodeJS.ErrnoException)?.code === 'ENOENT';
+const sameRecoveryContent = (a: BigIntStats, b: BigIntStats) =>
+  a.isFile() &&
+  b.isFile() &&
+  a.dev === b.dev &&
+  a.ino === b.ino &&
+  a.uid === b.uid &&
+  a.mode === b.mode &&
+  a.size === b.size &&
+  a.mtimeNs === b.mtimeNs;
+const sameRecoveryFile = (a: BigIntStats, b: BigIntStats) =>
+  sameRecoveryContent(a, b) && a.nlink === b.nlink && a.ctimeNs === b.ctimeNs;
 type PinnedRoot = {
   fd: FileHandle;
   path: string;
@@ -260,6 +288,237 @@ export class CatalogDocumentStorage {
   async abandon(p: PendingDocument) {
     const o = this.owned.get(p.receipt);
     if (o) await this.close(p, o);
+  }
+  private async recoveryPath(path: string): Promise<BigIntStats | undefined> {
+    try {
+      return await lstat(path, { bigint: true });
+    } catch (e) {
+      if (absent(e)) return undefined;
+      throw e;
+    }
+  }
+  private async recoveryOpen(path: string, mode: bigint) {
+    const before = await this.recoveryPath(path);
+    if (!before) return undefined;
+    if (
+      !before.isFile() ||
+      before.uid !== BigInt(process.getuid!()) ||
+      (before.mode & 0o7777n) !== mode
+    )
+      throw unavailable();
+    const fd = await open(
+      path,
+      constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+    );
+    try {
+      const stat = await fd.stat({ bigint: true });
+      if (!sameRecoveryFile(before, stat)) throw unavailable();
+      return { fd, path, stat } satisfies RecoveryFile;
+    } catch (e) {
+      await fd.close().catch(() => {});
+      throw e;
+    }
+  }
+  private async recoveryStable(file: RecoveryFile) {
+    const actual = await this.recoveryPath(file.path);
+    if (
+      !actual ||
+      !sameRecoveryFile(file.stat, actual) ||
+      !sameRecoveryFile(file.stat, await file.fd.stat({ bigint: true }))
+    )
+      throw unavailable();
+  }
+  private async recoveryMissing(path: string) {
+    if (await this.recoveryPath(path)) throw unavailable();
+  }
+  private async recoveryRoot(dir: PinnedRoot) {
+    await this.current(dir);
+    const stat = await dir.fd.stat({ bigint: true });
+    if (
+      !stat.isDirectory() ||
+      stat.uid !== BigInt(process.getuid!()) ||
+      (stat.mode & 0o7777n) !== 0o700n ||
+      stat.dev !== dir.identity.dev ||
+      stat.ino !== dir.identity.ino
+    )
+      throw unavailable();
+  }
+  private async recoveryRead(
+    file: RecoveryFile,
+    max: number,
+    consume: (bytes: Buffer) => void,
+  ) {
+    const size = Number(file.stat.size);
+    if (!Number.isSafeInteger(size) || size < 1 || size > max)
+      throw unavailable();
+    const buffer = Buffer.alloc(Math.min(size, 65536));
+    let offset = 0;
+    while (offset < size) {
+      const { bytesRead } = await file.fd.read(
+        buffer,
+        0,
+        Math.min(buffer.length, size - offset),
+        offset,
+      );
+      if (bytesRead <= 0) throw unavailable();
+      consume(buffer.subarray(0, bytesRead));
+      offset += bytesRead;
+    }
+    if ((await file.fd.read(Buffer.alloc(1), 0, 1, size)).bytesRead !== 0)
+      throw unavailable();
+    await this.recoveryStable(file);
+  }
+  /** Explicit single-key recovery, never a startup sweep. The caller must hold
+   * the exclusive DB transaction advisory lock through classification, cleanup
+   * and completion (all normal uploads hold its shared counterpart). Only the
+   * privately-owned pinned namespace is touched. Missing/uncertain proof is
+   * retained. COMMITTED never removes the final document. */
+  async reconcileLedger(
+    key: string,
+    classify: (descriptor: LedgerDescriptor) => Promise<LedgerClassification>,
+  ): Promise<LedgerReconciliation> {
+    if (typeof key !== 'string' || key.length !== 64 || !validKey.test(key))
+      return 'RETAINED';
+    let dir: PinnedRoot | undefined;
+    let ledger: RecoveryFile | undefined;
+    let stage: RecoveryFile | undefined;
+    let final: RecoveryFile | undefined;
+    try {
+      dir = await this.root();
+      const stagePath = join(dir.path, '.stage-' + key);
+      const finalPath = join(dir.path, key);
+      const ledgerPath = join(dir.path, '.ledger-' + key);
+      ledger = await this.recoveryOpen(ledgerPath, 0o600n);
+      if (!ledger) {
+        await this.recoveryRoot(dir);
+        await this.recoveryMissing(ledgerPath);
+        return 'NO_LEDGER';
+      }
+      if (ledger.stat.nlink !== 1n) throw unavailable();
+      const chunks: Buffer[] = [];
+      await this.recoveryRead(ledger, LEDGER_MAX_BYTES, (part) =>
+        chunks.push(Buffer.from(part)),
+      );
+      const raw = Buffer.concat(chunks).toString('utf8');
+      const v: unknown = JSON.parse(raw);
+      if (!v || typeof v !== 'object' || Array.isArray(v)) throw unavailable();
+      const {
+        version,
+        key: ledgerKey,
+        dev,
+        ino,
+        size,
+        sha256,
+      } = v as Record<string, unknown>;
+      if (
+        version !== 1 ||
+        ledgerKey !== key ||
+        typeof dev !== 'string' ||
+        !canonicalUint64.test(dev) ||
+        typeof ino !== 'string' ||
+        !canonicalUint64.test(ino) ||
+        typeof size !== 'number' ||
+        !Number.isSafeInteger(size) ||
+        size < 1 ||
+        size > MAX_DOCUMENT ||
+        typeof sha256 !== 'string' ||
+        sha256.length !== 64 ||
+        !validKey.test(sha256) ||
+        raw !== JSON.stringify({ version: 1, key, dev, ino, size, sha256 })
+      )
+        throw unavailable();
+      const identity = { dev: BigInt(dev), ino: BigInt(ino) };
+      if (
+        identity.dev.toString() !== dev ||
+        identity.ino.toString() !== ino ||
+        identity.dev > maxUint64 ||
+        identity.ino > maxUint64 ||
+        identity.ino === 0n ||
+        identity.dev !== dir.identity.dev
+      )
+        throw unavailable();
+      stage = await this.recoveryOpen(stagePath, 0o400n);
+      final = await this.recoveryOpen(finalPath, 0o400n);
+      const count = BigInt(Number(!!stage) + Number(!!final));
+      const original = final ?? stage;
+      if (!original) return 'RETAINED';
+      for (const candidate of [stage, final]) {
+        if (!candidate) continue;
+        if (
+          candidate.stat.dev !== identity.dev ||
+          candidate.stat.ino !== identity.ino ||
+          candidate.stat.size !== BigInt(size) ||
+          candidate.stat.nlink !== count ||
+          !sameRecoveryFile(original.stat, candidate.stat)
+        )
+          throw unavailable();
+      }
+      const digest = createHash('sha256');
+      await this.recoveryRead(original, MAX_DOCUMENT, (part) => {
+        digest.update(part);
+      });
+      const hash = Buffer.from(sha256, 'hex');
+      if (!hash.equals(digest.digest())) throw unavailable();
+      const stable = async () => {
+        await this.recoveryRoot(dir!);
+        await this.recoveryStable(ledger!);
+        if (stage) await this.recoveryStable(stage);
+        else await this.recoveryMissing(stagePath);
+        if (final) await this.recoveryStable(final);
+        else await this.recoveryMissing(finalPath);
+        await this.recoveryRoot(dir!);
+      };
+      await stable();
+      const decision = await classify(
+        Object.freeze({ key, size, sha256: Buffer.from(hash) }),
+      );
+      if (
+        (decision !== 'COMMITTED' && decision !== 'ABSENT') ||
+        (decision === 'COMMITTED' && !final)
+      )
+        return 'RETAINED';
+      // Recheck all fd/path identities after potentially blocking DB I/O. Only
+      // the application service/authorized recovery may write in this 0700 root.
+      await stable();
+      if (stage) {
+        await unlink(stage.path);
+        await this.recoveryMissing(stagePath);
+        await stage.fd.close();
+        stage = undefined;
+        if (final) {
+          // The removal of our verified alias changes ctime and the link count.
+          // Everything else must remain exact, including the final inode.
+          const after = await final.fd.stat({ bigint: true });
+          if (after.nlink !== 1n || !sameRecoveryContent(final.stat, after))
+            throw unavailable();
+          final.stat = after;
+        }
+        await stable();
+      }
+      if (decision === 'ABSENT' && final) {
+        await unlink(final.path);
+        await this.recoveryMissing(finalPath);
+        await final.fd.close();
+        final = undefined;
+        await stable();
+      }
+      // Persist aliases first. If interrupted before removing the ledger, the
+      // remaining proof is conservatively retained for a subsequent inspection.
+      await dir.fd.sync();
+      await stable();
+      await unlink(ledger.path);
+      await dir.fd.sync();
+      await this.recoveryMissing(ledgerPath);
+      await this.recoveryRoot(dir);
+      return decision === 'COMMITTED' ? 'COMMITTED_CLEANED' : 'ORPHAN_CLEANED';
+    } catch {
+      return 'RETAINED';
+    } finally {
+      await stage?.fd.close().catch(() => {});
+      await final?.fd.close().catch(() => {});
+      await ledger?.fd.close().catch(() => {});
+      await dir?.fd.close().catch(() => {});
+    }
   }
   private async readOnce(key: string, hash: Buffer | Uint8Array, size: number) {
     if (

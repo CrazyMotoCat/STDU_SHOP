@@ -19,6 +19,7 @@ import {
 import { Prisma } from '../generated/prisma/client.js';
 import { Cat03Error } from './errors.js';
 import type { UploadParts } from './multipart.js';
+import { CAT03_LEDGER_LOCK } from './reconcile.js';
 const uploadAction = 'catalog.document.uploaded',
   revokeAction = 'catalog.document.revoked';
 const permits = [...STAFF, DOC_WRITE],
@@ -81,6 +82,10 @@ export class CatalogDocumentWrites {
           await authorize(tx, actor, permits);
           if (product.publicationState === 'ARCHIVED')
             throw new StaffError('NOT_FOUND');
+          // Recovery takes the exclusive form before examining any retained
+          // ledger. Every typed writer takes this shared lock before staging.
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock_shared(${CAT03_LEDGER_LOCK[0]}::integer,${CAT03_LEDGER_LOCK[1]}::integer)::text`;
+          await authorize(tx, actor, permits);
           const staged = await this.storage.stage(parts.file);
           pending = staged;
           if (!staged.sha256.equals(hash) || staged.size !== parts.file.length)
