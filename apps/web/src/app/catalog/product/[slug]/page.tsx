@@ -77,7 +77,8 @@ export default async function ProductPage({
       },
     ]);
     const origin = listingOrigin(await searchParams);
-    const retryHref = `/catalog/product/${encodeURIComponent(product.slug)}${origin?.suffix ?? ''}#documents-title`;
+    // A real navigation, not a same-page fragment, must re-read the no-store list.
+    const retryHref = `/catalog/product/${encodeURIComponent(product.slug)}${origin?.suffix ?? ''}`;
     return (
       <>
         {breadcrumbs && (
