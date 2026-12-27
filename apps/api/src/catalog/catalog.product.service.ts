@@ -3044,10 +3044,13 @@ export class CatalogProductService {
           r.original_part_number_snapshot,r.modification_snapshot)),lower(${searchText}))>0
         OR EXISTS (SELECT 1 FROM product_attribute_value sv
           WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
-            AND sv.value_type='TEXT' AND strpos(lower(coalesce(sv.text_value,'')),lower(${searchText}))>0)
-        OR EXISTS (SELECT 1 FROM product_attribute_value sv
-          WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
-            AND sv.value_type='ENUM' AND strpos(lower(coalesce(sv.enum_label_snapshot,'')),lower(${searchText}))>0)
+            AND strpos(lower(CASE sv.value_type
+              WHEN 'TEXT' THEN sv.text_value
+              WHEN 'ENUM' THEN sv.enum_label_snapshot
+              WHEN 'DECIMAL' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'INTEGER' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'BOOLEAN' THEN sv.boolean_value::text
+            END),lower(${searchText}))>0)
       )`);
     conditions.push(...filterConditions);
     return this.publicProductFrom(conditions);

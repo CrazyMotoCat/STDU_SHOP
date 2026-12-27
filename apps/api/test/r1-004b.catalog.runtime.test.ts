@@ -271,6 +271,7 @@ async function makeAttribute(
   categoryId: string,
   code: string,
   valueType: 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM',
+  searchable = valueType === 'TEXT' || valueType === 'ENUM',
 ): Promise<Attribute> {
   const unit = valueType === 'DECIMAL' || valueType === 'INTEGER';
   const response = await agent.write('POST', '/v1/staff/catalog/attributes', {
@@ -288,7 +289,7 @@ async function makeAttribute(
           ]
         : null,
     filterable: true,
-    searchable: valueType === 'TEXT' || valueType === 'ENUM',
+    searchable,
     comparable: true,
   });
   expect(response.status, JSON.stringify(response.body)).toBe(201);
@@ -1769,6 +1770,437 @@ describe.skipIf(!runtimeEnabled)(
       }
       expect((await getProduct(agent, product.id)).version).toBe(live.version);
     }, 60_000);
+
+    it('M2-A09: all searchable snapshot types use literal canonical q and share product and brand results', async () => {
+      const agent = fullActor.agent;
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const category = await makeCategory(agent);
+      async function brand(name: string) {
+        const slug = randomSlug('value-brand');
+        const result = await agent.write('POST', '/v1/staff/catalog/brands', {
+          name,
+          slug,
+        });
+        expect(result.status, JSON.stringify(result.body)).toBe(201);
+        return { id: data(result).id as string, slug };
+      }
+      const alpha = await brand('Alpha');
+      const beta = await brand('Beta');
+      const text = await makeAttribute(
+        agent,
+        category.id,
+        'value_text',
+        'TEXT',
+        true,
+      );
+      const integer = await makeAttribute(
+        agent,
+        category.id,
+        'value_integer',
+        'INTEGER',
+        true,
+      );
+      const decimal = await makeAttribute(
+        agent,
+        category.id,
+        'value_decimal',
+        'DECIMAL',
+        true,
+      );
+      const big = await makeAttribute(
+        agent,
+        category.id,
+        'value_large',
+        'DECIMAL',
+        true,
+      );
+      const negative = await makeAttribute(
+        agent,
+        category.id,
+        'value_negative',
+        'DECIMAL',
+        true,
+      );
+      const boolean = await makeAttribute(
+        agent,
+        category.id,
+        'value_boolean',
+        'BOOLEAN',
+        true,
+      );
+      const hiddenNumber = await makeAttribute(
+        agent,
+        category.id,
+        'value_hidden_number',
+        'DECIMAL',
+        false,
+      );
+      const hiddenBoolean = await makeAttribute(
+        agent,
+        category.id,
+        'value_hidden_boolean',
+        'BOOLEAN',
+        false,
+      );
+      const enumResult = await agent.write(
+        'POST',
+        '/v1/staff/catalog/attributes',
+        {
+          categoryId: category.id,
+          code: 'value_enum',
+          label: 'Surface',
+          valueType: 'ENUM',
+          enumOptions: [
+            { code: 'opaque_a', label: 'Brass surface' },
+            { code: 'opaque_b', label: 'Zinc surface' },
+          ],
+          comparable: true,
+          searchable: true,
+          filterable: true,
+        },
+      );
+      expect(enumResult.status, JSON.stringify(enumResult.body)).toBe(201);
+      const finish = data(enumResult).id as string;
+      type ValueType = 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM';
+      const attr = (
+        attributeDefinitionId: string,
+        valueType: ValueType,
+        value: unknown,
+      ) => ({ attributeDefinitionId, valueType, value });
+      const alphaSlug = randomSlug('value-alpha');
+      const betaSlug = randomSlug('value-beta');
+      const a = await publishProduct(
+        agent,
+        await makeProduct(agent, category.id, {
+          slug: alphaSlug,
+          brandId: alpha.id,
+          displayName: 'Sample Alpha',
+          attributes: [
+            attr(text.id, 'TEXT', 'TeXtNeedle%_'),
+            attr(integer.id, 'INTEGER', -987654321),
+            attr(decimal.id, 'DECIMAL', '0.0000001'),
+            attr(big.id, 'DECIMAL', '1000000000000000000000'),
+            attr(negative.id, 'DECIMAL', '-17.625'),
+            attr(boolean.id, 'BOOLEAN', true),
+            attr(finish, 'ENUM', { code: 'opaque_a' }),
+            attr(hiddenBoolean.id, 'BOOLEAN', false),
+          ],
+        }),
+      );
+      const b = await publishProduct(
+        agent,
+        await makeProduct(agent, category.id, {
+          slug: betaSlug,
+          brandId: beta.id,
+          displayName: 'Sample Beta',
+          attributes: [
+            attr(text.id, 'TEXT', 'Ordinary'),
+            attr(integer.id, 'INTEGER', 0),
+            attr(decimal.id, 'DECIMAL', '0'),
+            attr(boolean.id, 'BOOLEAN', false),
+            attr(finish, 'ENUM', { code: 'opaque_b' }),
+            attr(hiddenNumber.id, 'DECIMAL', '345678901234567890.25'),
+            attr(hiddenBoolean.id, 'BOOLEAN', true),
+          ],
+        }),
+      );
+      const expectedBrands = new Map([
+        [alphaSlug, alpha.slug],
+        [betaSlug, beta.slug],
+      ]);
+      async function check(
+        q: string,
+        expected: string[],
+        filters: string[] = [],
+      ) {
+        const params = new URLSearchParams({
+          categorySlug: category.slug!,
+          includeDescendants: 'false',
+          q,
+          pageSize: '100',
+        });
+        for (const filter of filters) params.append('filter', filter);
+        const products = await guest.request(
+          'GET',
+          `/v1/public/catalog/products?${params}`,
+        );
+        const brands = await guest.request(
+          'GET',
+          `/v1/public/catalog/brands?${params}`,
+        );
+        expect(products.status, JSON.stringify(products.body)).toBe(200);
+        expect(brands.status, JSON.stringify(brands.body)).toBe(200);
+        const productRows = products.body.data as JsonRecord[];
+        const actualSlugs = productRows.map((row) => row.slug).sort();
+        const actualBrandSlugs = (brands.body.data as JsonRecord[])
+          .map((row) => row.slug)
+          .sort();
+        expect
+          .soft(
+            actualSlugs,
+            `q=${JSON.stringify(q)} filters=${filters.join(',')}`,
+          )
+          .toEqual([...expected].sort());
+        expect
+          .soft(
+            record(products.body.meta).total,
+            `q=${JSON.stringify(q)} total`,
+          )
+          .toBe(expected.length);
+        expect
+          .soft(actualBrandSlugs, `q=${JSON.stringify(q)} brands`)
+          .toEqual(
+            [
+              ...new Set(expected.map((slug) => expectedBrands.get(slug))),
+            ].sort(),
+          );
+        expect(actualBrandSlugs).toEqual(
+          [
+            ...new Set(
+              productRows
+                .filter((row) => row.brand !== null)
+                .map((row) => record(row.brand).slug),
+            ),
+          ].sort(),
+        );
+        expect(record(brands.body.meta).nextCursor).toBeNull();
+      }
+      // Exact strings and substrings; no exponent, leading plus, extra
+      // fractional zeroes, unit text, machine enum code, or localized aliases.
+      const positive: [string, string[]][] = [
+        ['textNEEDLE', [alphaSlug]],
+        ['%_', [alphaSlug]],
+        ['BrAsS', [alphaSlug]],
+        ['-987654321', [alphaSlug]],
+        ['76543', [alphaSlug]],
+        ['0.0000001', [alphaSlug]],
+        ['1000000000000000000000', [alphaSlug]],
+        ['-17.625', [alphaSlug]],
+        ['17.62', [alphaSlug]],
+        ['TRu', [alphaSlug]],
+        ['ALSE', [betaSlug]],
+        ['0', [alphaSlug, betaSlug]],
+        ['ZINC surface', [betaSlug]],
+        ['', [alphaSlug, betaSlug]],
+      ];
+      for (const [q, expected] of positive) await check(q, expected);
+      for (const q of [
+        '1e-7',
+        '1e+21',
+        '+987654321',
+        '0.00000010',
+        '-17.6250',
+        '10000000000000000000000',
+        '345678901234567890.25',
+        'opaque_a',
+        'unit',
+        'истина',
+        'да',
+        'неправда',
+        "%' OR 1=1 --",
+      ])
+        await check(q, []);
+      await check('0.0000001', [alphaSlug], ['value_decimal:eq:0.0000001']);
+      await check('0.0000001', [], ['value_decimal:gte:1']);
+      await check('76543', [alphaSlug], ['value_integer:lte:-987654321']);
+      await check('76543', [], ['value_integer:gte:0']);
+      await check('TRUE', [alphaSlug], ['value_boolean:eq:true']);
+      await check('FALSE', [betaSlug], ['value_boolean:eq:false']);
+      await check(
+        'ordinary',
+        [betaSlug],
+        ['value_hidden_number:eq:345678901234567890.25'],
+      );
+      await check('%_', [alphaSlug], ['value_text:contains:%_']);
+      await check('Brass', [alphaSlug], ['value_enum:eq:opaque_a']);
+      const publicA = await guest.request(
+        'GET',
+        `/v1/public/catalog/products/${alphaSlug}`,
+      );
+      expect(publicA.status).toBe(200);
+      const wire = Object.fromEntries(
+        (data(publicA).attributes as JsonRecord[]).map((row) => [
+          row.attributeCode,
+          row.value,
+        ]),
+      );
+      expect(wire.value_decimal).toBe('0.0000001');
+      expect(wire.value_large).toBe('1000000000000000000000');
+      expect(wire.value_integer).toBe(-987654321);
+      expect(wire.value_boolean).toBe(true);
+      // The frozen semanticMutation rule forbids changing filter/search/
+      // compare flags once any revision uses a definition. Exercise that
+      // database guard in the disposable lab, without changing its API lane.
+      for (const [definition, searchable] of [
+        [decimal, false],
+        [hiddenNumber, true],
+      ] as const) {
+        await expect(
+          ownerPg!.query(
+            'UPDATE attribute_definition SET searchable=$1 WHERE id=$2::uuid',
+            [searchable, definition.id],
+          ),
+        ).rejects.toMatchObject({ code: '23514', message: 'ATTRIBUTE_IN_USE' });
+      }
+      const definitions = await ownerPg!.query(
+        'SELECT code, searchable FROM attribute_definition WHERE id IN ($1::uuid, $2::uuid) ORDER BY code',
+        [decimal.id, hiddenNumber.id],
+      );
+      expect(definitions.rows).toEqual([
+        { code: 'value_decimal', searchable: true },
+        { code: 'value_hidden_number', searchable: false },
+      ]);
+      await check('0.0000001', [alphaSlug]);
+      await check('345678901234567890.25', []);
+      const flags = await ownerPg!.query(
+        'SELECT code_snapshot,searchable_snapshot FROM product_attribute_value WHERE product_revision_id IN ($1::uuid,$2::uuid) AND code_snapshot IN ($3,$4) ORDER BY code_snapshot,searchable_snapshot',
+        [
+          a.publishedRevisionId,
+          b.publishedRevisionId,
+          'value_decimal',
+          'value_hidden_number',
+        ],
+      );
+      expect(flags.rows).toEqual([
+        { code_snapshot: 'value_decimal', searchable_snapshot: true },
+        { code_snapshot: 'value_decimal', searchable_snapshot: true },
+        { code_snapshot: 'value_hidden_number', searchable_snapshot: false },
+      ]);
+    }, 90_000);
+
+    it('M2-A09: unpublished, pending, historical and archived typed values never enter public q', async () => {
+      const agent = fullActor.agent;
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const category = await makeCategory(agent);
+      const brandSlug = randomSlug('revision-brand');
+      const brandResult = await agent.write(
+        'POST',
+        '/v1/staff/catalog/brands',
+        { slug: brandSlug, name: 'Gamma' },
+      );
+      expect(brandResult.status).toBe(201);
+      const brandId = data(brandResult).id as string;
+      const power = await makeAttribute(
+        agent,
+        category.id,
+        'search_decimal',
+        'DECIMAL',
+        true,
+      );
+      const attrs = (value: string) => [
+        { attributeDefinitionId: power.id, valueType: 'DECIMAL', value },
+      ];
+      const originalSlug = randomSlug('revision-live');
+      const a = await publishProduct(
+        agent,
+        await makeProduct(agent, category.id, {
+          slug: originalSlug,
+          brandId,
+          displayName: 'Sample live',
+          attributes: attrs('271828.1828'),
+        }),
+      );
+      async function check(q: string, visible: boolean) {
+        const params = new URLSearchParams({
+          categorySlug: category.slug!,
+          includeDescendants: 'false',
+          q,
+        });
+        const products = await guest.request(
+          'GET',
+          `/v1/public/catalog/products?${params}`,
+        );
+        const brands = await guest.request(
+          'GET',
+          `/v1/public/catalog/brands?${params}`,
+        );
+        expect(products.status).toBe(200);
+        expect(brands.status).toBe(200);
+        expect
+          .soft(
+            (products.body.data as JsonRecord[]).map((row) => row.slug),
+            `q=${q} products`,
+          )
+          .toEqual(visible ? [originalSlug] : []);
+        expect
+          .soft(
+            (brands.body.data as JsonRecord[]).map((row) => row.slug),
+            `q=${q} brands`,
+          )
+          .toEqual(visible ? [brandSlug] : []);
+      }
+      await check('271828.1828', true);
+      await makeProduct(agent, category.id, {
+        brandId,
+        displayName: 'Sample draft',
+        attributes: attrs('111111.123'),
+      });
+      const pending = await makeProduct(agent, category.id, {
+        brandId,
+        displayName: 'Sample pending',
+        attributes: attrs('222222.123'),
+      });
+      expect(
+        (await submitProduct(agent, await getProduct(agent, pending.id)))
+          .status,
+      ).toBe(200);
+      const archived = await publishProduct(
+        agent,
+        await makeProduct(agent, category.id, {
+          brandId,
+          displayName: 'Sample archived',
+          attributes: attrs('333333.123'),
+        }),
+      );
+      const archival = await agent.write(
+        'POST',
+        `/v1/staff/catalog/products/${archived.id}/archive`,
+        { expectedVersion: archived.version },
+      );
+      expect(archival.status, JSON.stringify(archival.body)).toBe(200);
+      const draftResult = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/products/${a.id}`,
+        {
+          expectedVersion: a.version,
+          baseRevisionId: a.publishedRevisionId,
+          attributes: attrs('444444.123'),
+        },
+      );
+      expect(draftResult.status, JSON.stringify(draftResult.body)).toBe(200);
+      const draft = await getProduct(agent, a.id);
+      const next = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/products/${a.id}`,
+        {
+          expectedVersion: draft.version,
+          baseRevisionId: draft.currentDraftRevisionId,
+          attributes: attrs('314159.2653'),
+        },
+      );
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      for (const q of [
+        '111111.123',
+        '222222.123',
+        '333333.123',
+        '444444.123',
+        '314159.2653',
+      ])
+        await check(q, false);
+      await check('271828.1828', true);
+      const current = await getProduct(agent, a.id);
+      expect((await submitProduct(agent, current)).status).toBe(200);
+      await check('314159.2653', false);
+      await check('271828.1828', true);
+      const published = await reviewPendingProduct(agent, current, 'PUBLISH');
+      expect(published.status, JSON.stringify(published.body)).toBe(200);
+      await check('314159.2653', true);
+      await check('271828.1828', false);
+      for (const q of ['111111.123', '222222.123', '333333.123', '444444.123'])
+        await check(q, false);
+    }, 90_000);
 
     it('CATB-30: unchanged product and collection replacements are audited read-like no-ops', async () => {
       const category = await makeCategory(fullActor.agent);
