@@ -136,6 +136,8 @@ importers:
 
   packages/catalog-client: {}
 
+  packages/content-client: {}
+
   packages/staff-client:
     dependencies:
       openapi-fetch:
