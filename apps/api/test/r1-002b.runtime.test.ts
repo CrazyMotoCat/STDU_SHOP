@@ -32,6 +32,11 @@ import { resolveRateLimitSourceAddress } from '../src/identity/rate-limit.servic
 import { readConfig } from '../src/config.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import {
+  assertRoleAuditCodeParity,
+  repairedRoleAuditCodes,
+  verifyRoleAuditCompatUpgrade,
+} from './legacy-role-audit-compat.helpers.js';
+import {
   assertCat03ContractCodes,
   assertCat03InactiveRuntimeGateInDb,
   assertCat03PermissionRegistrationInDb,
@@ -4988,6 +4993,276 @@ describe.skipIf(
     );
     console.log(
       'PASS A10 native UTC microsecond/UUID keyset: old-ms loss reproduced, exact historic anchor, no missing/duplicate/foreign rows or cursor oracle',
+    );
+  });
+
+  it('Role-audit 14-code compatibility: actual staged populated fourteen-to-fifteen Prisma migration preserves all prior state', async () => {
+    await verifyRoleAuditCompatUpgrade(requireUrl('MIGRATION_DATABASE_URL'));
+  }, 180_000);
+
+  it('Role-audit 14-code compatibility: ordinary explicit synthetic role add/remove co-commits audit without broadening the grant ceiling', async () => {
+    // Fixtures only, no actual role initialization or new automatic grant.
+    // The test actor already holds the exact approved permissions and full
+    // existing administration bundle; the target has only an older code.
+    await assertRoleAuditCodeParity(ownerPg, true);
+    const suffix = randomBytes(5).toString('hex');
+    const repaired = [...repairedRoleAuditCodes].sort();
+    const desired = ['audit.read', ...repaired].sort();
+    const actor = await directFullAdmin(
+      `role-audit-actor-${suffix}@stdu.test`,
+      [
+        {
+          code: `role-audit-actor-${suffix}`,
+          permissions: [...allPermissions, ...repaired],
+        },
+      ],
+    );
+    const target = await directEmployee(
+      `role-audit-target-${suffix}@stdu.test`,
+      [{ code: `role-audit-target-${suffix}`, permissions: ['audit.read'] }],
+    );
+    const partial = await directEmployee(
+      `role-audit-partial-${suffix}@stdu.test`,
+      [
+        {
+          code: `role-audit-partial-${suffix}`,
+          permissions: ['staff.roles.permissions.write'],
+        },
+      ],
+    );
+    const roleId = target.roleIds[0]!;
+    async function loginFixture(fixture: { email: string; password: string }) {
+      await flushRedis();
+      const agent = new StaffAgent();
+      agent.baseUrl = apiUrl;
+      expect((await agent.login(fixture.email, fixture.password)).status).toBe(
+        200,
+      );
+      return agent;
+    }
+    const actorAgent = await loginFixture(actor);
+    const targetAgent = await loginFixture(target);
+    const partialAgent = await loginFixture(partial);
+    const effective = async (agent: StaffAgent) => {
+      const result = await agent.request(
+        'GET',
+        '/v1/staff/auth/me/permissions',
+      );
+      expect(result.status).toBe(200);
+      return result.body.data.permissions;
+    };
+    expect(await effective(actorAgent)).toEqual(
+      [...allPermissions, ...repaired].sort(),
+    );
+    expect(await effective(targetAgent)).toEqual(['audit.read']);
+    expect(await effective(partialAgent)).toEqual([
+      'staff.roles.permissions.write',
+    ]);
+    const roleState = async () => {
+      const role = await ownerDb.role.findUniqueOrThrow({
+        where: { id: roleId },
+        include: { permissions: { include: { permission: true } } },
+      });
+      return {
+        version: role.version,
+        permissions: role.permissions.map((row) => row.permission.code).sort(),
+      };
+    };
+    const targetAuthVersion = async () =>
+      (
+        await ownerDb.staffUser.findUniqueOrThrow({
+          where: { id: target.id },
+          select: { authVersion: true },
+        })
+      ).authVersion;
+    const initialAuth = await targetAuthVersion();
+    const targetSessions = async () =>
+      ownerDb.staffSession.findMany({
+        where: { staffUserId: target.id },
+        orderBy: { id: 'asc' },
+        select: { id: true, revokedAt: true, revocationReason: true },
+      });
+    const beforeSessions = await targetSessions();
+    expect(beforeSessions).toHaveLength(1);
+    expect(beforeSessions[0]?.revokedAt).toBeNull();
+    expect(await roleState()).toEqual({
+      version: 1,
+      permissions: ['audit.read'],
+    });
+    const rolePath = `/v1/staff/roles/${roleId}/permissions`;
+    type AuditWitness = {
+      id: string;
+      action: string;
+      actorUserId: string;
+      entityType: string;
+      entityId: string;
+      outcome: string;
+      reasonCode: string;
+      requestId: string;
+      changes: Record<string, unknown>;
+    };
+    async function actualRoleAudit(
+      requestId: string,
+      added: string[],
+      removed: string[],
+    ) {
+      const rows = await ownerPg.query<AuditWitness>(
+        `SELECT id::text,action,actor_user_id::text AS "actorUserId",entity_type AS "entityType",entity_id::text AS "entityId",outcome,reason_code AS "reasonCode",request_id::text AS "requestId",changes
+         FROM audit_event WHERE request_id=$1::uuid AND action='staff.role.permissions.changed'`,
+        [requestId],
+      );
+      expect(rows.rows).toHaveLength(1);
+      expect(rows.rows[0]).toEqual({
+        id: expect.any(String),
+        action: 'staff.role.permissions.changed',
+        actorUserId: actor.id,
+        entityType: 'Role',
+        entityId: roleId,
+        outcome: 'SUCCESS',
+        reasonCode: 'ROLE_PERMISSIONS_CHANGED',
+        requestId,
+        changes: {
+          roleId,
+          addedPermissions: added,
+          removedPermissions: removed,
+          affectedUserCount: 1,
+        },
+      });
+      const sessionAudit = await ownerPg.query(
+        `SELECT actor_user_id::text AS actor,entity_id::text AS entity,outcome,reason_code AS reason,changes FROM audit_event WHERE request_id=$1::uuid AND action='staff.sessions.revoked'`,
+        [requestId],
+      );
+      expect(sessionAudit.rows).toEqual([
+        {
+          actor: actor.id,
+          entity: target.id,
+          outcome: 'SUCCESS',
+          reason: 'ROLE_PERMISSIONS_CHANGED',
+          changes: { targetUserId: target.id, count: 1 },
+        },
+      ]);
+      return rows.rows[0]!;
+    }
+    const added = await actorAgent.write('PUT', rolePath, {
+      expectedVersion: 1,
+      permissions: desired,
+    });
+    expect(added.status).toBe(200);
+    expect(added.body.data).toEqual({ id: roleId, version: 2 });
+    expect(await roleState()).toEqual({ version: 2, permissions: desired });
+    expect(await targetAuthVersion()).toBe(initialAuth + 1);
+    expect(await targetSessions()).toEqual([
+      {
+        id: beforeSessions[0]!.id,
+        revokedAt: expect.any(Date),
+        revocationReason: 'ROLE_PERMISSIONS_CHANGED',
+      },
+    ]);
+    const addAudit = await actualRoleAudit(
+      added.headers.get('x-request-id')!,
+      repaired,
+      [],
+    );
+    expect((await targetAgent.request('GET', '/v1/staff/auth/me')).status).toBe(
+      401,
+    );
+    targetAgent.cookies.delete('stdu_staff_dev');
+    await flushRedis();
+    expect(
+      (await targetAgent.login(target.email, target.password)).status,
+    ).toBe(200);
+    expect(await effective(targetAgent)).toEqual(desired);
+    const active = await targetSessions();
+    expect(active).toHaveLength(2);
+    expect(active.filter((row) => row.revokedAt === null)).toHaveLength(1);
+
+    const removed = await actorAgent.write('PUT', rolePath, {
+      expectedVersion: 2,
+      permissions: ['audit.read'],
+    });
+    expect(removed.status).toBe(200);
+    expect(removed.body.data).toEqual({ id: roleId, version: 3 });
+    expect(await roleState()).toEqual({
+      version: 3,
+      permissions: ['audit.read'],
+    });
+    expect(await targetAuthVersion()).toBe(initialAuth + 2);
+    const revoked = await targetSessions();
+    expect(revoked).toHaveLength(2);
+    expect(
+      revoked.every(
+        (row) =>
+          row.revokedAt !== null &&
+          row.revocationReason === 'ROLE_PERMISSIONS_CHANGED',
+      ),
+    ).toBe(true);
+    const removeAudit = await actualRoleAudit(
+      removed.headers.get('x-request-id')!,
+      [],
+      repaired,
+    );
+    expect((await targetAgent.request('GET', '/v1/staff/auth/me')).status).toBe(
+      401,
+    );
+    targetAgent.cookies.delete('stdu_staff_dev');
+    await flushRedis();
+    expect(
+      (await targetAgent.login(target.email, target.password)).status,
+    ).toBe(200);
+    expect(await effective(targetAgent)).toEqual(['audit.read']);
+
+    // A caller lacking the requested domain code still cannot add it. An
+    // unregistered code is rejected before any data mutation; the repair is
+    // only audit vocabulary and not a grant-ceiling/authorization change.
+    const stableRole = await roleState();
+    const stableAuth = await targetAuthVersion();
+    const stableSessions = await targetSessions();
+    const denied = await partialAgent.write('PUT', rolePath, {
+      expectedVersion: 3,
+      permissions: ['audit.read', 'suppliers.read'],
+    });
+    expect(denied.status).toBe(403);
+    expect(denied.body.code).toBe('GRANT_CEILING_EXCEEDED');
+    expect(
+      (
+        await ownerPg.query(
+          `SELECT actor_user_id::text AS actor,outcome,reason_code AS reason FROM audit_event WHERE request_id=$1::uuid AND action='staff.role.permissions.changed'`,
+          [denied.headers.get('x-request-id')!],
+        )
+      ).rows,
+    ).toEqual([
+      {
+        actor: partial.id,
+        outcome: 'DENIED',
+        reason: 'GRANT_CEILING_EXCEEDED',
+      },
+    ]);
+    const unknown = await actorAgent.write('PUT', rolePath, {
+      expectedVersion: 3,
+      permissions: ['audit.read', 'suppliers.not.approved'],
+    });
+    expect(unknown.status).toBe(400);
+    expect(unknown.body.code).toBe('VALIDATION_ERROR');
+    expect(await roleState()).toEqual(stableRole);
+    expect(await targetAuthVersion()).toBe(stableAuth);
+    expect(await targetSessions()).toEqual(stableSessions);
+    expect(await effective(actorAgent)).toEqual(
+      [...allPermissions, ...repaired].sort(),
+    );
+    expect(await effective(targetAgent)).toEqual(['audit.read']);
+
+    // The approved A02 administrative projection returns these exact admin
+    // role events; it does not turn them into domain read permission or data.
+    const response = await fetch(new URL('/v1/staff/audit?limit=100', apiUrl), {
+      headers: { Origin: origin, Cookie: actorAgent.cookieHeader() },
+    });
+    actorAgent.remember(response);
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { data: AuditWitness[] };
+    for (const event of [addAudit, removeAudit])
+      expect(body.data).toContainEqual(expect.objectContaining(event));
+    console.log(
+      'PASS role-audit compat actual authorized PUT add/remove: 14 exact codes, co-committed audit and session invalidation, old permission preserved, grant ceiling and unknown-code denial unchanged',
     );
   });
 });

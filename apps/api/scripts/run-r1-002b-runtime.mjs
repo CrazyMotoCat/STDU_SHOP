@@ -583,6 +583,7 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
         '20261227160000_cat03_compat_floor',
         '20261227161000_cat03_document_domain',
         '20261227162000_cat03_runtime_gate',
+        '20261227190000_staff_role_audit_permission_compat',
       ].join('\0') ||
     before.rows.some((row) => row.finished_at === null) ||
     sentinel.rows[0]?.payload !== 'must-survive-migration' ||
