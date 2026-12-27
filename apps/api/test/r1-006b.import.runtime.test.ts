@@ -9,7 +9,12 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { chromium, type Browser, type Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright';
 import { generate as generateCertificate } from 'selfsigned';
 import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { IdentityCrypto } from '../src/identity/crypto.js';
@@ -906,16 +911,26 @@ afterAll(async () => {
   await ownerDb?.$disconnect();
 }, 30_000);
 
+// Separate browser contexts share one test login so the session limit does
+// not evict the independent API client that owns the uploads.
+let editorState:
+  Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
 async function openEditor() {
   browser ??= await chromium.launch({ headless: true });
-  const context = await browser.newContext({ ignoreHTTPSErrors: true });
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    storageState: editorState,
+  });
   const tab = await context.newPage();
   tab.setDefaultTimeout(15000);
   await tab.goto(webOrigin + '/staff/catalog/imports');
-  await tab.getByLabel('Email').fill(adminEmail);
-  await tab.getByLabel('Пароль').fill(adminPassword);
-  await tab.getByRole('button', { name: 'Войти' }).click();
+  if (!editorState) {
+    await tab.getByLabel('Email').fill(adminEmail);
+    await tab.getByLabel('Пароль').fill(adminPassword);
+    await tab.getByRole('button', { name: 'Войти' }).click();
+  }
   await tab.getByRole('heading', { name: 'Ручной импорт' }).waitFor();
+  editorState = await context.storageState();
   return tab;
 }
 
