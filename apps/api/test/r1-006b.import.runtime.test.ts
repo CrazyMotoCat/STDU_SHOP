@@ -2004,20 +2004,31 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       assert.equal(data<{ id: string }>(replay).id, run.id);
       await a01Check(admin, key, a01Csv, replay);
       // Missing/corrupt reads do not delete, recreate or falsely confirm a run.
-      const storage = app!.get(PrivateFileStorage);
-      const realOpen = storage.open.bind(storage);
+      // Each Nest module may own a distinct storage provider instance. Intercept
+      // the actual method on all instances, only for this exact synthetic key.
+      const realOpen = PrivateFileStorage.prototype.open;
       for (const mode of ['unavailable', 'mismatch']) {
+        let interceptedReads = 0;
         const spy = vi
-          .spyOn(storage, 'open')
-          .mockImplementation(async (storageKey) => {
+          .spyOn(PrivateFileStorage.prototype, 'open')
+          .mockImplementation(async function (
+            this: PrivateFileStorage,
+            storageKey,
+          ) {
             if (storageKey !== run.sourceFileVersion.storageKey)
-              return realOpen(storageKey);
+              return realOpen.call(this, storageKey);
+            interceptedReads++;
             if (mode === 'unavailable')
               throw new Error('TEST storage unavailable');
             return Readable.from([Buffer.alloc(a01Csv.length, 0x41)]);
           });
         try {
           const failure = await a01Upload(admin, key, a01Csv, 'CSV');
+          assert.equal(
+            interceptedReads,
+            1,
+            'Actual import storage read must be intercepted',
+          );
           assert.equal(failure.status, 503, JSON.stringify(failure.body));
           assert.equal(failure.body.code, 'DEPENDENCY_UNAVAILABLE');
         } finally {
