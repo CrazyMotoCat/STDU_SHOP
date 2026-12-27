@@ -198,9 +198,11 @@ export async function assertCatalogDirectoryUi(
       const characteristic = first.getByLabel('Характеристика', {
         exact: true,
       });
-      assert.ok(
-        await characteristic.evaluate((el) => el === document.activeElement),
-      );
+      // The form requests focus in the next animation frame after adding a row.
+      await characteristic.and(page.locator(':focus')).waitFor({
+        state: 'visible',
+        timeout: 5000,
+      });
       await characteristic.selectOption('designation');
       const operator = first.getByLabel('Условие', { exact: true });
       assert.deepEqual(
@@ -277,17 +279,43 @@ export async function assertCatalogDirectoryUi(
       const apply = technical.getByRole('button', {
         name: /Применить фильтры/,
       });
-      await apply.click();
-      await technical
+      const invalid = fourth.getByLabel('Значение', { exact: true });
+      const validationAlert = technical
         .getByRole('alert')
-        .filter({ hasText: /целое число/ })
-        .waitFor();
-      assert.ok(
-        await fourth
-          .getByLabel('Значение', { exact: true })
-          .evaluate((el) => el === document.activeElement),
-      );
-      await fourth.getByLabel('Значение', { exact: true }).fill('006');
+        .filter({ hasText: /целое число/ });
+      const unappliedUrl = page.url();
+      const assertInvalidInteger = async () => {
+        await validationAlert.waitFor();
+        // The alert may be committed before the next animation-frame focus
+        // callback. Wait for the exact focused control, not merely its
+        // presence or a one-shot snapshot after the alert.
+        await invalid.and(page.locator(':focus')).waitFor({
+          state: 'visible',
+          timeout: 5000,
+        });
+        assert.equal(await invalid.getAttribute('aria-invalid'), 'true');
+        assert.equal(
+          await validationAlert.getAttribute('id'),
+          'technical-error',
+        );
+        assert.equal(
+          await invalid.getAttribute('aria-describedby'),
+          'technical-error',
+        );
+        assert.equal(await invalid.inputValue(), '1,5');
+        assert.equal(page.url(), unappliedUrl);
+      };
+      await apply.click();
+      await assertInvalidInteger();
+      // Repeat via keyboard from the apply button, not the already-focused
+      // input. The existing alert must not mask a lost focus transfer.
+      await apply.focus();
+      assert.ok(await apply.evaluate((el) => el === document.activeElement));
+      await page.keyboard.press('Enter');
+      await assertInvalidInteger();
+      await invalid.fill('006');
+      await validationAlert.waitFor({ state: 'hidden' });
+      assert.equal(await invalid.getAttribute('aria-invalid'), 'false');
       await noOverflow();
       assert.ok(
         await technical
