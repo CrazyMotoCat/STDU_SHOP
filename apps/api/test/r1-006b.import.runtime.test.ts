@@ -2567,4 +2567,85 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       }
     },
   );
+  it.skipIf(!runtimeEnabled)(
+    'M2-ADMIN-01: an invalid CSV or XLSX row retains its decision history without creating a product',
+    async () => {
+      const tab = await openEditor();
+      const reader = await makeReadOnlyActor();
+      const revisionCount = await db.catalogProductRevision.count();
+      try {
+        for (const ext of ['csv', 'xlsx']) {
+          const name = 'issues-' + randomUUID() + '.' + ext;
+          const uploaded =
+            ext === 'csv'
+              ? await q004Upload(
+                  Buffer.from('Name;SKU\n;PART-1\n'),
+                  name,
+                  'text/csv',
+                  { csvEncoding: 'UTF-8', csvDelimiter: ';' },
+                )
+              : await q004Upload(
+                  workbookWithSheets([
+                    '<row r="1">' +
+                      q004CellXml('A1', q004Text('Name')) +
+                      q004CellXml('B1', q004Text('SKU')) +
+                      '</row>' +
+                      '<row r="2">' +
+                      q004CellXml('B2', q004Text('PART-1')) +
+                      '</row>',
+                  ]),
+                  name,
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                );
+          assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+          const run = data<{ id: string; version: number }>(uploaded);
+          await q004SetMapping(
+            run.id,
+            run.version,
+            [
+              { columnIndex: 0, target: 'displayName' },
+              { columnIndex: 1, target: 'originalPartNumber' },
+            ],
+            { categoryId, brandId },
+          );
+          const path = '/v1/staff/catalog/imports/' + run.id;
+          const preview = await admin.agent.write(
+            'POST',
+            path + '/preview',
+            {},
+          );
+          assert.equal(preview.status, 200, JSON.stringify(preview.body));
+          await tab.reload();
+          await tab.getByRole('button', { name: new RegExp(name) }).click();
+          const invalid = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REQUIRED' });
+          await invalid.getByText('INVALID', { exact: true }).waitFor();
+          assert.equal(await invalid.getByText('Создать DRAFT').count(), 0);
+          await invalid.getByRole('button', { name: 'Отложить' }).click();
+          const held = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'HELD' });
+          await held.getByText('История решений').click();
+          await held.getByText(/HOLD → HELD/).waitFor();
+          const row = await db.catalogImportRow.findFirstOrThrow({
+            where: { importRunId: run.id, sourceRowNumber: 2 },
+          });
+          const history = path + '/rows/' + row.id + '/history';
+          assert.equal((await apiAgent().request('GET', history)).status, 401);
+          assert.equal(
+            (await reader.agent.request('GET', history)).status,
+            404,
+          );
+          assert.equal(
+            (await reader.agent.write('POST', path + '/preview', {})).status,
+            403,
+          );
+          assert.equal(await db.catalogProductRevision.count(), revisionCount);
+        }
+      } finally {
+        await tab.context().close();
+      }
+    },
+  );
 });
