@@ -9,6 +9,60 @@ const read = (path) =>
   );
 const original = read('docs/ci/legacy-ci.yml.txt');
 const full = read('.github/workflows/ci-full.yml');
+const fast = read('.github/workflows/ci-fast.yml');
+const fastBundle = read('scripts/ci/contracts.sh');
+const lines = (...v) => v.join('\n') + '\n';
+const checkoutPin = lines(
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+);
+const policyAndHygiene = lines(
+  '      - name: CI policy tests and diff hygiene',
+  '        env:',
+  '          CI_DIFF_BASE: ${{ needs.plan.outputs.base || github.event.before || github.sha }}',
+  '        run: |',
+  '          node --test scripts/ci/*.node.mjs',
+  '          node scripts/ci/hygiene.mjs',
+);
+const visCatProof = lines(
+  '      - name: VIS-CAT synthetic offline proof',
+  '        env:',
+  '          CI_DIFF_BASE: ${{ needs.plan.outputs.base || github.event.before || github.sha }}',
+  '        run: |',
+  '          if git cat-file -e "$CI_DIFF_BASE^{commit}" &&',
+  '             git diff --quiet "$CI_DIFF_BASE" HEAD -- experiments/vis-cat-media-proof experiments/vis-cat-02b experiments/vis-cat-02c; then',
+  '            exit 0',
+  '          fi',
+  '          test -f experiments/vis-cat-media-proof/run_offline.py || exit 0',
+  '          proof_python="$RUNNER_TEMP/vis-cat-proof/bin/python"',
+  '          uv venv "$RUNNER_TEMP/vis-cat-proof" --python 3.14.3',
+  '          uv pip install --python "$proof_python" --require-hashes --only-binary :all: -r experiments/vis-cat-02b/requirements.txt',
+  '          "$proof_python" -B experiments/vis-cat-media-proof/run_offline.py',
+);
+const cat03Acceptance = lines(
+  '      - name: Frozen CAT-03 V2 contract and isolated route inventory',
+  '        run: pnpm cat03:check',
+);
+const catalogTrace = lines(
+  '      - name: R1-004B frozen contract trace',
+  '        run: node .agent/tasks/R1-004B/verify-contract-lock.mjs',
+);
+function replaceOnce(source, before, after) {
+  assert.equal(
+    source.split(before).length,
+    2,
+    'expected a unique exact anchor',
+  );
+  return source.replace(before, after);
+}
+function section(source, start, end) {
+  assert.equal(source.split(start).length, 2, 'expected a unique start');
+  assert.equal(source.split(end).length, 2, 'expected a unique end');
+  const a = source.indexOf(start) + start.length;
+  const b = source.indexOf(end);
+  assert(a < b, 'expected ordered section boundaries');
+  return source.slice(a, b).trimEnd();
+}
 const ingestionAcceptance = [
   '      - name: R1-008B isolated supplier ingestion recovery and staff HTTP',
   '        run: |',
@@ -35,25 +89,120 @@ test('the redundant legacy workflow is retired', () => {
     false,
   );
 });
-test('FULL retains every original step in order, including commands, env, cleanup', () => {
-  const originalSteps = original.slice(original.indexOf('    steps:'));
-  const newSteps = full.slice(
-    full.indexOf('    steps:', full.indexOf('\n  full:')),
-    full.indexOf('\n  merge-gate:'),
+// Extend the frozen legacy job at exact, unique anchors. Do not normalize
+// away arbitrary workflow text: every prior command, env, action, step order,
+// cleanup and the already-approved additions still have to match literally.
+function expectedFullJob() {
+  const anchor = '  quality-and-integration:\n';
+  assert.equal(original.split(anchor).length, 2);
+  let expected = original.slice(original.indexOf(anchor) + anchor.length);
+  const depth = '          fetch-depth: 0\n';
+  expected = replaceOnce(expected, depth, depth + checkoutPin);
+  const toolchain = '      - run: pnpm toolchain:check\n';
+  expected = replaceOnce(
+    expected,
+    toolchain,
+    policyAndHygiene + visCatProof + toolchain,
   );
-  const normalized = newSteps
-    .replace(
-      '          ref: ${{ github.sha }}\n          persist-credentials: false\n',
-      '',
-    )
-    .replace(
-      / {6}- name: CI policy tests and diff hygiene\n[\s\S]*?(?= {6}- run: pnpm toolchain:check)/,
-      '',
-    )
-    .replace(ingestionAcceptance, '')
-    .replace(reviewAcceptance, '')
-    .replace(createAcceptance, '');
-  assert.equal(normalized.trimEnd(), originalSteps.trimEnd());
+  expected = replaceOnce(
+    expected,
+    catalogTrace,
+    cat03Acceptance + catalogTrace,
+  );
+  const inquiry =
+    '      - name: R1-010B disposable PostgreSQL, Redis and inquiry HTTP acceptance\n';
+  expected = replaceOnce(
+    expected,
+    inquiry,
+    ingestionAcceptance + reviewAcceptance + createAcceptance + inquiry,
+  );
+  return (
+    lines(
+      '    name: FULL CI',
+      '    needs: plan',
+      "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    ) + expected
+  ).trimEnd();
+}
+function assertFullCoverage(workflow) {
+  assert.equal(workflow.split('pnpm cat03:check').length, 2);
+  assert.equal(
+    section(workflow, '\n  full:\n', '\n  merge-gate:'),
+    expectedFullJob(),
+  );
+}
+test('FULL retains every original step, env and cleanup in exact order plus the mandatory CAT-03 step', () => {
+  assertFullCoverage(full);
+});
+test('FULL rejects a missing, duplicate, altered, skipped or moved CAT-03 step', () => {
+  const mutations = [
+    [cat03Acceptance, ''],
+    [cat03Acceptance, cat03Acceptance + cat03Acceptance],
+    [
+      cat03Acceptance,
+      cat03Acceptance.replace('pnpm cat03:check', 'pnpm cat03:check || true'),
+    ],
+    [
+      cat03Acceptance,
+      cat03Acceptance.replace(
+        '        run:',
+        '        if: false\n        run:',
+      ),
+    ],
+    [
+      cat03Acceptance,
+      cat03Acceptance.replace(
+        '        run:',
+        '        continue-on-error: true\n        run:',
+      ),
+    ],
+    [cat03Acceptance + catalogTrace, catalogTrace + cat03Acceptance],
+    [
+      '        run: node scripts/ci/classify-changes.mjs\n',
+      '        run: node scripts/ci/classify-changes.mjs\n' + cat03Acceptance,
+    ],
+  ];
+  for (const [before, after] of mutations) {
+    const changed = replaceOnce(full, before, after);
+    assert.throws(() => assertFullCoverage(changed));
+  }
+});
+test('FULL rejects removing, adding, altering or moving old steps, env, and cleanup', () => {
+  const mutations = [
+    ['      - run: pnpm db:validate\n', ''],
+    [
+      '      - run: pnpm db:validate\n',
+      '      - run: pnpm db:validate\n      - run: echo unexpected\n',
+    ],
+    [
+      '      - run: pnpm db:validate\n      - run: pnpm lint\n',
+      '      - run: pnpm lint\n      - run: pnpm db:validate\n',
+    ],
+    ['      - run: pnpm lint\n', '      - run: pnpm lint || true\n'],
+    [
+      "      NEXT_TELEMETRY_DISABLED: '1'\n",
+      "      NEXT_TELEMETRY_DISABLED: '0'\n",
+    ],
+    ['          pnpm install --frozen-lockfile\n', '          pnpm install\n'],
+    [
+      lines('        if: always()', '        run: pnpm compose:stop'),
+      '        run: pnpm compose:stop\n',
+    ],
+    [
+      policyAndHygiene,
+      policyAndHygiene.replace(
+        'node --test scripts/ci/*.node.mjs',
+        'echo skip',
+      ),
+    ],
+    [visCatProof, ''],
+    [ingestionAcceptance, ''],
+    [reviewAcceptance + createAcceptance, createAcceptance + reviewAcceptance],
+  ];
+  for (const [before, after] of mutations) {
+    const changed = replaceOnce(full, before, after);
+    assert.throws(() => assertFullCoverage(changed));
+  }
 });
 test('FULL runs the R1-008B contract and isolated recovery suite', () => {
   assert.equal(full.split(ingestionAcceptance).length, 2);
@@ -101,7 +250,7 @@ test('manual FULL cannot emit the PR required merge-gate context', () => {
   );
 });
 
-test('FAST contract bundle retains every original contract and lock command', () => {
+function expectedFastBundle() {
   const block = original.slice(
     original.indexOf('      - name: Frozen R1-002'),
     original.indexOf('      - name: R1-004B isolated schema'),
@@ -112,21 +261,117 @@ test('FAST contract bundle retains every original contract and lock command', ()
       commands.push(line.slice(13));
     else if (line.startsWith('          ')) commands.push(line.slice(10));
   }
-  const fastCommands = read('scripts/ci/contracts.sh')
-    .split('\n')
-    .slice(2)
-    .join('\n')
-    .trimEnd();
-  assert.equal(fastCommands, commands.join('\n'));
+  return lines(
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    ...commands,
+    'pnpm cat03:check',
+  ).trimEnd();
+}
+function assertFastBundle(bundle) {
+  assert.equal(bundle.trimEnd(), expectedFastBundle());
+}
+test('FAST retains every original contract and lock command plus exactly one mandatory CAT-03 check', () => {
+  assertFastBundle(fastBundle);
 });
-
-test('FAST contract lock checks have complete Git history', () => {
-  const fast = read('.github/workflows/ci-fast.yml');
-  const contracts = fast.slice(
-    fast.indexOf('\n  contracts:'),
-    fast.indexOf('\n  fast-gate:'),
+test('FAST rejects missing, duplicate, changed, moved or fail-open CAT-03, and changes to prior commands', () => {
+  const cat03 = 'pnpm cat03:check\n';
+  const lock = 'node .agent/tasks/R1-004B/verify-contract-lock.mjs\n';
+  const mutations = [
+    [cat03, ''],
+    [cat03, cat03 + cat03],
+    [cat03, 'pnpm cat03:check || true\n'],
+    [lock + cat03, cat03 + lock],
+    ['set -euo pipefail\n', 'set +e\n'],
+    [lock, ''],
+    ['pnpm contract:check\n', 'pnpm contract:check || true\n'],
+    [
+      'pnpm contract:check\npnpm contract:test\n',
+      'pnpm contract:test\npnpm contract:check\n',
+    ],
+    ['pnpm contract:test\n', 'pnpm contract:test\necho unexpected\n'],
+  ];
+  for (const [before, after] of mutations) {
+    const changed = replaceOnce(fastBundle, before, after);
+    assert.throws(() => assertFastBundle(changed));
+  }
+});
+// Assert the bundle is actually required, not just present in a repository file.
+const fastContractsJob = lines(
+  '    name: Frozen contracts',
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 10',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          fetch-depth: 0',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: ./.github/actions/ci-setup',
+  '      - run: pnpm db:validate',
+  '      - run: bash scripts/ci/contracts.sh',
+).trimEnd();
+const fastRequiredGate = lines(
+  '    name: FAST CI',
+  '    if: ${{ always() }}',
+  '    needs: [javascript, python, contracts]',
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 5',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+  '        with:',
+  '          node-version-file: .node-version',
+  '      - name: Require every FAST component',
+  '        env:',
+  '          FAST_RESULTS: \'{"javascript":"${{ needs.javascript.result }}","python":"${{ needs.python.result }}","contracts":"${{ needs.contracts.result }}"}\'',
+  '        run: node scripts/ci/merge-gate.mjs --fast',
+).trimEnd();
+function assertFastWorkflow(workflow) {
+  const gateAnchor = '\n  fast-gate:\n';
+  assert.equal(
+    section(workflow, '\n  contracts:\n', gateAnchor),
+    fastContractsJob,
   );
-  assert(contracts.includes('fetch-depth: 0'));
+  assert.equal(
+    workflow.slice(workflow.indexOf(gateAnchor) + gateAnchor.length).trimEnd(),
+    fastRequiredGate,
+  );
+}
+test('FAST contract job has complete history and must run the bundle for its required gate', () => {
+  assertFastWorkflow(fast);
+});
+test('FAST rejects skipping the contracts job, bundle or required gate dependency', () => {
+  const mutations = [
+    ['      - run: bash scripts/ci/contracts.sh\n', ''],
+    [
+      '      - run: bash scripts/ci/contracts.sh\n',
+      '      - run: bash scripts/ci/contracts.sh || true\n',
+    ],
+    [
+      '    name: Frozen contracts\n',
+      '    name: Frozen contracts\n    if: false\n',
+    ],
+    [
+      '    needs: [javascript, python, contracts]\n',
+      '    needs: [javascript, python]\n',
+    ],
+    [
+      '    needs: [javascript, python, contracts]\n',
+      '    needs: [javascript, python, contracts]\n    continue-on-error: true\n',
+    ],
+    [
+      '        run: node scripts/ci/merge-gate.mjs --fast\n',
+      '        run: node scripts/ci/merge-gate.mjs --fast || true\n',
+    ],
+  ];
+  for (const [before, after] of mutations) {
+    const changed = replaceOnce(fast, before, after);
+    assert.throws(() => assertFastWorkflow(changed));
+  }
 });
 
 test('FULL is cancellable while failed planning still requests full acceptance', () => {
