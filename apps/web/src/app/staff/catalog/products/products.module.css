@@ -129,3 +129,10 @@
     max-height: 14rem;
   }
 }
+
+.mediaList {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 24px;
+  overflow-wrap: anywhere;
+}

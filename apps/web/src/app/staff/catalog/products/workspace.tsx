@@ -19,6 +19,7 @@ import {
   type Revision,
 } from './api';
 import ProductEditor, { LocalDraft, type DraftInput } from './editor';
+import ProductMediaEditor from './media-editor';
 import styles from '../imports/workspace.module.css';
 import layout from './products.module.css';
 
@@ -113,11 +114,13 @@ export default function CatalogProductsWorkspace() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
+  const [mediaDirty, setMediaDirty] = useState(false);
   const [latest, setLatest] = useState<Detail | null>(null);
   const [conflict, setConflict] = useState(false);
   const [localCopy, setLocalCopy] = useState<DraftInput | null>(null);
   const [editorReset, setEditorReset] = useState(0);
-  const hasLocalChanges = dirty || Boolean(localCopy) || Boolean(reason.trim());
+  const hasLocalChanges =
+    dirty || mediaDirty || Boolean(localCopy) || Boolean(reason.trim());
 
   function confirmDiscard() {
     return (
@@ -229,6 +232,7 @@ export default function CatalogProductsWorkspace() {
     setCopy(null);
     setReason('');
     setDirty(false);
+    setMediaDirty(false);
     setLatest(null);
     setConflict(false);
     setLocalCopy(null);
@@ -277,7 +281,7 @@ export default function CatalogProductsWorkspace() {
 
   async function command(
     path: string,
-    method: 'POST' | 'PATCH',
+    method: 'POST' | 'PATCH' | 'PUT',
     data: unknown,
     message: string,
   ) {
@@ -288,7 +292,7 @@ export default function CatalogProductsWorkspace() {
         data,
       ).catch((error: unknown) => {
         if (
-          method === 'PATCH' &&
+          method !== 'POST' &&
           error instanceof RequestError &&
           error.status === 409
         ) {
@@ -673,7 +677,7 @@ export default function CatalogProductsWorkspace() {
                       revision={base}
                       categories={categories}
                       brands={brands}
-                      busy={locked}
+                      busy={locked || mediaDirty}
                       save={(data) => {
                         if (
                           localCopy &&
@@ -692,6 +696,27 @@ export default function CatalogProductsWorkspace() {
                     />
                   </details>
                 )}
+                {draft &&
+                  !pending &&
+                  can('files.metadata.read') &&
+                  can('catalog.products.media.write') && (
+                    <ProductMediaEditor
+                      key={editorReset}
+                      path={catalog + '/products/' + selected.id + '/media'}
+                      disabled={
+                        locked || dirty || Boolean(localCopy) || conflict
+                      }
+                      onDirty={setMediaDirty}
+                      save={(items) =>
+                        void command(
+                          '/' + selected.id + '/media',
+                          'PUT',
+                          { expectedVersion: selected.version, items },
+                          'Обложка и порядок фото сохранены в черновике.',
+                        )
+                      }
+                    />
+                  )}
                 <div className={layout.actions}>
                   {draft &&
                     !pending &&
