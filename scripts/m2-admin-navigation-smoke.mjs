@@ -99,6 +99,20 @@ try {
           meta: { nextCursor: null },
         },
       });
+    if (path.endsWith('/me'))
+      return route.fulfill({
+        status,
+        json: {
+          data: {
+            id: '10000000-0000-4000-8000-000000000001',
+            email: 'synthetic@example.invalid',
+            displayName: 'Учебный сотрудник',
+            state: 'ACTIVE',
+            passwordChangeRequired: false,
+          },
+          meta: { requestId: '00000000-0000-4000-8000-000000000001' },
+        },
+      });
     const data = path.endsWith('/book')
       ? workbook
       : path.endsWith('/permissions')
@@ -118,7 +132,10 @@ try {
             passwordChangeRequired: false,
           }
         : path.endsWith('/csrf')
-          ? { token: 'fixture' }
+          ? {
+              token: Buffer.alloc(32, 1).toString('base64url'),
+              context: 'STAFF',
+            }
           : path.endsWith('/imports')
             ? [run, workbook, paged]
             : path.endsWith('/demo')
@@ -156,7 +173,12 @@ try {
                     : [];
     return route.fulfill({
       status,
-      json: { data, meta: { nextCursor: null } },
+      json: {
+        data,
+        meta: path.endsWith('/csrf')
+          ? { requestId: '00000000-0000-4000-8000-000000000001' }
+          : { nextCursor: null },
+      },
     });
   });
   let accept = false,
