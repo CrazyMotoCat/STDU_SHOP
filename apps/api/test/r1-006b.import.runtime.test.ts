@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
-import { resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
@@ -19,6 +21,11 @@ import { generate as generateCertificate } from 'selfsigned';
 import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { IdentityCrypto } from '../src/identity/crypto.js';
 import { createApiApp } from '../src/app.factory.js';
+import {
+  DATABASE,
+  type PrismaDatabase,
+} from '../src/database/database.module.js';
+import { PrivateFileStorage } from '../src/storage/private-file-storage.js';
 
 type JsonRecord = Record<string, unknown>;
 type ApiResult = { status: number; body: JsonRecord; headers: Headers };
@@ -1749,6 +1756,471 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       );
     },
     30_000,
+  );
+
+  // A01 fault injection is limited to the exact existing disposable runtime
+  // harness, with verified local endpoints and its persistent sentinel.
+  async function a01Disposable() {
+    const own = new URL(ownerDatabaseUrl),
+      runtime = new URL(runtimeDatabaseUrl);
+    for (const [url, role] of [
+      [own, 'postgres'],
+      [runtime, 'stdu_runtime'],
+    ] as const) {
+      assert.equal(url.hostname, '127.0.0.1');
+      assert.equal(url.username, role);
+      assert(Number(url.port) > 1024 && Number(url.port) !== 5432);
+      assert.match(url.pathname, /^\/stdu_r1_006b_test(?:_[0-9a-f]{16})?$/);
+    }
+    assert.equal(own.port, runtime.port);
+    assert.equal(own.pathname, runtime.pathname);
+    const redis = new URL(process.env.REDIS_URL!);
+    assert.equal(redis.hostname, '127.0.0.1');
+    assert(Number(redis.port) > 1024 && Number(redis.port) !== 6379);
+    const parser = new URL(process.env.INGESTION_INTERNAL_URL!);
+    assert.equal(parser.hostname, '127.0.0.1');
+    const marker = await ownerDb.$queryRaw<
+      { value: string; database: string; role: string }[]
+    >`
+      SELECT value,current_database()::text AS database,current_user::text AS role FROM r1_006b_runtime_sentinel.marker WHERE key='preserved'
+    `;
+    assert.deepEqual(marker, [
+      {
+        value: 'no volume or migration cleanup',
+        database: own.pathname.slice(1),
+        role: 'postgres',
+      },
+    ]);
+    const root = resolve(process.env.FILE_STORAGE_ROOT!);
+    assert(basename(root).startsWith('stdu-r1-006b-private-files-'));
+    const meta = await lstat(root);
+    assert(meta.isDirectory() && !meta.isSymbolicLink());
+    assert.equal(resolve(await realpath(root)), root);
+    return root;
+  }
+  const a01Csv = Buffer.from('Name;Part\nSynthetic A01;A01-CSV\n', 'utf8');
+  const a01Mime =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const a01Hash = (bytes: Buffer) =>
+    createHash('sha256').update(bytes).digest();
+  function a01Form(bytes: Buffer, format: 'CSV' | 'XLSX') {
+    const form = new FormData();
+    form.set(
+      'file',
+      new Blob([new Uint8Array(bytes)], {
+        type: format === 'CSV' ? 'text/csv' : a01Mime,
+      }),
+      format === 'CSV' ? 'a01-source.csv' : 'a01-source.xlsx',
+    );
+    if (format === 'CSV') {
+      form.set('csvEncoding', 'UTF-8');
+      form.set('csvDelimiter', ';');
+    }
+    return form;
+  }
+  async function a01Upload(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    format: 'CSV' | 'XLSX',
+  ) {
+    return actor.agent.write(
+      'POST',
+      '/v1/staff/catalog/imports',
+      a01Form(bytes, format),
+      { 'Idempotency-Key': key },
+    );
+  }
+  function a01Find(actor: Actor, key: string) {
+    return ownerDb.catalogImportRun.findUnique({
+      where: {
+        uploaderStaffUserId_uploadIdempotencyKey: {
+          uploaderStaffUserId: actor.id,
+          uploadIdempotencyKey: key,
+        },
+      },
+      include: { sourceFileObject: true, sourceFileVersion: true },
+    });
+  }
+  async function a01Check(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    response?: ApiResult,
+  ) {
+    const run = await a01Find(actor, key);
+    assert(run, 'Actual committed run must exist');
+    const version = run.sourceFileVersion;
+    assert.equal(run.sourceFileObject.ownerStaffUserId, actor.id);
+    assert.equal(run.sourceFileObject.visibility, 'PRIVATE');
+    assert.equal(version.fileObjectId, run.sourceFileObjectId);
+    assert.equal(version.id, run.sourceFileVersionId);
+    assert.equal(version.sizeBytes, BigInt(bytes.length));
+    assert.deepEqual(Buffer.from(version.sha256), a01Hash(bytes));
+    assert.match(version.storageKey, /^[a-f0-9]{64}$/);
+    const stored = await readFile(
+      join(resolve(process.env.FILE_STORAGE_ROOT!), version.storageKey),
+    ).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    console.log(
+      'A01 actual committed run: HTTP=' +
+        String(response?.status ?? 'n/a') +
+        ' originalPresent=' +
+        String(stored !== null) +
+        ' exactBytes=' +
+        String(stored?.equals(bytes) ?? false),
+    );
+    assert(
+      stored?.equals(bytes),
+      'The actual committed original must remain byte-identical',
+    );
+    const audits = await ownerDb.auditEvent.findMany({
+      where: {
+        action: 'catalog.import.created',
+        entityType: 'CatalogImportRun',
+        entityId: run.id,
+        outcome: 'SUCCESS',
+      },
+    });
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0]?.actorUserId, actor.id);
+    assert.deepEqual(Buffer.from(audits[0]!.sourceHash!), a01Hash(bytes));
+    assert.equal(
+      await ownerDb.fileVersion.count({
+        where: { fileObjectId: run.sourceFileObjectId },
+      }),
+      1,
+    );
+    assert.equal(
+      await ownerDb.catalogImportRun.count({
+        where: { uploaderStaffUserId: actor.id, uploadIdempotencyKey: key },
+      }),
+      1,
+    );
+    assert(
+      (await ownerDb.catalogImportRow.count({
+        where: { importRunId: run.id },
+      })) > 0,
+    );
+    if (response) {
+      assert(!JSON.stringify(response.body).includes(version.storageKey));
+      assert(!JSON.stringify(response.body).includes(version.id));
+      if (response.status === 201)
+        assert.equal(data<{ id: string }>(response).id, run.id);
+    }
+    return run;
+  }
+  async function a01LostCommit(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    format: 'CSV' | 'XLSX',
+    mode: 'readback' | 'unavailable' | 'revoked',
+  ) {
+    const database = app!.get<PrismaDatabase>(DATABASE);
+    const original = database.$transaction.bind(database);
+    let lost = false,
+      blocked = false;
+    const replacement = async (...args: unknown[]) => {
+      if (lost && mode === 'unavailable' && !blocked) {
+        blocked = true;
+        throw new Error('TEST authoritative recovery readback unavailable');
+      }
+      const result: unknown = await Reflect.apply(original, database, args);
+      // Independent connection observes a real durable PostgreSQL commit.
+      if (!lost && (await a01Find(actor, key))) {
+        lost = true;
+        if (mode === 'revoked')
+          await ownerDb.staffSession.updateMany({
+            where: { staffUserId: actor.id, revokedAt: null },
+            data: { revokedAt: new Date(), revocationReason: 'LOGOUT' },
+          });
+        throw new Error('TEST lost successful import COMMIT acknowledgement');
+      }
+      return result;
+    };
+    const spy = vi
+      .spyOn(database, '$transaction')
+      .mockImplementation(replacement as typeof database.$transaction);
+    let response: ApiResult;
+    try {
+      response = await a01Upload(actor, key, bytes, format);
+    } finally {
+      spy.mockRestore();
+    }
+    assert(
+      lost,
+      'Actual PostgreSQL commit acknowledgement must have been lost',
+    );
+    if (mode === 'unavailable')
+      assert(blocked, 'Authoritative recovery transaction must have failed');
+    assert(!JSON.stringify(response.body).includes('COMMIT acknowledgement'));
+    assert(
+      !JSON.stringify(response.body).includes('recovery readback unavailable'),
+    );
+    return response;
+  }
+  async function a01Writer(): Promise<Actor> {
+    const id = randomUUID(),
+      roleId = randomUUID();
+    const email = `a01-writer-${randomUUID().slice(0, 8)}@example.invalid`,
+      password = `A01 synthetic writer ${randomBytes(18).toString('hex')}!`;
+    const passwordHash = await new IdentityCrypto().hashPassword(
+      password,
+      email,
+    );
+    await ownerDb.$transaction(async (tx) => {
+      await tx.role.create({
+        data: {
+          id: roleId,
+          code: 'a01-' + roleId.slice(0, 8),
+          name: 'Synthetic A01 writer',
+          state: 'ACTIVE',
+        },
+      });
+      const perms = await tx.permission.findMany({
+        where: {
+          code: { in: ['catalog.products.read', 'catalog.products.write'] },
+        },
+        select: { id: true },
+      });
+      assert.equal(perms.length, 2);
+      await tx.rolePermission.createMany({
+        data: perms.map((p) => ({ roleId, permissionId: p.id })),
+      });
+      await tx.staffUser.create({
+        data: {
+          id,
+          email,
+          emailNormalized: email,
+          displayName: 'Synthetic A01 writer',
+          passwordHash,
+          passwordChangeRequired: false,
+          state: 'ACTIVE',
+        },
+      });
+      await tx.userRole.create({ data: { staffUserId: id, roleId } });
+    });
+    const agent = apiAgent();
+    assert.equal((await agent.login(email, password)).status, 200);
+    return { id, email, password, agent };
+  }
+  for (const [format, bytes] of [
+    ['CSV', a01Csv],
+    ['XLSX', q004SkuBooleanXlsx()],
+  ] as const) {
+    it.skipIf(!runtimeEnabled)(
+      `A01 ${format}: actual lost COMMIT acknowledgement preserves the exact original and replays one run`,
+      async () => {
+        await a01Disposable();
+        const key = randomUUID();
+        const first = await a01LostCommit(
+          admin,
+          key,
+          bytes,
+          format,
+          'readback',
+        );
+        const run = await a01Check(admin, key, bytes, first);
+        assert.equal(first.status, 201, JSON.stringify(first.body));
+        const replay = await a01Upload(admin, key, bytes, format);
+        assert.equal(replay.status, 201, JSON.stringify(replay.body));
+        assert.equal(data<{ id: string }>(replay).id, run.id);
+        await a01Check(admin, key, bytes, replay);
+      },
+      60_000,
+    );
+  }
+  it.skipIf(!runtimeEnabled)(
+    'A01 actual committed upload with unavailable authoritative readback retains bytes and fails closed before replay',
+    async () => {
+      await a01Disposable();
+      const key = randomUUID();
+      const first = await a01LostCommit(
+        admin,
+        key,
+        a01Csv,
+        'CSV',
+        'unavailable',
+      );
+      assert.equal(first.status, 503, JSON.stringify(first.body));
+      assert.equal(first.body.code, 'DEPENDENCY_UNAVAILABLE');
+      const run = await a01Check(admin, key, a01Csv, first);
+      const replay = await a01Upload(admin, key, a01Csv, 'CSV');
+      assert.equal(replay.status, 201, JSON.stringify(replay.body));
+      assert.equal(data<{ id: string }>(replay).id, run.id);
+      await a01Check(admin, key, a01Csv, replay);
+      // Missing/corrupt reads do not delete, recreate or falsely confirm a run.
+      // Each Nest module may own a distinct storage provider instance. Intercept
+      // the actual method on all instances, only for this exact synthetic key.
+      const realOpen = PrivateFileStorage.prototype.open;
+      for (const mode of ['unavailable', 'mismatch']) {
+        let interceptedReads = 0;
+        const spy = vi
+          .spyOn(PrivateFileStorage.prototype, 'open')
+          .mockImplementation(async function (
+            this: PrivateFileStorage,
+            storageKey,
+          ) {
+            if (storageKey !== run.sourceFileVersion.storageKey)
+              return realOpen.call(this, storageKey);
+            interceptedReads++;
+            if (mode === 'unavailable')
+              throw new Error('TEST storage unavailable');
+            return Readable.from([Buffer.alloc(a01Csv.length, 0x41)]);
+          });
+        try {
+          const failure = await a01Upload(admin, key, a01Csv, 'CSV');
+          assert.equal(
+            interceptedReads,
+            1,
+            'Actual import storage read must be intercepted',
+          );
+          assert.equal(failure.status, 503, JSON.stringify(failure.body));
+          assert.equal(failure.body.code, 'DEPENDENCY_UNAVAILABLE');
+        } finally {
+          spy.mockRestore();
+        }
+        await a01Check(admin, key, a01Csv);
+      }
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 actual required audit failure rolls back the transaction and compensates only the owned original',
+    async () => {
+      const root = await a01Disposable();
+      const key = randomUUID(),
+        bytes = Buffer.from(
+          'Name;Part\nSynthetic audit failure;A01-ROLLBACK\n',
+        );
+      const storage = app!.get(PrivateFileStorage);
+      const control = Buffer.from('Synthetic unrelated private control');
+      const foreign = await storage.write(Readable.from([control]));
+      const before = (await readdir(root)).sort();
+      const fileCount = await ownerDb.fileVersion.count(),
+        objectCount = await ownerDb.fileObject.count();
+      const digest = a01Hash(bytes).toString('hex');
+      assert.match(digest, /^[a-f0-9]{64}$/);
+      // Fault trigger in the uniquely owned disposable PG only. It rejects
+      // this synthetic upload's SUCCESS audit within the actual transaction.
+      await ownerDb.$executeRawUnsafe(
+        `CREATE FUNCTION r1_006b_runtime_sentinel.a01_fail_upload() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='catalog.import.created' AND NEW.outcome='SUCCESS' AND NEW.source_hash=decode('${digest}','hex') THEN RAISE EXCEPTION 'synthetic A01 audit failure'; END IF; RETURN NEW; END $$`,
+      );
+      try {
+        await ownerDb.$executeRawUnsafe(
+          'CREATE TRIGGER r1_006b_a01_fail_upload BEFORE INSERT ON audit_event FOR EACH ROW EXECUTE FUNCTION r1_006b_runtime_sentinel.a01_fail_upload()',
+        );
+        const failed = await a01Upload(admin, key, bytes, 'CSV');
+        assert.equal(failed.status, 503, JSON.stringify(failed.body));
+        assert.equal(failed.body.code, 'AUDIT_UNAVAILABLE');
+        assert.equal(await a01Find(admin, key), null);
+        assert.equal(await ownerDb.fileVersion.count(), fileCount);
+        assert.equal(await ownerDb.fileObject.count(), objectCount);
+        assert.equal(
+          await ownerDb.auditEvent.count({
+            where: {
+              action: 'catalog.import.created',
+              outcome: 'SUCCESS',
+              sourceHash: Uint8Array.from(a01Hash(bytes)),
+            },
+          }),
+          0,
+        );
+        assert.deepEqual((await readdir(root)).sort(), before);
+        assert.deepEqual(await readFile(join(root, foreign.key)), control);
+        console.log(
+          'A01 actual rolled-back audit: zero committed original records, exact owned compensation, unrelated control intact',
+        );
+      } finally {
+        await ownerDb.$executeRawUnsafe(
+          'DROP TRIGGER IF EXISTS r1_006b_a01_fail_upload ON audit_event',
+        );
+        await ownerDb.$executeRawUnsafe(
+          'DROP FUNCTION r1_006b_runtime_sentinel.a01_fail_upload()',
+        );
+      }
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 concurrent same-key uploads and different-body conflict keep one original',
+    async () => {
+      await a01Disposable();
+      const key = randomUUID(),
+        csrf = await admin.agent.csrf();
+      const upload = () =>
+        admin.agent.request(
+          'POST',
+          '/v1/staff/catalog/imports',
+          a01Form(a01Csv, 'CSV'),
+          { 'Idempotency-Key': key, 'X-CSRF-Token': csrf },
+        );
+      const outcomes = await Promise.all([upload(), upload()]);
+      for (const result of outcomes)
+        assert.equal(result.status, 201, JSON.stringify(result.body));
+      assert.equal(
+        data<{ id: string }>(outcomes[0]!).id,
+        data<{ id: string }>(outcomes[1]!).id,
+      );
+      const run = await a01Check(admin, key, a01Csv, outcomes[0]);
+      const conflict = await a01Upload(
+        admin,
+        key,
+        Buffer.from('Name;Part\nDifferent;A01-DIFFERENT\n'),
+        'CSV',
+      );
+      assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
+      assert.equal(conflict.body.code, 'IDEMPOTENCY_KEY_REUSED');
+      assert.equal((await a01Check(admin, key, a01Csv)).id, run.id);
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 revoked upload actor fails closed after actual commit; unrelated actors cannot replay its original',
+    async () => {
+      await a01Disposable();
+      const writer = await a01Writer(),
+        key = randomUUID();
+      const first = await a01LostCommit(writer, key, a01Csv, 'CSV', 'revoked');
+      assert.equal(first.status, 401, JSON.stringify(first.body));
+      const run = await a01Check(writer, key, a01Csv, first);
+      const reader = await makeReadOnlyActor();
+      assert.equal((await a01Upload(reader, key, a01Csv, 'CSV')).status, 403);
+      assert.equal(await a01Find(reader, key), null);
+      assert.equal(
+        (
+          await reader.agent.request(
+            'GET',
+            `/v1/staff/catalog/imports/${run.id}`,
+          )
+        ).status,
+        404,
+      );
+      const guest = apiAgent();
+      assert.equal(
+        (
+          await guest.request(
+            'POST',
+            '/v1/staff/catalog/imports',
+            a01Form(a01Csv, 'CSV'),
+            { 'Idempotency-Key': key },
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (await writer.agent.login(writer.email, writer.password)).status,
+        200,
+      );
+      const replay = await a01Upload(writer, key, a01Csv, 'CSV');
+      assert.equal(replay.status, 201, JSON.stringify(replay.body));
+      assert.equal(data<{ id: string }>(replay).id, run.id);
+      await a01Check(writer, key, a01Csv, replay);
+    },
+    60_000,
   );
 
   it.skipIf(!runtimeEnabled)(
