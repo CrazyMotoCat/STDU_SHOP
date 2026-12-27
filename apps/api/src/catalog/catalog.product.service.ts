@@ -426,7 +426,9 @@ function toAttributeInput(row: AttributeValueRecord): InputAttribute {
       value = row.textValue;
       break;
     case 'DECIMAL':
-      value = row.numericValue?.toString();
+      // Decimal.js toString() selects exponent notation for extremes.
+      // With no precision argument, toFixed() emits every digit in base 10.
+      value = row.numericValue?.toFixed();
       break;
     case 'INTEGER':
       value = Number(row.numericValue?.toString());
@@ -3285,7 +3287,7 @@ export class CatalogProductService {
         if (!revisionId) throw new StaffError('NOT_FOUND');
         const values = await tx.$queryRaw<PublicAttributeRow[]>`
       SELECT code_snapshot AS "attributeCode",label_snapshot AS label,value_type AS "valueType",
-        text_value AS "textValue",numeric_value::text AS "numericValue",
+        text_value AS "textValue",trim_scale(numeric_value)::text AS "numericValue",
         boolean_value AS "booleanValue",enum_code_value AS "enumCodeValue",
         enum_label_snapshot AS "enumLabel",unit_code_snapshot AS "unitCode",
         unit_label_snapshot AS "unitLabel",comparable_snapshot AS comparable
@@ -3454,7 +3456,7 @@ export class CatalogProductService {
           label: value.labelSnapshot,
           valueType: value.valueType as AttrType,
           textValue: value.textValue,
-          numericValue: value.numericValue?.toString() ?? null,
+          numericValue: value.numericValue?.toFixed() ?? null,
           booleanValue: value.booleanValue,
           enumCodeValue: value.enumCodeValue,
           enumLabel: value.enumLabelSnapshot,
