@@ -13,6 +13,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import process from 'node:process';
 import { chromium } from 'playwright';
+import { assertComparisonKeyboardNavigation } from './comparison-keyboard-smoke.mjs';
 import { root, requireFreePort } from './lib.mjs';
 import { withProcesses } from './process-lifecycle.mjs';
 
@@ -798,25 +799,8 @@ async function main() {
             await page.getByText('Дистанционное отключение').count(),
             0,
           );
-          await page.setViewportSize({ width: 360, height: 800 });
-          assert.ok(
-            await page.evaluate(
-              () => document.documentElement.scrollWidth <= window.innerWidth,
-            ),
-          );
-          const columns = page.getByRole('group', { name: /Столбцы ·/ });
-          const scrollArea = page.getByRole('region', {
-            name: breakers.name,
-            exact: true,
-          });
-          await columns.getByRole('button', { name: /Далее/ }).click();
-          await page.waitForFunction(
-            () =>
-              document.querySelector('main [role="region"]')?.scrollLeft > 0,
-          );
+          await assertComparisonKeyboardNavigation(page, breakers.name);
           assert.equal(await same.count(), 0);
-          await columns.getByRole('button', { name: /Назад/ }).click();
-          assert.equal(await scrollArea.evaluate((el) => el.scrollLeft), 0);
           await differences.uncheck();
           await same.waitFor();
           await frequency.waitFor();

@@ -32,10 +32,18 @@ export function ComparisonTable({
     };
   }, []);
 
-  function move(direction: number) {
+  function move(direction: -1 | 1) {
     const area = region.current;
     const headers = area?.querySelectorAll('thead th');
     if (!area || !headers?.[0]) return;
+    // Keep focus on the stepper at the edge; aria-disabled does not block events.
+    // Read the live geometry rather than relying on an asynchronous scroll update.
+    if (
+      direction < 0
+        ? area.scrollLeft <= 1
+        : area.scrollLeft + area.clientWidth >= area.scrollWidth - 1
+    )
+      return;
     const edge = headers[0].getBoundingClientRect().right;
     const offsets = Array.from(headers)
       .slice(1)
@@ -58,7 +66,7 @@ export function ComparisonTable({
           <button
             type="button"
             aria-controls={id}
-            disabled={!canGoBack}
+            aria-disabled={!canGoBack}
             onClick={() => move(-1)}
           >
             ← Назад
@@ -66,7 +74,7 @@ export function ComparisonTable({
           <button
             type="button"
             aria-controls={id}
-            disabled={!canGoForward}
+            aria-disabled={!canGoForward}
             onClick={() => move(1)}
           >
             Далее →

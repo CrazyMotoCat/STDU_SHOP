@@ -209,7 +209,7 @@
   font-weight: 700;
   color: var(--color-accent-hover);
 }
-.stepper button:disabled {
+.stepper button[aria-disabled='true'] {
   color: var(--color-text-secondary);
   background: var(--color-surface-subtle);
   cursor: default;
