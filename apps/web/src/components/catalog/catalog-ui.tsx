@@ -945,10 +945,12 @@ export function ProductDetailView({
   product,
   backHref,
   suffix = '',
+  documentation,
 }: {
   product: PublicProduct;
   backHref?: string;
   suffix?: string;
+  documentation: ReactNode;
 }) {
   const categoryLink = categoryHref([product.category.slug]);
   const brand = product.brand?.name.trim();
@@ -1078,7 +1080,7 @@ export function ProductDetailView({
           aria-labelledby="documents-title"
         >
           <h2 id="documents-title">Документация</h2>
-          <p>Публичная документация пока недоступна.</p>
+          {documentation}
         </section>
         {catalogTestSiteEnabled() && getDemoMedia(product) ? (
           <details className={styles.descriptionBlock}>

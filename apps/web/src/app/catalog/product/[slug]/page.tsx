@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
+import { Suspense } from 'react';
+import { PublicPassportDocuments } from '../../../../components/catalog/public-passport-documents';
 import {
   CatalogError,
   ProductDetailView,
@@ -74,6 +76,9 @@ export default async function ProductPage({
         path: '/catalog/product/' + encodeURIComponent(product.slug),
       },
     ]);
+    const origin = listingOrigin(await searchParams);
+    // A real navigation, not a same-page fragment, must re-read the no-store list.
+    const retryHref = `/catalog/product/${encodeURIComponent(product.slug)}${origin?.suffix ?? ''}`;
     return (
       <>
         {breadcrumbs && (
@@ -84,7 +89,17 @@ export default async function ProductPage({
         )}
         <ProductDetailView
           product={product}
-          {...listingOrigin(await searchParams)}
+          {...origin}
+          documentation={
+            <Suspense
+              fallback={<p role="status">Проверяем доступность паспорта…</p>}
+            >
+              <PublicPassportDocuments
+                slug={product.slug}
+                retryHref={retryHref}
+              />
+            </Suspense>
+          }
         />
       </>
     );
