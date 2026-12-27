@@ -5,7 +5,8 @@ import { createServer } from 'node:net';
 import { basename, resolve } from 'node:path';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, it } from 'vitest';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
+import { latestTerminalRevisionIdSql } from '../src/catalog/draft-base.js';
 import { createApiApp } from '../src/app.factory.js';
 
 type JsonRecord = Record<string, unknown>;
@@ -473,14 +474,18 @@ async function applied(
   row: ImportRow,
   act: 'ACCEPT_CREATE' | 'ACCEPT_REVISION',
 ) {
+  const priorCount = await db.catalogImportDecision.count({
+    where: { rowId: row.id },
+  });
   const key = randomUUID();
   const first = status(await decide(row, act, key), 200);
   const replay = status(await decide(row, act, key), 200);
   const decision = await db.catalogImportDecision.findMany({
     where: { rowId: row.id },
   });
-  assert.equal(decision.length, 1);
-  const result = decision[0]!;
+  assert.equal(decision.length, priorCount + 1);
+  const result = decision.find((item) => item.idempotencyKey === key);
+  assert(result);
   assert.equal(result.outcome, 'APPLIED');
   assert.equal(result.action, act);
   assert.equal(result.actorStaffUserId, adminId);
@@ -606,6 +611,13 @@ describe('M2 import A05: actual enum adapter through CSV/XLSX', () => {
           published.publishedRevisionId,
         );
         assert.equal(badRow.candidateState, 'INVALID');
+        assert(
+          (badRow.validationIssues as JsonRecord[]).some(
+            (issue) =>
+              issue.field === `attribute:${enumId}` &&
+              issue.code === 'INVALID_ENUM',
+          ),
+        );
         for (const row of [createRow, reviseRow]) {
           const normalized = row.normalizedCandidate as JsonRecord;
           const attrs = normalized.attributes as JsonRecord[];
@@ -617,6 +629,7 @@ describe('M2 import A05: actual enum adapter through CSV/XLSX', () => {
         const revisionsBefore = await db.catalogProductRevision.count();
         const rejected = await decide(badRow, 'ACCEPT_CREATE');
         status(rejected, 409);
+        assert.equal(rejected.body.code, 'INVALID_STATE_TRANSITION');
         assert.equal(await db.catalogProductRevision.count(), revisionsBefore);
         assert.equal(
           await db.catalogImportDecision.count({ where: { rowId: badRow.id } }),
@@ -653,6 +666,321 @@ describe('M2 import A05: actual enum adapter through CSV/XLSX', () => {
           data(status(await publicDetail(published.slug), 200)),
           data(publicBefore),
         );
+      },
+      120_000,
+    );
+  }
+});
+
+async function patch(
+  root: Product,
+  baseRevisionId: string,
+  displayName: string,
+) {
+  status(
+    await agent.write('PATCH', `/v1/staff/catalog/products/${root.id}`, {
+      expectedVersion: root.version,
+      baseRevisionId,
+      displayName,
+    }),
+    200,
+  );
+  return current(root.id);
+}
+async function revisionCount(productId: string) {
+  return db.catalogProductRevision.count({ where: { productId } });
+}
+async function expectConflict(row: ImportRow, root: Product) {
+  const before = await revisionCount(root.id),
+    key = randomUUID();
+  const first = status(await decide(row, 'ACCEPT_REVISION', key), 409);
+  assert.equal(first.body.code, 'IMPORT_ROW_CONFLICT');
+  const replay = status(await decide(row, 'ACCEPT_REVISION', key), 409);
+  assert.equal(replay.body.code, first.body.code);
+  const decisions = await db.catalogImportDecision.findMany({
+    where: { rowId: row.id },
+  });
+  assert.equal(decisions.length, 1);
+  const decision = decisions[0]!;
+  assert.equal(decision.idempotencyKey, key);
+  assert.equal(decision.outcome, 'CONFLICT');
+  assert.equal(decision.conflictCode, 'IMPORT_ROW_CONFLICT');
+  assert.equal(decision.targetProductId, null);
+  assert.equal(decision.resultRevisionId, null);
+  const audit = await db.auditEvent.findUnique({
+    where: { id: decision.auditEventId },
+  });
+  assert.equal(audit?.outcome, 'DENIED');
+  assert.equal(audit?.reasonCode, 'IMPORT_ROW_CONFLICT');
+  assert.equal(audit?.entityId, row.id);
+  assert.equal(
+    (await db.catalogImportRow.findUnique({ where: { id: row.id } }))
+      ?.candidateState,
+    'CONFLICT',
+  );
+  assert.equal(await revisionCount(root.id), before);
+  assert.deepEqual(await current(root.id), root);
+}
+
+describe('M2 import A06: actual shared current revision base', () => {
+  it.skipIf(!enabled)(
+    'A06 native timestamptz precision, deterministic exact newest terminal, same-product scope',
+    async () => {
+      // Read-only CTE fixtures use actual native PostgreSQL microseconds; no
+      // immutable history rewrite, clock manipulation or stored domain rows.
+      const p = randomUUID(),
+        other = randomUUID(),
+        pub = randomUUID(),
+        older = randomUUID(),
+        equal = randomUUID(),
+        returned = randomUUID(),
+        tie = randomUUID(),
+        foreign = randomUUID(),
+        otherPub = randomUUID(),
+        otherOld = randomUUID();
+      const rows = await db.$queryRaw<
+        {
+          selected: string | null;
+          unpublished: string | null;
+          olderOnly: string | null;
+        }[]
+      >`
+      WITH catalog_product_revision(id,product_id,state,created_at,revision_no) AS (VALUES
+        (${pub}::uuid,${p}::uuid,'PUBLISHED','2026-01-01T00:00:00.000500Z'::timestamptz,4),
+        (${older}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000499Z'::timestamptz,3),
+        (${equal}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000500Z'::timestamptz,99),
+        (${returned}::uuid,${p}::uuid,'RETURNED','2026-01-01T00:00:00.000501Z'::timestamptz,5),
+        (${tie}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000501Z'::timestamptz,6),
+        (${foreign}::uuid,${other}::uuid,'RETURNED','2026-01-01T00:00:00.000502Z'::timestamptz,2),
+        (${otherPub}::uuid,${other}::uuid,'PUBLISHED','2026-01-01T00:00:00.000503Z'::timestamptz,3),
+        (${otherOld}::uuid,${other}::uuid,'REJECTED','2026-01-01T00:00:00.000501Z'::timestamptz,1)
+      )
+      SELECT ${latestTerminalRevisionIdSql(Prisma.sql`${p}::uuid`, Prisma.sql`${pub}::uuid`)}::text AS selected,
+        ${latestTerminalRevisionIdSql(Prisma.sql`${other}::uuid`, Prisma.sql`NULL::uuid`)}::text AS unpublished,
+        ${latestTerminalRevisionIdSql(Prisma.sql`${other}::uuid`, Prisma.sql`${otherPub}::uuid`)}::text AS "olderOnly"
+    `;
+      assert.deepEqual(rows, [
+        { selected: tie, unpublished: foreign, olderOnly: null },
+      ]);
+    },
+  );
+  for (const format of ['CSV', 'XLSX'] as const) {
+    it.skipIf(!enabled)(
+      `A06 ${format}: published→returned, rejected→published, no-pub latest terminal, archived stays hidden`,
+      async () => {
+        const returnedPart = `RETURNED-${unique()}`,
+          publishedPart = `PUBLISHED-${unique()}`,
+          noPubPart = `UNPUBLISHED-${unique()}`,
+          archivedPart = `ARCHIVED-${unique()}`;
+        const first = await review(
+          await product(returnedPart, 'First published'),
+          'PUBLISH',
+        );
+        assert(first.publishedRevisionId);
+        const laterDraft = await patch(
+          first,
+          first.publishedRevisionId,
+          'Returned candidate',
+        );
+        assert(laterDraft.currentDraftRevisionId);
+        const returnedId = laterDraft.currentDraftRevisionId;
+        const returned = await review(laterDraft, 'RETURN_FOR_CHANGES');
+        assert.equal(returned.currentDraftRevisionId, null);
+        assert.equal(returned.pendingRevisionId, null);
+        assert.equal(returned.publishedRevisionId, first.publishedRevisionId);
+        const rejectedInitial = await product(
+          publishedPart,
+          'Rejected initial',
+        );
+        assert(rejectedInitial.currentDraftRevisionId);
+        const rejectedId = rejectedInitial.currentDraftRevisionId;
+        const rejected = await review(rejectedInitial, 'REJECT');
+        const newlyPublished = await review(
+          await patch(rejected, rejectedId, 'Later published'),
+          'PUBLISH',
+        );
+        assert(newlyPublished.publishedRevisionId);
+        const neverInitial = await product(noPubPart, 'First rejected');
+        assert(neverInitial.currentDraftRevisionId);
+        const neverRejected = await review(neverInitial, 'REJECT');
+        const neverDraft = await patch(
+          neverRejected,
+          neverInitial.currentDraftRevisionId,
+          'Latest returned',
+        );
+        assert(neverDraft.currentDraftRevisionId);
+        const neverReturned = await review(neverDraft, 'RETURN_FOR_CHANGES');
+        assert.equal(neverReturned.publishedRevisionId, null);
+        const archivePublished = await review(
+          await product(archivedPart, 'Archive example'),
+          'PUBLISH',
+        );
+        status(
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/products/${archivePublished.id}/archive`,
+            { expectedVersion: archivePublished.version },
+          ),
+          200,
+        );
+        const archived = await current(archivePublished.id);
+        assert.equal(archived.publicationState, 'ARCHIVED');
+        const originalFirst = data(status(await publicDetail(first.slug), 200)),
+          originalPublished = data(
+            status(await publicDetail(newlyPublished.slug), 200),
+          );
+        const { rows } = await previewImport(
+          format,
+          [
+            ['Import returned', 'Synthetic Vendor', returnedPart, ''],
+            ['Import later published', 'Synthetic Vendor', publishedPart, ''],
+            ['Import never published', 'Synthetic Vendor', noPubPart, ''],
+            ['Import archived', 'Synthetic Vendor', archivedPart, ''],
+          ],
+          false,
+        );
+        assert.equal(rows.length, 4);
+        const expected = [
+          { root: returned, base: returnedId },
+          { root: newlyPublished, base: newlyPublished.publishedRevisionId },
+          { root: neverReturned, base: neverDraft.currentDraftRevisionId },
+        ];
+        for (const [index, entry] of expected.entries()) {
+          const row = rows[index]!;
+          assert.equal(row.candidateState, 'EXACT_MATCH');
+          assert.equal(row.matchedProductId, entry.root.id);
+          assert.equal(row.expectedProductVersion, entry.root.version);
+          assert.equal(row.expectedCurrentRevisionId, entry.base);
+          const result = await applied(row, 'ACCEPT_REVISION');
+          assert.equal(result.revision.sourceRevisionId, entry.base);
+          assert.equal(
+            result.root.publishedRevisionId,
+            entry.root.publishedRevisionId,
+          );
+          assert.equal(result.root.pendingRevisionId, null);
+        }
+        const archivedRow = rows[3]!;
+        assert.equal(archivedRow.candidateState, 'ARCHIVED_MATCH');
+        assert.equal(archivedRow.matchedProductId, archived.id);
+        const before = await revisionCount(archived.id);
+        assert.equal(
+          status(await decide(archivedRow, 'ACCEPT_CREATE'), 409).body.code,
+          'INVALID_STATE_TRANSITION',
+        );
+        assert(archivePublished.publishedRevisionId);
+        const archivedRevisionAttempt = status(
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/imports/${archivedRow.importRunId}/rows/${archivedRow.id}/decision`,
+            {
+              expectedRowVersion: archivedRow.version,
+              action: 'ACCEPT_REVISION',
+              expectedProductVersion: archived.version,
+              expectedCurrentRevisionId: archivePublished.publishedRevisionId,
+            },
+            { 'Idempotency-Key': randomUUID() },
+          ),
+          409,
+        );
+        assert.equal(
+          archivedRevisionAttempt.body.code,
+          'INVALID_STATE_TRANSITION',
+        );
+        assert.equal(
+          await db.catalogImportDecision.count({
+            where: { rowId: archivedRow.id },
+          }),
+          0,
+        );
+        assert.equal(await revisionCount(archived.id), before);
+        assert.deepEqual(await current(archived.id), archived);
+        assert.deepEqual(
+          data(status(await publicDetail(first.slug), 200)),
+          originalFirst,
+        );
+        assert.deepEqual(
+          data(status(await publicDetail(newlyPublished.slug), 200)),
+          originalPublished,
+        );
+        status(await publicDetail(neverReturned.slug), 404);
+        status(await publicDetail(archived.slug), 404);
+      },
+      120_000,
+    );
+    it.skipIf(!enabled)(
+      `A06 ${format}: pending and genuine stale OCC conflict once; re-preview sees actual draft`,
+      async () => {
+        const pendingPart = `PENDING-${unique()}`,
+          stalePart = `STALE-${unique()}`;
+        const pendingDraft = await product(pendingPart, 'Pending fixture');
+        status(
+          await agent.write(
+            'POST',
+            `/v1/staff/catalog/products/${pendingDraft.id}/submit`,
+            { expectedVersion: pendingDraft.version },
+          ),
+          200,
+        );
+        const pending = await current(pendingDraft.id);
+        assert(pending.pendingRevisionId);
+        const published = await review(
+          await product(stalePart, 'Public before race'),
+          'PUBLISH',
+        );
+        assert(published.publishedRevisionId);
+        const publicBefore = data(
+          status(await publicDetail(published.slug), 200),
+        );
+        const { runId, rows } = await previewImport(
+          format,
+          [
+            ['Import pending', 'Synthetic Vendor', pendingPart, ''],
+            ['Import stale', 'Synthetic Vendor', stalePart, ''],
+          ],
+          false,
+        );
+        assert.equal(rows.length, 2);
+        const pendingRow = rows[0]!,
+          staleRow = rows[1]!;
+        assert.equal(
+          pendingRow.expectedCurrentRevisionId,
+          pending.pendingRevisionId,
+        );
+        assert.equal(
+          staleRow.expectedCurrentRevisionId,
+          published.publishedRevisionId,
+        );
+        await expectConflict(pendingRow, pending);
+        const concurrent = await patch(
+          published,
+          published.publishedRevisionId,
+          'Independent manual edit',
+        );
+        assert(concurrent.currentDraftRevisionId);
+        await expectConflict(staleRow, concurrent);
+        await repreView(runId);
+        const refreshed = (await importRows(runId))[1]!;
+        assert.equal(refreshed.candidateState, 'EXACT_MATCH');
+        assert.equal(refreshed.expectedProductVersion, concurrent.version);
+        assert.equal(
+          refreshed.expectedCurrentRevisionId,
+          concurrent.currentDraftRevisionId,
+        );
+        const appliedResult = await applied(refreshed, 'ACCEPT_REVISION');
+        assert.equal(
+          appliedResult.revision.sourceRevisionId,
+          concurrent.currentDraftRevisionId,
+        );
+        assert.equal(
+          appliedResult.root.publishedRevisionId,
+          published.publishedRevisionId,
+        );
+        assert.deepEqual(
+          data(status(await publicDetail(published.slug), 200)),
+          publicBefore,
+        );
+        status(await publicDetail(pending.slug), 404);
+        assert.deepEqual(await current(pending.id), pending);
       },
       120_000,
     );

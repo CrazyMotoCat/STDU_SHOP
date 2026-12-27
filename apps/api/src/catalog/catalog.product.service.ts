@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { AuditService, createAuditEvent } from '../audit/audit.service.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { latestTerminalRevisionIdSql } from './draft-base.js';
 import {
   assertCurrentActor,
   assertHasPermission,
@@ -872,7 +873,11 @@ export class CatalogProductService {
             base.id,
             base.state,
             base.createdAt,
-            await this.latestRejected(tx, productId, root.publishedRevisionId),
+            await this.latestReturnedOrRejected(
+              tx,
+              productId,
+              root.publishedRevisionId,
+            ),
           )
         )
           throw new StaffError('VERSION_CONFLICT');
@@ -1730,7 +1735,11 @@ export class CatalogProductService {
     if (!before) return null;
     const latest = before.currentDraftRevisionId
       ? null
-      : await this.latestRejected(tx, productId, before.publishedRevisionId);
+      : await this.latestReturnedOrRejected(
+          tx,
+          productId,
+          before.publishedRevisionId,
+        );
     const candidateRevisionId =
       before.currentDraftRevisionId ?? latest?.id ?? before.publishedRevisionId;
     const targetIds = await this.relationTargetIdsForRevision(
@@ -2115,26 +2124,22 @@ export class CatalogProductService {
     return rows[0]?.revisionNo ?? 1;
   }
 
-  private async latestRejected(
+  private async latestReturnedOrRejected(
     tx: Prisma.TransactionClient,
     productId: string,
     publishedRevisionId: string | null,
   ) {
-    const published = publishedRevisionId
-      ? await tx.catalogProductRevision.findUnique({
-          where: { id: publishedRevisionId },
-          select: { createdAt: true },
-        })
-      : null;
-    return tx.catalogProductRevision.findFirst({
-      where: {
-        productId,
-        state: { in: ['RETURNED', 'REJECTED'] },
-        ...(published ? { createdAt: { gt: published.createdAt } } : {}),
-      },
-      orderBy: [{ createdAt: 'desc' }, { revisionNo: 'desc' }],
-      select: { id: true, state: true, createdAt: true },
-    });
+    const rows = await tx.$queryRaw<
+      { id: string; state: string; createdAt: Date }[]
+    >`
+      SELECT r.id::text AS id,r.state,r.created_at AS "createdAt"
+      FROM catalog_product_revision r
+      WHERE r.product_id=${productId}::uuid AND r.id=${latestTerminalRevisionIdSql(
+        Prisma.sql`${productId}::uuid`,
+        Prisma.sql`${publishedRevisionId}::uuid`,
+      )}
+    `;
+    return rows[0] ?? null;
   }
 
   private isAllowedBase(
@@ -2163,7 +2168,7 @@ export class CatalogProductService {
       throw new StaffError('INVALID_STATE_TRANSITION');
     let revisionId = root.currentDraftRevisionId;
     if (!revisionId) {
-      const latest = await this.latestRejected(
+      const latest = await this.latestReturnedOrRejected(
         tx,
         root.id,
         root.publishedRevisionId,

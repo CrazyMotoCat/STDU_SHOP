@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { latestTerminalRevisionIdSql } from '../catalog/draft-base.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import {
   AuditService,
@@ -2310,7 +2311,7 @@ export class CatalogImportService {
                 currentDraftRevisionId: string | null;
                 publishedRevisionId: string | null;
                 pendingRevisionId: string | null;
-                rejectedRevisionId: string | null;
+                terminalRevisionId: string | null;
               }[]
             >`
             WITH candidate AS (
@@ -2321,8 +2322,10 @@ export class CatalogImportService {
               p.current_draft_revision_id::text AS "currentDraftRevisionId",
               p.published_revision_id::text AS "publishedRevisionId",
               p.pending_revision_id::text AS "pendingRevisionId",
-              (SELECT r.id::text FROM catalog_product_revision r WHERE r.product_id=p.id AND r.state='REJECTED'
-                ORDER BY r.revision_no DESC,r.id DESC LIMIT 1) AS "rejectedRevisionId"
+              ${latestTerminalRevisionIdSql(
+                Prisma.sql`p.id`,
+                Prisma.sql`p.published_revision_id`,
+              )}::text AS "terminalRevisionId"
             FROM candidate c JOIN catalog_product p
               ON p.brand_id=c."brandId"
               AND normalize(btrim(p.manufacturer_name,' '),NFC) COLLATE "C"=normalize(btrim(c."manufacturerName",' '),NFC) COLLATE "C"
@@ -2338,7 +2341,7 @@ export class CatalogImportService {
                 version: item.version,
                 revisionId:
                   item.currentDraftRevisionId ??
-                  item.rejectedRevisionId ??
+                  item.terminalRevisionId ??
                   item.publishedRevisionId ??
                   item.pendingRevisionId,
               });
