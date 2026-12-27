@@ -1,0 +1,26 @@
+{
+  "status": "COMPONENT_GO_ONLY",
+  "sourceCommit": "c00f476fee25c0e79bf04cb79ed7900700eb518b",
+  "sourceTree": "c96fca59604b99723f9c5dcd1a63ba33bfb123e8",
+  "profile": "PDF-PASSIVE-1",
+  "independentActualChecks": 98,
+  "authorChecks": 11,
+  "dbEligibilityPassed": false,
+  "daemonUtcEpoch": "2026-12-27T06:25:28Z",
+  "files": {
+    "services/catalog-document-scanner/README.md": "e8aa063413afbb71afb3e5d525171cac546cf18732b8ef1616c9cae706ce5d4c",
+    "services/catalog-document-scanner/catalog_document_scanner/__init__.py": "2129773110c0409ac7ea78d2519ed476d40943ed22a5896f15d90a7665fe6a9f",
+    "services/catalog-document-scanner/catalog_document_scanner/__main__.py": "3d5523646015b181ff0e1d8611c9c0b669b7c84026e8875aa75a2b990ef7db8e",
+    "services/catalog-document-scanner/catalog_document_scanner/_parser_child.py": "ce60fb071641dad1846192c828994dce0de7300648c30da7f4676bc9f621cbe9",
+    "services/catalog-document-scanner/catalog_document_scanner/av.py": "8ac495cd99c47b2fd2a2ad434450b37d62daad0e2d84f67a52163e62ad1b8b84",
+    "services/catalog-document-scanner/catalog_document_scanner/common.py": "45690aeb6d3acd2893f11691e4d4a428415382cb8a13e37d4ed25d65439e158b",
+    "services/catalog-document-scanner/catalog_document_scanner/parser.py": "6e9b4e0e2d979b9e41d266ef656171af5fba15c44dc46810c3beb0fa96ee4f57",
+    "services/catalog-document-scanner/catalog_document_scanner/policy.py": "19c45e525689f101d5d548e4f13ce7e558359c3726c331d0ac85049ba1078f98",
+    "services/catalog-document-scanner/catalog_document_scanner/sandbox.py": "a0de20e2866bbe6eafc6b4fbd7742261f3f1535b004d4d9a6ccbe13df9c279a6",
+    "services/catalog-document-scanner/catalog_document_scanner/static_streams.py": "20b96d1c194fa6e2d60d6e4f24fcbc6c09fb815246b985a16c50f62451a80660",
+    "services/catalog-document-scanner/catalog_document_scanner/syntax.py": "d9fd88b09cfb9a77e7b619d10af5b5107b01cb940c942b4a195cbfdbdbce3bbf",
+    "services/catalog-document-scanner/catalog_document_scanner/worker.py": "2728e0e102a3e52f2553353be792f553729c3265836e19a7773f19c1901eab81",
+    "services/catalog-document-scanner/requirements-linux-py312-x86_64.txt": "a7082ff3b49be98d01430dbfce83bc6e7a9d8307172eef8fd14866d40f9d22cf",
+    "services/catalog-document-scanner/tests/test_worker.py": "b6f7166ac3756b49b7195e834842b8a271ef4ae01d7403167bdcfcdfd04e2c96"
+  }
+}

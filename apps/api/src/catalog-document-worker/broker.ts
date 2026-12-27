@@ -66,12 +66,22 @@ async function readJson(request: IncomingMessage) {
     if (total > maxJson) throw new Error('INVALID_BODY');
     chunks.push(bytes);
   }
-  const text = new TextDecoder('utf-8', { fatal: true }).decode(
-    Buffer.concat(chunks),
-  );
+  let text: string;
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(
+      Buffer.concat(chunks),
+    );
+  } catch {
+    throw new Error('INVALID_BODY');
+  }
   // Private wire is canonical JSON only, preventing duplicate keys, alternate
   // encodings and hidden ignored fields, independently of scanner trust.
-  const value: unknown = JSON.parse(text);
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw new Error('INVALID_BODY');
+  }
   if (
     JSON.stringify(value) !== text ||
     !value ||
@@ -190,7 +200,12 @@ export function createCat03PrivateBroker(
       try {
         const path = request.url;
         if (request.method === 'POST' && path === '/private/cat03/readiness') {
-          const body = await readJson(request);
+          let body: Record<string, unknown>;
+          try {
+            body = await readJson(request);
+          } catch {
+            body = {};
+          }
           if (
             !exact(body, ['signatureSetFingerprint', 'signatureDbDate']) ||
             (body.signatureSetFingerprint !== null &&
@@ -202,6 +217,7 @@ export function createCat03PrivateBroker(
                   body.signatureDbDate,
                 )))
           ) {
+            await scanner.query('SELECT cat03_readiness(NULL,NULL)');
             reply(response, 400);
             return;
           }
@@ -248,6 +264,10 @@ export function createCat03PrivateBroker(
               size < 1 ||
               size > 20 * 1024 * 1024 ||
               !Number.isSafeInteger(size) ||
+              !Number.isSafeInteger(row.generation) ||
+              row.generation < 1 ||
+              !Number.isSafeInteger(row.version) ||
+              row.version < 1 ||
               row.source_sha256.length !== 32 ||
               !Number.isFinite(row.lease_expires_at.getTime())
             )
@@ -326,6 +346,13 @@ export function createCat03PrivateBroker(
               scoped.sha,
               scoped.size,
             );
+            if (
+              bytes.length !== scoped.size ||
+              !createHash('sha256').update(bytes).digest().equals(scoped.sha)
+            ) {
+              reply(response, 503);
+              return;
+            }
             // Re-evaluate the exact authority after file read; no generic bytes.
             const still = await runtime.query(
               'SELECT 1 FROM cat03_lease_source($1,$2,$3,$4)',
@@ -360,15 +387,28 @@ export function createCat03PrivateBroker(
             reply(response, 409);
             return;
           }
-          const body = await readJson(request);
+          scoped.finalizing = true;
+          let body: Record<string, unknown>;
+          try {
+            body = await readJson(request);
+          } catch {
+            body = {};
+          }
           if (
             !resultBody(body) ||
             (body.verdict === 'ELIGIBLE' && !scoped.delivered)
-          ) {
-            reply(response, 400);
-            return;
-          }
-          scoped.finalizing = true;
+          )
+            body = {
+              verdict: 'ERROR',
+              reason: scoped.delivered
+                ? 'AV_INCOMPLETE'
+                : 'BYTE_INTEGRITY_MISMATCH',
+              parserVersion: null,
+              qpdfVersion: null,
+              avVersion: null,
+              signatureSetFingerprint: null,
+              signatureDbDate: null,
+            };
           try {
             const finalize = (result: Record<string, unknown>) =>
               scanner.query<{

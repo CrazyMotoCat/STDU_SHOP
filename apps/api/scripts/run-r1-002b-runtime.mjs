@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import { Redis } from 'ioredis';
 import {
   assertCat03ContractCodes,
+  assertCat03InactiveRuntimeGateInDb,
   assertCat03PermissionRegistrationInDb,
   cat03PermissionCodes,
 } from './cat03-permission-migration-check.mjs';
@@ -543,6 +544,10 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
     afterFirst,
     'R1-002B fresh migration',
   );
+  await assertCat03InactiveRuntimeGateInDb(
+    afterFirst,
+    'R1-002B fresh migration',
+  );
   await afterFirst.end();
   if (
     before.rows.map((row) => row.migration_name).join('\0') !==
@@ -559,6 +564,7 @@ async function verifyFreshAndRepeatedMigration(ownerUrl) {
         '20261123110000_ingestion_identity_reconciliation',
         '20261227160000_cat03_compat_floor',
         '20261227161000_cat03_document_domain',
+        '20261227162000_cat03_runtime_gate',
       ].join('\0') ||
     before.rows.some((row) => row.finished_at === null) ||
     sentinel.rows[0]?.payload !== 'must-survive-migration' ||

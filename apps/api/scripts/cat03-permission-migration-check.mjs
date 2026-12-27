@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 
 // Independently pin every registered B migration row. These values must not
 // come from the migration or the runtime registry under test.
@@ -90,4 +91,57 @@ export async function assertCat03PermissionRegistrationInDb(client, database) {
     [],
     `${database}: CAT-03 B permissions were granted automatically.`,
   );
+}
+
+// C is tested only after its exact applied migration ledger. Default readiness
+// remains inactive: neither a successful migration nor ordinary app startup
+// creates typed assets or a scanner lease. A populated disposable legacy
+// fixture can also exercise the actual gate on a canonical typed INSERT.
+export async function assertCat03InactiveRuntimeGateInDb(
+  client,
+  database,
+  syntheticOwnerId,
+) {
+  const { rows } = await client.query(
+    `SELECT profile_version,active,engine_version,ready_until,
+       signature_set_fingerprint,signature_db_date
+     FROM catalog_document_policy_readiness ORDER BY profile_version`,
+  );
+  assert.deepEqual(
+    rows,
+    [
+      {
+        profile_version: 'PDF-PASSIVE-1',
+        active: false,
+        engine_version: '1.4.7',
+        ready_until: null,
+        signature_set_fingerprint: null,
+        signature_db_date: null,
+      },
+    ],
+    `${database}: CAT-03 C must preserve the exact inactive readiness row.`,
+  );
+  const countTyped = () =>
+    client.query(
+      "SELECT count(*)::int AS count FROM file_object WHERE purpose='CATALOG_DOCUMENT'",
+    );
+  assert.deepEqual(
+    (await countTyped()).rows,
+    [{ count: 0 }],
+    `${database}: CAT-03 C migration/startup must not create typed files.`,
+  );
+  if (syntheticOwnerId !== undefined) {
+    const id = randomUUID();
+    await assert.rejects(
+      client.query(
+        `INSERT INTO file_object(id,owner_staff_user_id,display_name,visibility,state,purpose)
+         VALUES($1,$2,$3,'PRIVATE','ACTIVE','CATALOG_DOCUMENT')`,
+        [id, syntheticOwnerId, `document-${id}.pdf`],
+      ),
+      (error) =>
+        error?.code === '23514' && error?.message === 'CAT03_POLICY_INACTIVE',
+      `${database}: canonical typed file must fail the exact inactive C runtime gate.`,
+    );
+    assert.deepEqual((await countTyped()).rows, [{ count: 0 }]);
+  }
 }

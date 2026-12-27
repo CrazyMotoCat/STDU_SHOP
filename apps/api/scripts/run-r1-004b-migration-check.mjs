@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import {
   assertCat03ContractCodes,
+  assertCat03InactiveRuntimeGateInDb,
   assertCat03ProtectedMigrationSnapshot,
   cat03PermissionCodes,
 } from './cat03-permission-migration-check.mjs';
@@ -640,8 +641,11 @@ async function applyMigrationState(port, database, baseSql, populated) {
       ['20261123110000_ingestion_identity_reconciliation', true],
       ['20261227160000_cat03_compat_floor', true],
       ['20261227161000_cat03_document_domain', true],
+      ['20261227162000_cat03_runtime_gate', true],
     ],
   );
+
+  await assertCat03InactiveRuntimeGateInDb(verify, database, sentinel?.userId);
 
   const integration = populated
     ? await exerciseCatalogConstraints(

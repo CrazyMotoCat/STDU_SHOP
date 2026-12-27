@@ -33,6 +33,7 @@ import { readConfig } from '../src/config.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import {
   assertCat03ContractCodes,
+  assertCat03InactiveRuntimeGateInDb,
   assertCat03PermissionRegistrationInDb,
   cat03PermissionCodes,
 } from '../scripts/cat03-permission-migration-check.mjs';
@@ -699,6 +700,7 @@ describe.skipIf(
       ) as { newPermissions: string[] },
     );
     await assertCat03PermissionRegistrationInDb(ownerPg, 'R1-002B runtime');
+    await assertCat03InactiveRuntimeGateInDb(ownerPg, 'R1-002B runtime');
     expect(counts.rows[0]).toEqual({
       users: 0,
       sessions: 0,

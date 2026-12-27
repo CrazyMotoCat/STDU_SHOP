@@ -32,3 +32,9 @@ export function assertCat03PermissionRegistrationInDb(
   client: Pick<Client, 'query'>,
   database: string,
 ): Promise<void>;
+
+export function assertCat03InactiveRuntimeGateInDb(
+  client: Pick<Client, 'query'>,
+  database: string,
+  syntheticOwnerId?: string,
+): Promise<void>;

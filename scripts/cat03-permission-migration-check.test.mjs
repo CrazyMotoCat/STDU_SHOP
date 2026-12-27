@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 import {
   assertCat03ContractCodes,
+  assertCat03InactiveRuntimeGateInDb,
   assertCat03PermissionRegistrationInDb,
   assertCat03ProtectedMigrationSnapshot,
   cat03PermissionRows,
@@ -175,5 +176,86 @@ describe('CAT-03 B legacy migration checks remain fail-closed', () => {
     await expect(
       assertCat03PermissionRegistrationInDb(wrong, 'synthetic'),
     ).rejects.toThrow('expected exactly the four');
+  });
+});
+
+describe('CAT-03 C keeps the explicit runtime gate inactive by default', () => {
+  const inactive = {
+    profile_version: 'PDF-PASSIVE-1',
+    active: false,
+    engine_version: '1.4.7',
+    ready_until: null,
+    signature_set_fingerprint: null,
+    signature_db_date: null,
+  };
+  function client({
+    readiness = [inactive],
+    typedCount = 0,
+    insertError = Object.assign(new Error('CAT03_POLICY_INACTIVE'), {
+      code: '23514',
+    }),
+  } = {}) {
+    return {
+      async query(sql) {
+        if (sql.includes('catalog_document_policy_readiness'))
+          return { rows: readiness };
+        if (sql.includes('count(*)')) return { rows: [{ count: typedCount }] };
+        if (insertError) throw insertError;
+        return { rows: [] };
+      },
+    };
+  }
+  it('accepts inactive C without typed rows and exact inactive gate error on canonical INSERT', async () => {
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(client(), 'synthetic'),
+    ).resolves.toBeUndefined();
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(
+        client(),
+        'synthetic',
+        'synthetic-owner',
+      ),
+    ).resolves.toBeUndefined();
+  });
+  it.each([
+    ['missing', []],
+    ['active', [{ ...inactive, active: true }]],
+    ['ready lease', [{ ...inactive, ready_until: new Date() }]],
+    [
+      'signature fingerprint',
+      [{ ...inactive, signature_set_fingerprint: Buffer.alloc(32) }],
+    ],
+    ['signature date', [{ ...inactive, signature_db_date: new Date() }]],
+    ['duplicate', [inactive, inactive]],
+  ])('rejects %s readiness rows', async (_label, readiness) => {
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(client({ readiness }), 'synthetic'),
+    ).rejects.toThrow('inactive readiness row');
+  });
+  it('rejects typed rows and fail-open or wrong gate errors', async () => {
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(
+        client({ typedCount: 1 }),
+        'synthetic',
+      ),
+    ).rejects.toThrow('must not create typed files');
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(
+        client({ insertError: null }),
+        'synthetic',
+        'synthetic-owner',
+      ),
+    ).rejects.toThrow();
+    await expect(
+      assertCat03InactiveRuntimeGateInDb(
+        client({
+          insertError: Object.assign(new Error('WRONG_REASON'), {
+            code: '23514',
+          }),
+        }),
+        'synthetic',
+        'synthetic-owner',
+      ),
+    ).rejects.toThrow();
   });
 });
