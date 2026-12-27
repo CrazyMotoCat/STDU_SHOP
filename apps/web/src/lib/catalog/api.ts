@@ -157,12 +157,20 @@ export type CategoryPathResult =
   | { ok: true; path: PublicCategory[] }
   | { ok: false; kind: 'not-found' | 'unavailable' | 'invalid-response' };
 
+type DirectChildResult =
+  | ApiResult<PublicCategory>
+  | { ok: false; kind: 'not-found'; completeChildren: PublicCategory[] };
+
 async function findDirectChild(
   parentSlug: string | undefined,
   targetSlug: string,
-): Promise<ApiResult<PublicCategory>> {
+  collectCompletedScan = false,
+): Promise<DirectChildResult> {
   let cursor: string | undefined;
   const seen = new Set<string>();
+  const children: PublicCategory[] | undefined = collectCompletedScan
+    ? []
+    : undefined;
 
   do {
     const page = await listPublicCategories({
@@ -175,13 +183,18 @@ async function findDirectChild(
       (category) => category.slug === targetSlug,
     );
     if (match) return { ok: true, data: match };
+    children?.push(...page.data.data);
     cursor = page.data.meta.nextCursor ?? undefined;
     if (cursor && seen.has(cursor))
       return { ok: false, kind: 'invalid-response' };
     if (cursor) seen.add(cursor);
   } while (cursor);
 
-  return { ok: false, kind: 'not-found' };
+  // Only successful exhaustion proves that every root page was observed.
+  // An upstream 404 or cursor/error response is not a complete scan.
+  return children
+    ? { ok: false, kind: 'not-found', completeChildren: children }
+    : { ok: false, kind: 'not-found' };
 }
 
 function categoryPathError(
@@ -216,8 +229,12 @@ async function allDirectChildren(
 
 async function findAnyCategoryPath(
   targetSlug: string,
+  completeRootScan?: PublicCategory[],
 ): Promise<CategoryPathResult> {
-  const roots = await allDirectChildren();
+  const roots: ApiResult<PublicCategory[]> =
+    completeRootScan === undefined
+      ? await allDirectChildren()
+      : { ok: true, data: completeRootScan };
   if (!roots.ok) return categoryPathError(roots);
   const queue = roots.data.map((category) => ({ path: [category] }));
   const visited = new Set(roots.data.map((category) => category.slug));
@@ -251,10 +268,16 @@ export async function resolveCategoryPath(
   targetSlug: string,
 ): Promise<CategoryPathResult> {
   if (ancestors.length === 0) {
-    const root = await findDirectChild(undefined, targetSlug);
+    const root = await findDirectChild(undefined, targetSlug, true);
     if (root.ok) return { ok: true, path: [root.data] };
     if (root.kind !== 'not-found') return categoryPathError(root);
-    return findAnyCategoryPath(targetSlug);
+    // Canonical nested slugs already paid for the complete root scan. Reuse
+    // it only within this lookup; preserve the previous fresh fallback if
+    // an upstream 404 interrupted the scan instead of exhausting it.
+    return findAnyCategoryPath(
+      targetSlug,
+      'completeChildren' in root ? root.completeChildren : undefined,
+    );
   }
 
   const path: PublicCategory[] = [];
