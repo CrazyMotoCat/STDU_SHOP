@@ -31,6 +31,11 @@ import { adminInvariantMembers } from '../src/permissions/policy.js';
 import { resolveRateLimitSourceAddress } from '../src/identity/rate-limit.service.js';
 import { readConfig } from '../src/config.js';
 import type { StaffRequest } from '../src/identity/request.js';
+import {
+  assertCat03ContractCodes,
+  assertCat03PermissionRegistrationInDb,
+  cat03PermissionCodes,
+} from '../scripts/cat03-permission-migration-check.mjs';
 
 vi.setConfig({ testTimeout: 60_000, hookTimeout: 60_000 });
 
@@ -682,6 +687,18 @@ describe.skipIf(
         ),
       ),
     );
+    assertCat03ContractCodes(
+      JSON.parse(
+        await readFile(
+          new URL(
+            '../../../docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json',
+            import.meta.url,
+          ),
+          'utf8',
+        ),
+      ) as { newPermissions: string[] },
+    );
+    await assertCat03PermissionRegistrationInDb(ownerPg, 'R1-002B runtime');
     expect(counts.rows[0]).toEqual({
       users: 0,
       sessions: 0,
@@ -691,6 +708,7 @@ describe.skipIf(
         ...supplierPermissions,
         ...inquiryPermissions,
         ...ingestionPermissionSets.flat(),
+        ...cat03PermissionCodes,
       ]).size,
       r1_002_permissions: 12,
       r1_004_permissions: 12,

@@ -10,6 +10,11 @@ import process from 'node:process';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
+import {
+  assertCat03ContractCodes,
+  assertCat03ProtectedMigrationSnapshot,
+  cat03PermissionCodes,
+} from './cat03-permission-migration-check.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const apiRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -68,6 +73,17 @@ const expectedIngestionPermissions = [
     ).permissions,
   ),
 ].sort();
+assertCat03ContractCodes(
+  JSON.parse(
+    await readFile(
+      resolve(
+        repoRoot,
+        'docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json',
+      ),
+      'utf8',
+    ),
+  ),
+);
 const require = createRequire(resolve(apiRoot, 'package.json'));
 const prismaCli = require.resolve('prisma/build/index.js');
 const tsxCli = require.resolve('tsx/cli');
@@ -514,20 +530,16 @@ async function applyMigrationState(port, database, baseSql, populated) {
   const verify = createClient({ connectionString: url });
   await verify.connect();
   const after = await protectedSnapshot(verify);
-  const afterR1_002 = {
-    ...after,
-    permission: after.permission.filter(
-      ({ code }) =>
-        !expectedCatalogPermissions.includes(code) &&
-        !expectedSupplierPermissions.includes(code) &&
-        !expectedInquiryPermissions.includes(code) &&
-        !expectedIngestionPermissions.includes(code),
-    ),
-  };
-  assert.deepEqual(
-    afterR1_002,
+  assertCat03ProtectedMigrationSnapshot(
     baseline,
-    `${database}: R1-002 data changed during catalog migration.`,
+    after,
+    [
+      ...expectedCatalogPermissions,
+      ...expectedSupplierPermissions,
+      ...expectedInquiryPermissions,
+      ...expectedIngestionPermissions,
+    ],
+    database,
   );
   assert.deepEqual(
     after.permission
@@ -571,6 +583,7 @@ async function applyMigrationState(port, database, baseSql, populated) {
         ...expectedSupplierPermissions,
         ...expectedInquiryPermissions,
         ...expectedIngestionPermissions,
+        ...cat03PermissionCodes,
       ],
     ],
   );
@@ -626,6 +639,7 @@ async function applyMigrationState(port, database, baseSql, populated) {
       ['20261123100000_ingestion_apply_edits', true],
       ['20261123110000_ingestion_identity_reconciliation', true],
       ['20261227160000_cat03_compat_floor', true],
+      ['20261227161000_cat03_document_domain', true],
     ],
   );
 
@@ -713,6 +727,14 @@ async function protectedSnapshot(client) {
     [
       'permission',
       'SELECT id::text,code,description FROM permission ORDER BY code',
+    ],
+    [
+      'role',
+      'SELECT id::text,code,name,state,version,created_at::text,updated_at::text FROM role ORDER BY id',
+    ],
+    [
+      'user_role',
+      'SELECT staff_user_id::text,role_id::text,assigned_by_user_id::text,created_at::text FROM user_role ORDER BY staff_user_id,role_id',
     ],
     [
       'role_permission',

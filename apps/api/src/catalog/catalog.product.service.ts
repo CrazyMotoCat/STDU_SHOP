@@ -32,6 +32,31 @@ const PUBLIC_CATEGORY_CURSOR_SORT =
   /^(0|[1-9][0-9]*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const STAFF_STATES = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'ARCHIVED'];
 
+export interface V2DocumentBinding {
+  assetId: string;
+  kind: 'PASSPORT' | 'SCHEME' | 'CERTIFICATE';
+  displayName: string;
+  sortOrder: number;
+}
+export interface V2DocumentRights {
+  assetId: string;
+  confirmRights: true;
+  rightsRef: string;
+  confirmationRef: string;
+  rightsTerm: 'FINITE' | 'PERPETUAL';
+  rightsValidUntil: string | null;
+}
+const DOC_READ = [
+  'catalog.products.read',
+  'catalog.products.documents.v2.read',
+] as const;
+const DOC_WRITE = [...DOC_READ, 'catalog.products.documents.v2.write'] as const;
+const DOC_APPROVE = [
+  ...DOC_READ,
+  'catalog.products.publish',
+  'catalog.products.documents.v2.approve',
+] as const;
+
 type ProductState = string;
 type AttrType = 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM';
 type RelationType = 'ACCESSORY' | 'COMPATIBLE_EQUIPMENT';
@@ -1081,108 +1106,452 @@ export class CatalogProductService {
       'catalog.products.publish',
       'catalog.product.reviewed',
       'CatalogProductRevision',
-      async (tx) => {
-        const root = await this.lockProductAndPointerTargets(
+      (tx) =>
+        this.reviewProductLocked(
+          tx,
+          actor,
+          productId,
+          revisionId,
+          input,
+          reason,
+        ),
+    );
+    return this.mutation(request, result);
+  }
+
+  private async reviewProductLocked(
+    tx: Prisma.TransactionClient,
+    actor: StaffPrincipal,
+    productId: string,
+    revisionId: string,
+    input: Pick<
+      CatalogProductReviewDecisionDto,
+      'expectedVersion' | 'decision'
+    >,
+    reason: string | undefined | null,
+    prepareDocuments?: (version: number) => Promise<void>,
+    known?: () => void,
+  ) {
+    const root = await this.lockProductAndPointerTargets(
+      tx,
+      productId,
+      'pendingRevisionId',
+    );
+    if (!root) throw new StaffError('NOT_FOUND');
+    known?.();
+    if (root.version !== input.expectedVersion)
+      throw new StaffError('VERSION_CONFLICT');
+    if (
+      root.publicationState === 'ARCHIVED' ||
+      root.pendingRevisionId !== revisionId
+    )
+      throw new StaffError('INVALID_STATE_TRANSITION');
+    const revision = await tx.catalogProductRevision.findFirst({
+      where: { id: revisionId, productId, state: 'PENDING_REVIEW' },
+      include: {
+        attributeValues: true,
+        sourceRelations: true,
+        media: true,
+        documents: true,
+      },
+    });
+    if (!revision) throw new StaffError('INVALID_STATE_TRANSITION');
+    if (input.decision === 'PUBLISH') {
+      // V1 must never implicitly publish a nonempty V2 set. The V2 entry
+      // point alone supplies the exact attestation preparation callback.
+      if (!prepareDocuments) {
+        const set = await tx.$queryRaw<
+          { present: boolean }[]
+        >`SELECT EXISTS(SELECT 1 FROM catalog_revision_document WHERE product_revision_id=${revisionId}::uuid) AS present`;
+        if (set[0]?.present) throw new StaffError('PUBLICATION_NOT_READY');
+      }
+      const refs = await this.lockReferences(
+        tx,
+        revision.brandId,
+        revision.categoryId,
+        revision.attributeValues.map(
+          ({ attributeDefinitionId }) => attributeDefinitionId,
+        ),
+      );
+      if (
+        refs.category?.state !== 'ACTIVE' ||
+        (revision.brandId && refs.brand?.state !== 'ACTIVE')
+      )
+        throw new StaffError('PUBLICATION_NOT_READY');
+      this.validateSnapshotAttributes(
+        revision.attributeValues,
+        refs.attributes,
+        revision.categoryId,
+      );
+      if (
+        !(await this.validateRelationTargets(
           tx,
           productId,
-          'pendingRevisionId',
-        );
-        if (!root) throw new StaffError('NOT_FOUND');
-        if (root.version !== input.expectedVersion)
+          revision.sourceRelations,
+        ))
+      )
+        throw new StaffError('REFERENCE_IN_USE');
+    }
+    if (prepareDocuments) await prepareDocuments(root.version + 1);
+    const now = await this.now(tx);
+    const revisionState =
+      input.decision === 'PUBLISH'
+        ? 'PUBLISHED'
+        : input.decision === 'RETURN_FOR_CHANGES'
+          ? 'RETURNED'
+          : 'REJECTED';
+    if (prepareDocuments) {
+      await tx.$executeRaw`WITH t AS (SELECT clock_timestamp() AS n)
+        UPDATE catalog_product_revision r SET state='PUBLISHED',decided_by_user_id=${actor.id}::uuid,
+          decided_at=t.n,decision='PUBLISH',decision_reason=NULL,published_at=t.n FROM t WHERE r.id=${revisionId}::uuid`;
+    } else {
+      await tx.catalogProductRevision.update({
+        where: { id: revision.id },
+        data: {
+          state: revisionState,
+          decidedByUserId: actor.id,
+          decidedAt: now,
+          decision: input.decision,
+          decisionReason: reason ?? null,
+          publishedAt: input.decision === 'PUBLISH' ? now : null,
+        },
+      });
+    }
+    const publishedRevisionId =
+      input.decision === 'PUBLISH' ? revision.id : root.publishedRevisionId;
+    const nextState = publishedRevisionId ? 'PUBLISHED' : 'DRAFT';
+    if (prepareDocuments) {
+      await tx.$executeRaw`UPDATE catalog_product SET pending_revision_id=NULL,published_revision_id=${revisionId}::uuid,
+        publication_state='PUBLISHED',version=version+1,updated_at=clock_timestamp() WHERE id=${productId}::uuid`;
+    } else {
+      await tx.catalogProduct.update({
+        where: { id: productId },
+        data: {
+          pendingRevisionId: null,
+          publishedRevisionId,
+          publicationState: nextState,
+          version: { increment: 1 },
+          updatedAt: now,
+        },
+      });
+    }
+    return {
+      value: { id: productId, version: root.version + 1 },
+      entityId: revision.id,
+      changes: {
+        revisionId: revision.id,
+        decision: input.decision,
+        ...(reason ? { reasonCode: 'REVIEWER_PROVIDED' } : {}),
+        version: root.version + 1,
+        ...(input.decision === 'PUBLISH'
+          ? { publishedRevisionId: revision.id }
+          : {}),
+      },
+      outcome:
+        input.decision === 'PUBLISH'
+          ? ('PUBLISHED' as const)
+          : input.decision === 'RETURN_FOR_CHANGES'
+            ? ('RETURN_FOR_CHANGES' as const)
+            : ('REJECTED' as const),
+    } as const;
+  }
+
+  /** V2 command keeps actor/user/session first, existing sorted root/reference
+   * locks next and exact asset/policy locks thereafter. No permission implied
+   * by legacy role names or old catalog write/publish alone. */
+  private async documentCommand<T>(
+    request: StaffRequest,
+    required: readonly string[],
+    action:
+      'catalog.document.draft_bound' | 'catalog.document.publication_attested',
+    productId: string,
+    work: (
+      tx: Prisma.TransactionClient,
+      actor: StaffPrincipal,
+      markKnown: () => void,
+    ) => Promise<T>,
+  ) {
+    const actor = this.principal(request);
+    let targetKnown = false;
+    try {
+      return await this.db.$transaction(
+        async (tx) => {
+          const initial = await assertCurrentActor(tx, actor, null);
+          if (required.some((permission) => !initial.includes(permission)))
+            throw new StaffError('FORBIDDEN');
+          const value = await work(tx, actor, () => {
+            targetKnown = true;
+          });
+          // Execute co-commit invariants before final fresh DB session decision.
+          await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+          const current = await assertCurrentActor(
+            tx,
+            actor,
+            null,
+            false,
+            true,
+          );
+          if (required.some((permission) => !current.includes(permission)))
+            throw new StaffError('FORBIDDEN');
+          const live = await tx.$queryRaw<
+            { live: boolean }[]
+          >`SELECT EXISTS(SELECT 1 FROM staff_session s JOIN staff_user u ON u.id=s.staff_user_id WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.id}::uuid AND s.revoked_at IS NULL AND s.auth_version=u.auth_version AND u.auth_version=${actor.authVersion} AND u.state='ACTIVE' AND NOT u.password_change_required AND s.absolute_expires_at>clock_timestamp() AND s.last_seen_at+make_interval(secs=>s.idle_timeout_seconds)>clock_timestamp()) AS live`;
+          if (!live[0]?.live) throw new StaffError('AUTH_REQUIRED');
+          return value;
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
+    } catch (error) {
+      const mapped = this.mapError(error, action);
+      let code =
+        mapped instanceof StaffError ? mapped.code : 'DEPENDENCY_UNAVAILABLE';
+      if (code === 'REFERENCE_IN_USE' || code === 'ATTRIBUTE_NOT_APPLICABLE')
+        code = 'PUBLICATION_NOT_READY';
+      if (code === 'FILE_NOT_ACCESSIBLE') code = 'NOT_FOUND';
+      const allowed = [
+        'AUTH_REQUIRED',
+        'FORBIDDEN',
+        'PASSWORD_CHANGE_REQUIRED',
+        'ORIGIN_FORBIDDEN',
+        'CSRF_INVALID',
+        'NOT_FOUND',
+        'VALIDATION_ERROR',
+        'VERSION_CONFLICT',
+        'PUBLICATION_NOT_READY',
+        'INVALID_STATE_TRANSITION',
+        'DEPENDENCY_UNAVAILABLE',
+        'INTERNAL_ERROR',
+        'AUDIT_UNAVAILABLE',
+      ];
+      if (!allowed.includes(code)) code = 'DEPENDENCY_UNAVAILABLE';
+      if (code !== 'AUDIT_UNAVAILABLE')
+        await this.audit.writeDenied({
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action,
+          ...(targetKnown
+            ? { entityType: 'CatalogProduct', entityId: productId }
+            : {}),
+          outcome:
+            code === 'DEPENDENCY_UNAVAILABLE' || code === 'INTERNAL_ERROR'
+              ? 'FAILURE'
+              : 'DENIED',
+          reasonCode: code,
+          requestId: request.requestId,
+        });
+      throw new StaffError(code);
+    }
+  }
+
+  private async documentSuccess(
+    tx: Prisma.TransactionClient,
+    input: Parameters<typeof createAuditEvent>[1],
+  ) {
+    try {
+      await createAuditEvent(tx, input);
+    } catch {
+      throw new StaffError('AUDIT_UNAVAILABLE');
+    }
+  }
+
+  async replaceV2DraftDocuments(
+    request: StaffRequest,
+    productIdValue: string,
+    input: {
+      expectedVersion: number;
+      baseRevisionId: string;
+      items: V2DocumentBinding[];
+    },
+  ) {
+    const productId = uuid(productIdValue, 'productId');
+    const baseId = uuid(input.baseRevisionId, 'baseRevisionId');
+    const items = input.items.map((item) => ({
+      ...item,
+      assetId: uuid(item.assetId, 'items.assetId'),
+    }));
+    if (
+      items.length > 100 ||
+      new Set(items.map((item) => item.assetId)).size !== items.length ||
+      new Set(items.map((item) => item.sortOrder)).size !== items.length
+    )
+      throw validation('items', 'DUPLICATE_DOCUMENT');
+    const result = await this.documentCommand(
+      request,
+      DOC_WRITE,
+      'catalog.document.draft_bound',
+      productId,
+      async (tx, actor, markKnown) => {
+        const context = await this.lockProductAndDraftBase(tx, productId);
+        if (!context) throw new StaffError('NOT_FOUND');
+        markKnown();
+        const { root, revision } = context;
+        if (
+          root.version !== input.expectedVersion ||
+          root.currentDraftRevisionId !== baseId
+        )
           throw new StaffError('VERSION_CONFLICT');
         if (
           root.publicationState === 'ARCHIVED' ||
-          root.pendingRevisionId !== revisionId
+          root.pendingRevisionId ||
+          revision.id !== baseId ||
+          revision.state !== 'DRAFT'
         )
           throw new StaffError('INVALID_STATE_TRANSITION');
-        const revision = await tx.catalogProductRevision.findFirst({
-          where: { id: revisionId, productId, state: 'PENDING_REVIEW' },
-          include: {
-            attributeValues: true,
-            sourceRelations: true,
-            media: true,
-            documents: true,
-          },
-        });
-        if (!revision) throw new StaffError('INVALID_STATE_TRANSITION');
-        if (input.decision === 'PUBLISH') {
-          const refs = await this.lockReferences(
-            tx,
-            revision.brandId,
-            revision.categoryId,
-            revision.attributeValues.map(
-              ({ attributeDefinitionId }) => attributeDefinitionId,
-            ),
-          );
-          if (
-            refs.category?.state !== 'ACTIVE' ||
-            (revision.brandId && refs.brand?.state !== 'ACTIVE')
+        const previous = await tx.$queryRaw<
+          V2DocumentBinding[]
+        >`SELECT asset_id::text AS "assetId",kind,display_name AS "displayName",sort_order AS "sortOrder" FROM catalog_revision_document WHERE product_revision_id=${baseId}::uuid ORDER BY sort_order`;
+        const ordered = [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+        if (
+          previous.length === ordered.length &&
+          previous.every(
+            (item, i) =>
+              item.assetId === ordered[i]?.assetId &&
+              item.kind === ordered[i]?.kind &&
+              item.displayName === ordered[i]?.displayName &&
+              item.sortOrder === ordered[i]?.sortOrder,
           )
-            throw new StaffError('PUBLICATION_NOT_READY');
-          this.validateSnapshotAttributes(
-            revision.attributeValues,
-            refs.attributes,
-            revision.categoryId,
-          );
-          if (
-            !(await this.validateRelationTargets(
-              tx,
-              productId,
-              revision.sourceRelations,
-            ))
-          )
-            throw new StaffError('REFERENCE_IN_USE');
-        }
-        const now = await this.now(tx);
-        const revisionState =
-          input.decision === 'PUBLISH'
-            ? 'PUBLISHED'
-            : input.decision === 'RETURN_FOR_CHANGES'
-              ? 'RETURNED'
-              : 'REJECTED';
-        await tx.catalogProductRevision.update({
-          where: { id: revision.id },
-          data: {
-            state: revisionState,
-            decidedByUserId: actor.id,
-            decidedAt: now,
-            decision: input.decision,
-            decisionReason: reason ?? null,
-            publishedAt: input.decision === 'PUBLISH' ? now : null,
-          },
+        )
+          return { id: productId, version: root.version };
+        const draft = await this.appendDraft(tx, root, revision, actor, {
+          replaceV2Documents: ordered,
         });
-        const publishedRevisionId =
-          input.decision === 'PUBLISH' ? revision.id : root.publishedRevisionId;
-        const nextState = publishedRevisionId ? 'PUBLISHED' : 'DRAFT';
-        await tx.catalogProduct.update({
-          where: { id: productId },
-          data: {
-            pendingRevisionId: null,
-            publishedRevisionId,
-            publicationState: nextState,
-            version: { increment: 1 },
-            updatedAt: now,
-          },
-        });
-        return {
-          value: { id: productId, version: root.version + 1 },
-          entityId: revision.id,
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.document.draft_bound',
+          entityType: 'CatalogProduct',
+          entityId: productId,
+          outcome: 'SUCCESS',
+          reasonCode: 'DRAFT_REPLACED',
+          requestId: request.requestId,
           changes: {
-            revisionId: revision.id,
-            decision: input.decision,
-            ...(reason ? { reasonCode: 'REVIEWER_PROVIDED' } : {}),
+            productId,
+            previousRevisionId: baseId,
+            revisionId: draft.revisionId,
             version: root.version + 1,
-            ...(input.decision === 'PUBLISH'
-              ? { publishedRevisionId: revision.id }
-              : {}),
+            bindingCount: items.length,
           },
-          outcome:
-            input.decision === 'PUBLISH'
-              ? 'PUBLISHED'
-              : input.decision === 'RETURN_FOR_CHANGES'
-                ? 'RETURN_FOR_CHANGES'
-                : 'REJECTED',
-        };
+        });
+        return { id: productId, version: root.version + 1 };
+      },
+    );
+    return this.mutation(request, result);
+  }
+
+  async publishV2Documents(
+    request: StaffRequest,
+    productIdValue: string,
+    input: {
+      expectedVersion: number;
+      revisionId: string;
+      decision: 'PUBLISH';
+      attestations: V2DocumentRights[];
+    },
+  ) {
+    const productId = uuid(productIdValue, 'productId');
+    const revisionId = uuid(input.revisionId, 'revisionId');
+    const attestations = input.attestations.map((item) => ({
+      ...item,
+      assetId: uuid(item.assetId, 'attestations.assetId'),
+    }));
+    if (
+      input.decision !== 'PUBLISH' ||
+      attestations.length < 1 ||
+      attestations.length > 100 ||
+      new Set(attestations.map((row) => row.assetId)).size !==
+        attestations.length ||
+      attestations.some((row) => row.confirmRights !== true)
+    )
+      throw validation('attestations', 'INVALID_SET');
+    const result = await this.documentCommand(
+      request,
+      DOC_APPROVE,
+      'catalog.document.publication_attested',
+      productId,
+      async (tx, actor, markKnown) => {
+        const reviewed = await this.reviewProductLocked(
+          tx,
+          actor,
+          productId,
+          revisionId,
+          input,
+          undefined,
+          async (version) => {
+            const bindings = await tx.$queryRaw<
+              { assetId: string; publicDocumentId: string }[]
+            >`SELECT asset_id::text AS "assetId",public_document_id::text AS "publicDocumentId" FROM catalog_revision_document WHERE product_revision_id=${revisionId}::uuid AND product_id=${productId}::uuid ORDER BY asset_id`;
+            const supplied = new Map(
+              attestations.map((row) => [row.assetId, row]),
+            );
+            if (
+              bindings.length !== attestations.length ||
+              bindings.some((row) => !supplied.has(row.assetId))
+            )
+              throw validation('attestations', 'INVALID_SET');
+            for (const row of bindings)
+              await tx.$queryRaw`SELECT id FROM catalog_document_asset WHERE id=${row.assetId}::uuid AND product_id=${productId}::uuid FOR UPDATE`;
+            await tx.$queryRaw`SELECT cat03_lock_policy_readiness()::text`;
+            for (const row of bindings) {
+              const rights = supplied.get(row.assetId)!;
+              const data = await tx.$queryRaw<
+                { eligibilityId: string; rightsRef: string; ready: boolean }[]
+              >`
+            SELECT e.id::text AS "eligibilityId",a.publication_rights_ref AS "rightsRef",
+              (a.revoked_at IS NULL AND e.verdict='ELIGIBLE' AND e.valid_until>clock_timestamp() AND p.active AND p.ready_until>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM catalog_document_scan_job j WHERE j.asset_id=a.id AND j.status='LEASED' AND j.lease_expires_at<=clock_timestamp())) IS TRUE AS ready
+            FROM catalog_document_asset a JOIN catalog_document_eligibility e ON e.id=a.current_eligibility_id AND e.asset_id=a.id JOIN catalog_document_policy_readiness p ON p.profile_version=e.profile_version
+            WHERE a.id=${row.assetId}::uuid AND a.product_id=${productId}::uuid`;
+              if (data[0]?.rightsRef !== rights.rightsRef) {
+                // Match rights assertion independently of admission state, avoiding
+                // conflating a valid but unready asset with malformed evidence.
+                const evidence = await tx.$queryRaw<
+                  { ref: string }[]
+                >`SELECT publication_rights_ref AS ref FROM catalog_document_asset WHERE id=${row.assetId}::uuid AND product_id=${productId}::uuid`;
+                if (evidence[0]?.ref !== rights.rightsRef)
+                  throw validation('attestations.rightsRef', 'MISMATCH');
+              }
+              if (!data[0]?.ready)
+                throw new StaffError('PUBLICATION_NOT_READY');
+              const term = rights.rightsTerm;
+              const expiry = rights.rightsValidUntil;
+              const live = await tx.$queryRaw<
+                { live: boolean }[]
+              >`SELECT CASE WHEN ${term}='PERPETUAL' THEN ${expiry}::text IS NULL WHEN ${term}='FINITE' THEN (${expiry}::timestamptz IS NOT NULL AND isfinite(${expiry}::timestamptz) AND ${expiry}::timestamptz>clock_timestamp()) ELSE false END AS live`;
+              if (!live[0]?.live) throw new StaffError('PUBLICATION_NOT_READY');
+              await tx.$executeRaw`INSERT INTO catalog_document_publication_attestation(id,public_document_id,product_id,product_revision_id,asset_id,eligibility_id,rights_ref,confirmation_ref,rights_term,rights_valid_until,actor_id,decided_at,request_id,product_version)
+            VALUES(${randomUUID()}::uuid,${row.publicDocumentId}::uuid,${productId}::uuid,${revisionId}::uuid,${row.assetId}::uuid,${data[0].eligibilityId}::uuid,${rights.rightsRef},${rights.confirmationRef},${term},${expiry}::timestamptz,${actor.id}::uuid,clock_timestamp(),${request.requestId}::uuid,${version})`;
+            }
+          },
+          markKnown,
+        );
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.product.reviewed',
+          entityType: 'CatalogProductRevision',
+          entityId: revisionId,
+          outcome: 'SUCCESS',
+          reasonCode: 'PUBLISHED',
+          requestId: request.requestId,
+          changes: reviewed.changes,
+        });
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.document.publication_attested',
+          entityType: 'CatalogProduct',
+          entityId: productId,
+          outcome: 'SUCCESS',
+          reasonCode: 'PUBLISHED',
+          requestId: request.requestId,
+          changes: {
+            productId,
+            revisionId,
+            version: reviewed.value.version,
+            bindingCount: attestations.length,
+            attestationCount: attestations.length,
+          },
+        });
+        return reviewed.value;
       },
     );
     return this.mutation(request, result);
@@ -2031,6 +2400,7 @@ export class CatalogProductService {
       brand: LockedReference | null;
       category: LockedReference | null;
       actorId: string;
+      replaceV2Documents?: V2DocumentBinding[];
     },
   ) {
     if (!input.category) throw new StaffError('REFERENCE_IN_USE');
@@ -2056,6 +2426,28 @@ export class CatalogProductService {
         createdByUserId: input.actorId,
       },
     });
+    if (!input.sourceRevisionId) return;
+    // All legacy same-product revision writers go through this exact point.
+    // No V2 permission is implied by blind immutable carry-forward.
+    if (input.replaceV2Documents !== undefined) {
+      const uniqueIds = [
+        ...new Set(input.replaceV2Documents.map((item) => item.assetId)),
+      ].sort();
+      for (const assetId of uniqueIds) {
+        const found = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id::text AS id FROM catalog_document_asset WHERE id=${assetId}::uuid AND product_id=${input.productId}::uuid FOR UPDATE`;
+        if (!found.length) throw new StaffError('NOT_FOUND');
+      }
+      for (const item of input.replaceV2Documents)
+        await tx.$executeRaw`
+        INSERT INTO catalog_revision_document(public_document_id,product_id,product_revision_id,asset_id,kind,display_name,sort_order,created_by)
+        VALUES(${randomUUID()}::uuid,${input.productId}::uuid,${input.id}::uuid,${item.assetId}::uuid,${item.kind},${item.displayName},${item.sortOrder},${input.actorId}::uuid)`;
+    } else
+      await tx.$executeRaw`
+      INSERT INTO catalog_revision_document(public_document_id,product_id,product_revision_id,asset_id,kind,display_name,sort_order,created_by)
+      SELECT gen_random_uuid(),d.product_id,${input.id}::uuid,d.asset_id,d.kind,d.display_name,d.sort_order,${input.actorId}::uuid
+      FROM catalog_revision_document d WHERE d.product_revision_id=${input.sourceRevisionId}::uuid AND d.product_id=${input.productId}::uuid`;
   }
 
   private async insertAttributes(
@@ -2479,6 +2871,7 @@ export class CatalogProductService {
       replaceRelations?: ReplaceCatalogProductRelationsDto['relations'];
       replaceMedia?: CatalogProductMediaInputDto[];
       replaceDocuments?: CatalogProductDocumentInputDto[];
+      replaceV2Documents?: V2DocumentBinding[];
       seedOverride?: RevisionSeed;
     },
   ) {
@@ -2521,6 +2914,7 @@ export class CatalogProductService {
       brand: refs.brand,
       category: refs.category,
       actorId: actor.id,
+      replaceV2Documents: replacement.replaceV2Documents,
     });
     await this.insertAttributes(
       tx,
@@ -2537,6 +2931,9 @@ export class CatalogProductService {
         replacement.replaceMedia,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_media(product_revision_id,file_version_id,alt_text,caption,sort_order,is_primary,created_by_user_id)
+        SELECT ${revisionId}::uuid,file_version_id,alt_text,caption,sort_order,is_primary,${actor.id}::uuid FROM product_media WHERE product_revision_id=${base.id}::uuid`;
     } else {
       await this.copyMedia(tx, base.id, revisionId, actor);
     }
@@ -2547,6 +2944,9 @@ export class CatalogProductService {
         replacement.replaceDocuments,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_document_version(product_revision_id,file_version_id,document_kind,display_name,locale,sort_order,created_by_user_id)
+        SELECT ${revisionId}::uuid,file_version_id,document_kind,display_name,locale,sort_order,${actor.id}::uuid FROM product_document_version WHERE product_revision_id=${base.id}::uuid`;
     } else {
       await this.copyDocuments(tx, base.id, revisionId, actor);
     }

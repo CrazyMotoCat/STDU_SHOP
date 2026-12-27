@@ -46,6 +46,7 @@
     "supplier:contract:check": "pnpm supplier:openapi:export && node scripts/supplier-openapi-contract.mjs",
     "contract:check": "node scripts/contracts.mjs check",
     "contract:test": "node --test scripts/contracts.node.mjs",
+    "cat03:permissions:initialize": "node scripts/catalog-document-permissions.mjs",
     "catalog:contract:generate": "node docs/contracts/generate-R1-004-openapi.mjs",
     "catalog:contract:check": "node docs/contracts/generate-R1-004-openapi.mjs --check && node docs/contracts/check-R1-004.mjs",
     "catalog:contract:test": "node --test docs/contracts/check-R1-004.test.mjs",
