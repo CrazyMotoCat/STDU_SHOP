@@ -8,6 +8,11 @@ datasource db {
 }
 
 model StaffUser {
+  catalog_document_asset_catalog_document_asset_revoked_byTostaff_user  CatalogDocumentAsset[]                   @relation("catalog_document_asset_revoked_byTostaff_user")
+  catalog_document_asset_catalog_document_asset_uploaded_byTostaff_user CatalogDocumentAsset[]                   @relation("catalog_document_asset_uploaded_byTostaff_user")
+  catalog_document_publication_attestation                              CatalogDocumentPublicationAttestation[]
+  catalog_document_upload_command                                       CatalogDocumentUploadCommand[]
+  catalog_revision_document                                             CatalogRevisionDocument[]
   ingestionApplications IngestionApplication[]
   id                    String         @id @db.Uuid
   email                 String         @db.VarChar(254)
@@ -175,10 +180,12 @@ model AuditEvent {
 }
 
 model FileObject {
+  catalog_document_asset CatalogDocumentAsset?
   id              String      @id @db.Uuid
   ownerStaffUserId String     @map("owner_staff_user_id") @db.Uuid
   displayName     String      @map("display_name") @db.VarChar(255)
   visibility      String      @db.Text
+  purpose         String      @default("LEGACY") @db.Text
   state           String      @db.Text
   version         Int         @default(1)
   createdAt       DateTime    @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(6)
@@ -194,6 +201,7 @@ model FileObject {
 }
 
 model FileVersion {
+  catalog_document_asset CatalogDocumentAsset[]
   id               String      @id @db.Uuid
   fileObjectId     String      @map("file_object_id") @db.Uuid
   number           Int
@@ -299,6 +307,7 @@ model AttributeDefinition {
 }
 
 model CatalogProduct {
+  catalog_document_asset CatalogDocumentAsset[]
   id                     String                   @id @db.Uuid
   brandId                String?                  @map("brand_id") @db.Uuid
   manufacturerName       String?                  @map("manufacturer_name") @db.VarChar(200)
@@ -328,6 +337,7 @@ model CatalogProduct {
 }
 
 model CatalogProductRevision {
+  catalog_revision_document    CatalogRevisionDocument[]
   id                         String                   @id @db.Uuid
   productId                  String                   @map("product_id") @db.Uuid
   revisionNo                 Int                      @map("revision_no")
@@ -1073,4 +1083,166 @@ model ContentPublicationDecision {
   @@unique([revisionId,action])
   @@index([pageId,version(sort: Desc)],map:"content_decision_history_idx")
   @@map("content_publication_decision")
+}
+
+// CAT-03 frozen typed document domain. SQL owns CHECKs, deferrable guards,
+// triggers and scanner capability grants. These seven models mirror actual PG.
+model CatalogDocumentAsset {
+  id                                                        String                           @id @db.Uuid
+  product_id                                                String                           @db.Uuid
+  file_object_id                                            String                           @unique @db.Uuid
+  file_version_id                                           String                           @unique @db.Uuid
+  source_kind                                               String
+  source_ref                                                String
+  publication_rights_ref                                    String
+  uploaded_by                                               String                           @db.Uuid
+  created_at                                                DateTime                         @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  revoked_at                                                DateTime?                        @db.Timestamptz(6)
+  revoked_by                                                String?                          @db.Uuid
+  revoke_reason                                             String?
+  current_eligibility_id                                    String?                          @db.Uuid
+  catalog_document_eligibility                              CatalogDocumentEligibility?    @relation(fields: [current_eligibility_id, id, file_version_id], references: [id, asset_id, file_version_id], onUpdate: Restrict, map: "cat03_asset_eligibility_fk")
+  file_object                                               FileObject                       @relation(fields: [file_object_id], references: [id], onUpdate: Restrict)
+  file_version                                              FileVersion                      @relation(fields: [file_version_id, file_object_id], references: [id, fileObjectId], onUpdate: Restrict)
+  catalog_product                                           CatalogProduct                   @relation(fields: [product_id], references: [id], onUpdate: Restrict)
+  staff_user_catalog_document_asset_revoked_byTostaff_user  StaffUser?                       @relation("catalog_document_asset_revoked_byTostaff_user", fields: [revoked_by], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  staff_user_catalog_document_asset_uploaded_byTostaff_user StaffUser                        @relation("catalog_document_asset_uploaded_byTostaff_user", fields: [uploaded_by], references: [id], onUpdate: Restrict)
+  catalog_document_scan_job                                 CatalogDocumentScanJob[]
+  catalog_document_upload_command                           CatalogDocumentUploadCommand[]
+  catalog_revision_document                                 CatalogRevisionDocument[]
+
+  @@unique([id, file_version_id])
+  @@unique([id, product_id, file_version_id])
+  @@unique([id, product_id])
+  @@index([product_id, created_at(sort: Desc), id(sort: Desc)], map: "cat03_asset_page_idx")
+  @@map("catalog_document_asset")
+}
+
+model CatalogDocumentEligibility {
+  id                                                                                                                                           String                                     @id @db.Uuid
+  asset_id                                                                                                                                     String                                     @db.Uuid
+  product_id                                                                                                                                   String                                     @db.Uuid
+  file_version_id                                                                                                                              String                                     @db.Uuid
+  job_id                                                                                                                                       String                                     @db.Uuid
+  generation                                                                                                                                   Int
+  attempt                                                                                                                                      Int
+  sha256                                                                                                                                       Bytes
+  size_bytes                                                                                                                                   BigInt
+  profile_version                                                                                                                              String
+  verdict                                                                                                                                      String
+  reason                                                                                                                                       String
+  parser_version                                                                                                                               String?
+  qpdf_version                                                                                                                                 String?
+  av_version                                                                                                                                   String?
+  signature_set_fingerprint                                                                                                                    Bytes?
+  signature_db_date                                                                                                                            DateTime?                                  @db.Timestamptz(6)
+  checked_at                                                                                                                                   DateTime                                   @db.Timestamptz(6)
+  valid_until                                                                                                                                  DateTime?                                  @db.Timestamptz(6)
+  request_id                                                                                                                                   String                                     @db.Uuid
+  catalog_document_asset                                                                                                                       CatalogDocumentAsset[]
+  catalog_document_scan_job_catalog_document_eligibility_job_id_asset_id_product_id_file_version_idTocatalog_document_scan_job                 CatalogDocumentScanJob                  @relation("catalog_document_eligibility_job_id_asset_id_product_id_file_version_idTocatalog_document_scan_job", fields: [job_id, asset_id, product_id, file_version_id], references: [id, asset_id, product_id, file_version_id], onUpdate: Restrict)
+  catalog_document_publication_attestation                                                                                                     CatalogDocumentPublicationAttestation[]
+  catalog_document_scan_job_catalog_document_scan_job_last_eligibility_id_id_asset_id_file_version_id_generationTocatalog_document_eligibility CatalogDocumentScanJob[]                 @relation("catalog_document_scan_job_last_eligibility_id_id_asset_id_file_version_id_generationTocatalog_document_eligibility")
+
+  @@unique([id, asset_id, file_version_id])
+  @@unique([id, job_id, asset_id, file_version_id, generation])
+  @@unique([job_id, generation, attempt])
+  @@map("catalog_document_eligibility")
+}
+
+model CatalogDocumentPolicyReadiness {
+  profile_version           String    @id
+  active                    Boolean
+  engine_version            String
+  signature_set_fingerprint Bytes?
+  signature_db_date         DateTime? @db.Timestamptz(6)
+  observed_at               DateTime  @db.Timestamptz(6)
+  ready_until               DateTime? @db.Timestamptz(6)
+  @@map("catalog_document_policy_readiness")
+}
+
+model CatalogDocumentPublicationAttestation {
+  id                           String                       @id @db.Uuid
+  public_document_id           String                       @unique @db.Uuid
+  product_id                   String                       @db.Uuid
+  product_revision_id          String                       @db.Uuid
+  asset_id                     String                       @db.Uuid
+  eligibility_id               String                       @db.Uuid
+  rights_ref                   String
+  confirmation_ref             String
+  rights_term                  String
+  rights_valid_until           DateTime?                    @db.Timestamptz(6)
+  actor_id                     String                       @db.Uuid
+  decided_at                   DateTime                     @db.Timestamptz(6)
+  request_id                   String                       @db.Uuid
+  product_version              Int
+  catalog_revision_document    CatalogRevisionDocument    @relation(fields: [public_document_id, product_id, product_revision_id, asset_id], references: [public_document_id, product_id, product_revision_id, asset_id], onUpdate: Restrict, map: "catalog_document_publication__public_document_id_product_i_fkey")
+  staff_user                   StaffUser                    @relation(fields: [actor_id], references: [id], onUpdate: Restrict)
+  catalog_document_eligibility CatalogDocumentEligibility @relation(fields: [eligibility_id], references: [id], onUpdate: Restrict)
+  @@map("catalog_document_publication_attestation")
+}
+
+model CatalogDocumentScanJob {
+  id                                                                                                                                              String                         @id @db.Uuid
+  asset_id                                                                                                                                        String                         @unique @db.Uuid
+  product_id                                                                                                                                      String                         @db.Uuid
+  file_version_id                                                                                                                                 String                         @db.Uuid
+  source_sha256                                                                                                                                   Bytes
+  source_size_bytes                                                                                                                               BigInt
+  status                                                                                                                                          String
+  version                                                                                                                                         Int
+  attempt_count                                                                                                                                   Int
+  generation                                                                                                                                      Int
+  available_at                                                                                                                                    DateTime                       @db.Timestamptz(6)
+  lease_token_hash                                                                                                                                Bytes?
+  lease_expires_at                                                                                                                                DateTime?                      @db.Timestamptz(6)
+  created_at                                                                                                                                      DateTime                       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  updated_at                                                                                                                                      DateTime                       @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  last_eligibility_id                                                                                                                             String?                        @db.Uuid
+  catalog_document_eligibility_catalog_document_eligibility_job_id_asset_id_product_id_file_version_idTocatalog_document_scan_job                 CatalogDocumentEligibility[] @relation("catalog_document_eligibility_job_id_asset_id_product_id_file_version_idTocatalog_document_scan_job")
+  catalog_document_eligibility_catalog_document_scan_job_last_eligibility_id_id_asset_id_file_version_id_generationTocatalog_document_eligibility CatalogDocumentEligibility?  @relation("catalog_document_scan_job_last_eligibility_id_id_asset_id_file_version_id_generationTocatalog_document_eligibility", fields: [last_eligibility_id, id, asset_id, file_version_id, generation], references: [id, job_id, asset_id, file_version_id, generation], onUpdate: Restrict, map: "cat03_job_eligibility_fk")
+  catalog_document_asset                                                                                                                          CatalogDocumentAsset         @relation(fields: [asset_id, product_id, file_version_id], references: [id, product_id, file_version_id], onUpdate: Restrict)
+
+  @@unique([id, asset_id, file_version_id])
+  @@unique([id, asset_id, product_id, file_version_id])
+  @@index([status, available_at, id], map: "cat03_job_available_idx")
+  @@index([status, lease_expires_at, id], map: "cat03_job_lease_idx")
+  @@map("catalog_document_scan_job")
+}
+
+model CatalogDocumentUploadCommand {
+  id                     String                 @id @db.Uuid
+  actor_id               String                 @db.Uuid
+  key                    String
+  operation              String
+  product_id             String                 @db.Uuid
+  fingerprint            Bytes
+  asset_id               String                 @unique @db.Uuid
+  created_at             DateTime               @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  staff_user             StaffUser              @relation(fields: [actor_id], references: [id], onUpdate: Restrict)
+  catalog_document_asset CatalogDocumentAsset @relation(fields: [asset_id, product_id], references: [id, product_id], onUpdate: Restrict)
+
+  @@unique([actor_id, operation, key])
+  @@map("catalog_document_upload_command")
+}
+
+model CatalogRevisionDocument {
+  public_document_id                       String                                    @id @db.Uuid
+  product_id                               String                                    @db.Uuid
+  product_revision_id                      String                                    @db.Uuid
+  asset_id                                 String                                    @db.Uuid
+  kind                                     String
+  display_name                             String
+  sort_order                               Int
+  created_by                               String                                    @db.Uuid
+  created_at                               DateTime                                  @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(6)
+  catalog_document_publication_attestation CatalogDocumentPublicationAttestation[]
+  catalog_document_asset                   CatalogDocumentAsset                    @relation(fields: [asset_id, product_id], references: [id, product_id], onUpdate: Restrict)
+  staff_user                               StaffUser                                 @relation(fields: [created_by], references: [id], onUpdate: Restrict)
+  catalog_product_revision                 CatalogProductRevision                    @relation(fields: [product_revision_id, product_id], references: [id, productId], onUpdate: Restrict)
+
+  @@unique([product_revision_id, asset_id])
+  @@unique([product_revision_id, sort_order])
+  @@unique([public_document_id, product_id, product_revision_id, asset_id])
+  @@map("catalog_revision_document")
 }

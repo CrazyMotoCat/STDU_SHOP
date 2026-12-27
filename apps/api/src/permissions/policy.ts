@@ -70,6 +70,14 @@ export const CONTENT_PERMISSION_CODES = [
   'content.pages.publish',
 ] as const;
 
+/** CAT-03 compatibility registry only; no permission rows or grants in stage A. */
+export const CATALOG_DOCUMENT_PERMISSION_CODES = [
+  'catalog.products.documents.v2.read',
+  'catalog.products.documents.v2.write',
+  'catalog.products.documents.v2.approve',
+  'catalog.products.documents.v2.revoke',
+] as const;
+
 export const REGISTERED_PERMISSION_CODES = [
   ...PERMISSION_CODES,
   ...CATALOG_PERMISSION_CODES,
@@ -85,6 +93,7 @@ export const REGISTERED_PERMISSION_CODES = [
   'ingestion.reconcile.approve',
   'ingestion.reconcile.execute',
   ...CONTENT_PERMISSION_CODES,
+  ...CATALOG_DOCUMENT_PERMISSION_CODES,
 ] as const;
 
 export const FULL_ADMIN_PERMISSIONS = PERMISSION_CODES;

@@ -1,6 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../generated/prisma/client.js';
+import {
+  CATALOG_DOCUMENT_PERMISSION_ROWS,
+  exactDocumentRegistration,
+} from '../permissions/catalog-document-registry.js';
 import { createAuditEvent } from '../audit/audit.service.js';
 import {
   CATALOG_PERMISSION_CODES,
@@ -137,11 +141,21 @@ export async function initializeCatalogPermissions(
         if (successfulInitializations > 0)
           throw new CatalogPermissionInitError('INITIAL_GRANT_ALREADY_USED');
 
-        const registry = await tx.permission.findMany({
+        const allCatalogRows = await tx.permission.findMany({
           where: { code: { startsWith: 'catalog.' } },
-          select: { id: true, code: true },
+          select: { id: true, code: true, description: true },
           orderBy: { code: 'asc' },
         });
+        // A accepts no V2 rows; B accepts exactly the four immutable pins.
+        // Every unknown catalog.* row (including future V2) still fails closed.
+        const v2 = allCatalogRows.filter((row) =>
+          CATALOG_DOCUMENT_PERMISSION_ROWS.some(
+            (expected) => expected.code === row.code,
+          ),
+        );
+        if (v2.length && !exactDocumentRegistration(v2))
+          throw new CatalogPermissionInitError('DEPENDENCY_UNAVAILABLE');
+        const registry = allCatalogRows.filter((row) => !v2.includes(row));
         if (
           !permissionCodesMatch(
             registry.map(({ code }) => code),

@@ -6,6 +6,7 @@ import {
   type AuditInput,
 } from '../audit/audit.service.js';
 import { CONTENT_AUDIT_ACTIONS } from '../audit/content-compat.js';
+import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../audit/catalog-document-compat.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { StaffError } from '../identity/errors.js';
@@ -802,10 +803,12 @@ export class StaffService {
   async listAudit(request: StaffRequest, limit: number, cursor?: string) {
     const after = cursor ? decodeAuditCursor(cursor) : undefined;
     const rows = await this.db.auditEvent.findMany({
-      // Apply the exact R1-018 exclusion in PostgreSQL before the existing
-      // cursor/limit+1. Never filter after pagination or suppress older actions.
+      // Exclude the exact scoped R1-018 and CAT-03 audit actions in SQL
+      // before the historical cursor/limit+1. Retain all older actions.
       where: {
-        action: { notIn: [...CONTENT_AUDIT_ACTIONS] },
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
         ...(after
           ? {
               OR: [
@@ -852,8 +855,10 @@ export class StaffService {
 
   async getFileMetadata(request: StaffRequest, fileId: string) {
     const actor = this.principal(request);
+    // Authorization boundary: typed CATALOG_DOCUMENT never enters this
+    // generic lookup, including for its owner.
     const object = await this.db.fileObject.findUnique({
-      where: { id: fileId },
+      where: { id: fileId, purpose: 'LEGACY' },
       include: {
         versions: { orderBy: { number: 'asc' } },
         links: { select: { visibility: true } },

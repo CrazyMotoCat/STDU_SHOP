@@ -136,6 +136,8 @@ jobs:
         run: |
           pnpm r1-010d:contract:check
           pnpm r1-010d:contract:test
+      - name: Frozen CAT-03 V2 contract and isolated route inventory
+        run: pnpm cat03:check
       - name: R1-004B frozen contract trace
         run: node .agent/tasks/R1-004B/verify-contract-lock.mjs
       - name: R1-004B isolated schema and permission initializer runtime

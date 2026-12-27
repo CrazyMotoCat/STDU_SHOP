@@ -64,6 +64,10 @@ async function main() {
     resolve(root, 'docs/contracts/R1-008B-rbac.json'),
     resolve(root, 'docs/contracts/R1-009B-create-rbac.json'),
     resolve(root, 'docs/contracts/R1-018-content-rbac-matrix.json'),
+    resolve(
+      root,
+      'docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json',
+    ),
   ]);
   await run('pnpm', [
     'exec',

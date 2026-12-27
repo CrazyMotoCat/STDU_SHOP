@@ -15,6 +15,12 @@ import {
   assertProtectedMigrationSnapshot,
   contentPermissionCodes,
 } from './content-permission-migration-check.mjs';
+import {
+  assertCat03ContractCodes,
+  assertCat03InactiveRuntimeGateInDb,
+  assertCat03ProtectedMigrationSnapshot,
+  cat03PermissionCodes,
+} from './cat03-permission-migration-check.mjs';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 const apiRoot = fileURLToPath(new URL('../', import.meta.url));
@@ -77,6 +83,17 @@ assertContentPermissionCodes(
   JSON.parse(
     await readFile(
       resolve(repoRoot, 'docs/contracts/R1-018-content-rbac-matrix.json'),
+      'utf8',
+    ),
+  ),
+);
+assertCat03ContractCodes(
+  JSON.parse(
+    await readFile(
+      resolve(
+        repoRoot,
+        'docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json',
+      ),
       'utf8',
     ),
   ),
@@ -527,15 +544,24 @@ async function applyMigrationState(port, database, baseSql, populated) {
   const verify = createClient({ connectionString: url });
   await verify.connect();
   const after = await protectedSnapshot(verify);
+  const priorAdditiveCodes = [
+    ...expectedCatalogPermissions,
+    ...expectedSupplierPermissions,
+    ...expectedInquiryPermissions,
+    ...expectedIngestionPermissions,
+  ];
+  // Each verifier still independently pins its own registered rows; the
+  // other exact approved codes are the only additional excluded rows.
   assertProtectedMigrationSnapshot(
     baseline,
     after,
-    [
-      ...expectedCatalogPermissions,
-      ...expectedSupplierPermissions,
-      ...expectedInquiryPermissions,
-      ...expectedIngestionPermissions,
-    ],
+    [...priorAdditiveCodes, ...cat03PermissionCodes],
+    database,
+  );
+  assertCat03ProtectedMigrationSnapshot(
+    baseline,
+    after,
+    [...priorAdditiveCodes, ...contentPermissionCodes],
     database,
   );
   assert.deepEqual(
@@ -581,6 +607,7 @@ async function applyMigrationState(port, database, baseSql, populated) {
         ...expectedInquiryPermissions,
         ...expectedIngestionPermissions,
         ...contentPermissionCodes,
+        ...cat03PermissionCodes,
       ],
     ],
   );
@@ -636,8 +663,13 @@ async function applyMigrationState(port, database, baseSql, populated) {
       ['20261123100000_ingestion_apply_edits', true],
       ['20261123110000_ingestion_identity_reconciliation', true],
       ['20261227140000_content_domain', true],
+      ['20261227160000_cat03_compat_floor', true],
+      ['20261227161000_cat03_document_domain', true],
+      ['20261227162000_cat03_runtime_gate', true],
     ],
   );
+
+  await assertCat03InactiveRuntimeGateInDb(verify, database, sentinel?.userId);
 
   const integration = populated
     ? await exerciseCatalogConstraints(

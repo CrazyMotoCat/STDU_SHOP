@@ -17,6 +17,7 @@ import { PrivateFileStorage } from '../storage/private-file-storage.js';
     CatalogPublicController,
     CatalogImportController,
   ],
+  exports: [CatalogProductService],
   providers: [
     CatalogService,
     CatalogProductService,

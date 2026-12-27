@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { compareOpenApi, readJson } from './openapi-contract.mjs';
+import { verifyFrozen } from '../docs/contracts/proposals/check-M2-CAT-DOCUMENTS-v2-frozen.mjs';
 
 const [expectedPath, actualPath, ...additivePermissionContracts] =
   process.argv.slice(2);
@@ -11,9 +12,18 @@ const expected = await readJson(resolve(expectedPath));
 const actual = await readJson(resolve(actualPath));
 const additions = (
   await Promise.all(
-    additivePermissionContracts.map(async (path) =>
-      Object.keys((await readJson(resolve(path))).permissions),
-    ),
+    additivePermissionContracts.map(async (path) => {
+      const full = resolve(path);
+      const contract = await readJson(full);
+      if (
+        full ===
+        resolve('docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json')
+      ) {
+        verifyFrozen();
+        return contract.newPermissions;
+      }
+      return Object.keys(contract.permissions);
+    }),
   )
 ).flat();
 const result = compareOpenApi(expected, actual, {

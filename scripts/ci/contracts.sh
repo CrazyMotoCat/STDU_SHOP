@@ -20,3 +20,4 @@ pnpm exec openapi-typescript docs/contracts/R1-010-inquiries.openapi.json --outp
 pnpm r1-010d:contract:check
 pnpm r1-010d:contract:test
 node .agent/tasks/R1-004B/verify-contract-lock.mjs
+pnpm cat03:check
