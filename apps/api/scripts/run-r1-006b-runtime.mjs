@@ -399,6 +399,13 @@ async function main() {
     { cwd: repoRoot, env: testEnv },
   );
 
+  // Run the independent M2 import regression sequentially on the same disposable lab; the historical full browser suite remains unchanged.
+  await run(
+    process.execPath,
+    [vitestCli, 'run', 'apps/api/test/m2-import-enum-base.runtime.test.ts'],
+    { cwd: repoRoot, env: testEnv },
+  );
+
   const verify = new Client({ connectionString: ownerUrl });
   await verify.connect();
   const persisted = await verify.query(
