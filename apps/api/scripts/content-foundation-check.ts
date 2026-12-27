@@ -14,6 +14,10 @@ import type { AuditService } from '../src/audit/audit.service.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import { CONTENT_AUDIT_ACTIONS } from '../src/audit/content-compat.js';
 import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../src/audit/catalog-document-compat.js';
+import {
+  ADMIN_AUDIT_ACTIONS,
+  ADMIN_AUDIT_ENTITY_TYPES,
+} from '../src/audit/admin-audit-projection.js';
 
 const required = (key: string) => {
   const value = process.env[key];
@@ -790,39 +794,59 @@ async function checkPost() {
       old.some((e) => CONTENT_AUDIT_ACTIONS.some((a) => a === e.action)),
       'unpatched reader would reveal new event',
     );
-    const expected = await prisma.auditEvent.findMany({
+    // Keep the historical two-domain exclusion floor as a distinct witness;
+    // the approved A02 closed R1-002 projection is intentionally stronger.
+    const historicalFloor = await prisma.auditEvent.findMany({
       where: {
         action: {
           notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
         },
       },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      take: 3,
+      take: 100,
+    });
+    assert(historicalFloor.some((e) => e.action === 'staff.sessions.revoked'));
+    assert(
+      historicalFloor.some((e) => e.action === 'catalog.reference.changed'),
+    );
+    const scopedActions = new Set<string>([
+      ...CONTENT_AUDIT_ACTIONS,
+      ...CATALOG_DOCUMENT_AUDIT_ACTIONS,
+    ]);
+    assert(historicalFloor.every((e) => !scopedActions.has(e.action)));
+    const expected = await prisma.auditEvent.findMany({
+      where: {
+        action: { in: [...ADMIN_AUDIT_ACTIONS] },
+        OR: [
+          { entityType: null },
+          { entityType: { in: [...ADMIN_AUDIT_ENTITY_TYPES] } },
+        ],
+      },
+      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+      take: 101,
     });
     const first = await service.listAudit(request, 2);
     assert.deepEqual(
       first.data.map((e) => e.id),
       expected.slice(0, 2).map((e) => e.id),
     );
-    assert(
-      !first.data.some((e) =>
-        CONTENT_AUDIT_ACTIONS.some((a) => a === e.action),
-      ),
-    );
+    assert(first.data.every((e) => !scopedActions.has(e.action)));
     assert(old.some((e) => e.action === 'staff.sessions.revoked'));
+    assert(old.some((e) => e.action === 'catalog.reference.changed'));
     const all = await service.listAudit(request, 100);
-    assert(
-      all.data.some((e) => e.action === 'staff.sessions.revoked') &&
-        all.data.some((e) => e.action === 'catalog.reference.changed'),
+    assert.deepEqual(
+      all.data.map((e) => e.id),
+      expected.slice(0, 100).map((e) => e.id),
     );
-    assert(
-      !all.data.some((e) => CONTENT_AUDIT_ACTIONS.some((a) => a === e.action)),
-    );
+    assert(all.data.some((e) => e.action === 'staff.sessions.revoked'));
+    assert(!all.data.some((e) => e.action === 'catalog.reference.changed'));
+    assert(all.data.every((e) => !scopedActions.has(e.action)));
+    assert.equal(all.meta.nextCursor !== null, expected.length > 100);
   } finally {
     await prisma.$disconnect();
   }
   console.log(
-    'PASS actual old unfiltered audit query leak reproduction vs compatible reader exact pre-pagination exclusion, old revoke/catalog events visible',
+    'PASS actual old unfiltered audit query differential, historical two-domain exclusion floor retained and stronger frozen R1-002 projection before pagination; old revoke visible, catalog remains in storage but not general audit',
   );
 }
 

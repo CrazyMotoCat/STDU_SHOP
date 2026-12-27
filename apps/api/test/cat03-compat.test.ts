@@ -12,19 +12,24 @@ import {
   REGISTERED_PERMISSION_CODES,
 } from '../src/permissions/policy.js';
 import { StaffService } from '../src/staff/staff.service.js';
+import { administrativeAuditQuery } from './admin-audit-compat-fixture.js';
 
-const clock = new Date('2026-12-27T00:00:00.123Z');
+const clock = '2026-12-27T00:00:00.123000Z';
 const id = (n: number) =>
   `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
-const row = (n: number, action: string) => ({
+const row = (
+  n: number,
+  action: string,
+  entityType: string | null = 'Role',
+) => ({
   id: id(n),
   occurredAt: clock,
   actorKind: 'STAFF',
   actorUserId: id(90),
   operatorLabel: null,
   action,
-  entityType: 'Role',
-  entityId: id(91),
+  entityType,
+  entityId: entityType === null ? null : id(91),
   outcome: 'SUCCESS',
   reasonCode: 'ROLE_ASSIGNED',
   requestId: id(92),
@@ -53,10 +58,10 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
     ).toBe(false);
   });
 
-  it('excludes exactly new actions before old cursor/take+1, retaining prior legacy rows', async () => {
-    // All rows same millisecond: the legacy cursor behavior itself is unchanged.
-    // These are synthetic data only. This unit test checks query construction
-    // and unchanged keyset response; PostgreSQL/mixed-reader proof is separate.
+  it('retains the domain exclusion floor within the closed R1-002 projection before native cursor/limit+1', async () => {
+    // All old domain/future rows remain as negative witnesses. A02 deliberately
+    // narrows the old compatibility denylist to the frozen administrative
+    // action/entity projection; A10 keeps these exact-millisecond cursors.
     const all = [
       ...CONTENT_AUDIT_ACTIONS.map((action, index) => row(104 - index, action)),
       row(99, CATALOG_DOCUMENT_AUDIT_ACTIONS[0]),
@@ -70,77 +75,60 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
       row(91, 'staff.role.assigned'),
       row(90, CATALOG_DOCUMENT_AUDIT_ACTIONS[5]),
       row(89, 'catalog.document.future.action'),
+      row(88, 'seller.changed', 'SellerLegalEntity'),
+      row(87, 'staff.user.created', 'Supplier'),
+      row(86, 'auth.logout', null),
+      row(85, 'staff.password.changed', 'StaffUser'),
     ];
-    const findMany = vi.fn(
-      async (query: {
-        where: {
-          action: { notIn: string[] };
-          OR?: [
-            { occurredAt: { lt: Date } },
-            { occurredAt: Date; id: { lt: string } },
-          ];
-        };
-        orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }];
-        take: number;
-      }) =>
-        all
-          .filter((event) => {
-            if (query.where.action.notIn.includes(event.action)) return false;
-            const after = query.where.OR?.[1];
-            return (
-              !after ||
-              event.occurredAt < after.occurredAt ||
-              (event.occurredAt.getTime() === after.occurredAt.getTime() &&
-                event.id < after.id.lt)
-            );
-          })
-          .slice(0, query.take),
-    );
+    const queryRaw = administrativeAuditQuery(all);
     const service = new StaffService(
-      { auditEvent: { findMany } } as unknown as PrismaDatabase,
+      { $queryRaw: queryRaw } as unknown as PrismaDatabase,
       {} as AuditService,
       {} as IdentityCrypto,
     );
     const request = { requestId: id(93) } as StaffRequest;
     const one = await service.listAudit(request, 2);
-    expect(findMany).toHaveBeenNthCalledWith(1, {
-      where: {
-        action: {
-          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
-        },
-      },
-      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      take: 3,
-    });
+    expect(queryRaw).toHaveBeenCalledTimes(1);
     expect(one.data.map(({ action }) => action)).toEqual([
       'staff.sessions.revoked',
-      'catalog.reference.changed',
-    ]);
-    expect(one.meta.nextCursor).toBeTruthy();
-    const two = await service.listAudit(request, 2, one.meta.nextCursor!);
-    expect(findMany).toHaveBeenNthCalledWith(2, {
-      where: {
-        action: {
-          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
-        },
-        OR: [
-          { occurredAt: { lt: clock } },
-          { occurredAt: clock, id: { lt: id(95) } },
-        ],
-      },
-      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      take: 3,
-    });
-    expect(two.data.map(({ action }) => action)).toEqual([
-      'supplier.created',
       'staff.role.assigned',
     ]);
+    const wireClock = '2026-12-27T00:00:00.123Z';
+    expect(one.meta.nextCursor).toBeTruthy();
+    expect(
+      JSON.parse(
+        Buffer.from(one.meta.nextCursor!, 'base64url').toString('utf8'),
+      ),
+    ).toEqual({
+      occurredAt: wireClock,
+      id: id(91),
+    });
+    const two = await service.listAudit(request, 2, one.meta.nextCursor!);
+    expect(queryRaw).toHaveBeenCalledTimes(3);
+    expect(two.data.map(({ action }) => action)).toEqual([
+      'seller.changed',
+      'auth.logout',
+    ]);
+    expect(two.meta.nextCursor).toBeTruthy();
+    expect(
+      JSON.parse(
+        Buffer.from(two.meta.nextCursor!, 'base64url').toString('utf8'),
+      ),
+    ).toEqual({
+      occurredAt: wireClock,
+      id: id(86),
+    });
     const three = await service.listAudit(request, 2, two.meta.nextCursor!);
-    // Exact five-plus-six-code exclusion, not startsWith('catalog.products.documents.v2.') or old-row drift.
+    expect(queryRaw).toHaveBeenCalledTimes(5);
     expect(three.data.map(({ action }) => action)).toEqual([
-      'catalog.document.future.action',
+      'staff.password.changed',
     ]);
     expect(three.meta.nextCursor).toBeNull();
+    // All existing additive/future actions and the wrong entity type are
+    // absent, despite interleaving above/between the five admin rows.
+    const seen = [...one.data, ...two.data, ...three.data];
+    expect(seen.map(({ id }) => id)).toEqual([97, 91, 88, 86, 85].map(id));
+    expect(seen.every(({ occurredAt }) => occurredAt === wireClock)).toBe(true);
     expect(one.data[0]?.changes).toEqual({ count: 1 });
   });
 
