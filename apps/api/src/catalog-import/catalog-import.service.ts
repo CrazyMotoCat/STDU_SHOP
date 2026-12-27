@@ -715,13 +715,19 @@ function normalizedCandidate(value: Prisma.JsonValue): ImportCatalogCandidate {
       } as const
     )[valueType as 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM'];
     const value = attribute[valueKey];
-    if (value === undefined || value === null)
+    if (
+      value === undefined ||
+      value === null ||
+      (valueType === 'ENUM' && typeof value !== 'string')
+    )
       throw new StaffError('DEPENDENCY_UNAVAILABLE');
     return {
       attributeDefinitionId: definitionId,
       valueType:
         valueType as ImportCatalogCandidate['attributes'][number]['valueType'],
-      value,
+      // R1-006 preserves the normalized code as a string; only its internal
+      // R1-004 command adapter uses the closed ENUM input object.
+      value: valueType === 'ENUM' ? { code: value } : value,
     };
   });
   return {
