@@ -2671,7 +2671,7 @@ export class CatalogProductService {
         SELECT 1
         FROM file_version v
         JOIN file_object o ON o.id=v.file_object_id
-        WHERE v.id=${fileVersionId}::uuid AND o.state='ACTIVE'
+        WHERE v.id=${fileVersionId}::uuid AND o.state='ACTIVE' AND o.purpose='LEGACY'
           AND NOT EXISTS (
             SELECT 1 FROM catalog_import_run import_run
             WHERE import_run.source_file_version_id=v.id

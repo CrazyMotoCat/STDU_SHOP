@@ -5,6 +5,7 @@ import {
   createAuditEvent,
   type AuditInput,
 } from '../audit/audit.service.js';
+import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../audit/catalog-document-compat.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
 import { StaffError } from '../identity/errors.js';
@@ -801,14 +802,21 @@ export class StaffService {
   async listAudit(request: StaffRequest, limit: number, cursor?: string) {
     const after = cursor ? decodeAuditCursor(cursor) : undefined;
     const rows = await this.db.auditEvent.findMany({
-      where: after
-        ? {
-            OR: [
-              { occurredAt: { lt: new Date(after.occurredAt) } },
-              { occurredAt: new Date(after.occurredAt), id: { lt: after.id } },
-            ],
-          }
-        : undefined,
+      // Exact V2 exclusion, in SQL before the historical cursor/limit.
+      where: {
+        action: { notIn: [...CATALOG_DOCUMENT_AUDIT_ACTIONS] },
+        ...(after
+          ? {
+              OR: [
+                { occurredAt: { lt: new Date(after.occurredAt) } },
+                {
+                  occurredAt: new Date(after.occurredAt),
+                  id: { lt: after.id },
+                },
+              ],
+            }
+          : {}),
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
     });
@@ -843,8 +851,10 @@ export class StaffService {
 
   async getFileMetadata(request: StaffRequest, fileId: string) {
     const actor = this.principal(request);
+    // Authorization boundary: typed CATALOG_DOCUMENT never enters this
+    // generic lookup, including for its owner.
     const object = await this.db.fileObject.findUnique({
-      where: { id: fileId },
+      where: { id: fileId, purpose: 'LEGACY' },
       include: {
         versions: { orderBy: { number: 'asc' } },
         links: { select: { visibility: true } },

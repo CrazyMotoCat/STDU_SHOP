@@ -177,6 +177,7 @@ model FileObject {
   ownerStaffUserId String     @map("owner_staff_user_id") @db.Uuid
   displayName     String      @map("display_name") @db.VarChar(255)
   visibility      String      @db.Text
+  purpose         String      @default("LEGACY") @db.Text
   state           String      @db.Text
   version         Int         @default(1)
   createdAt       DateTime    @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(6)

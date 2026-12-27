@@ -63,6 +63,10 @@ async function main() {
     inquiryPermissions,
     resolve(root, 'docs/contracts/R1-008B-rbac.json'),
     resolve(root, 'docs/contracts/R1-009B-create-rbac.json'),
+    resolve(
+      root,
+      'docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json',
+    ),
   ]);
   await run('pnpm', [
     'exec',

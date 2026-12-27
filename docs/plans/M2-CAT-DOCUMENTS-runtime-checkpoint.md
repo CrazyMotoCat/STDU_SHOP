@@ -1,0 +1,9 @@
+# CAT-03 · isolated implementation checkpoints
+
+FROZEN exact draft.2 owner-approved source `9c64be2ea0405783ab16c7f5e5729af6a6e4e8c1`; [freeze](../contracts/proposals/M2-CAT-DOCUMENTS-v2-freeze.md). Technical implementation/test only, no commercial materials, production migration, grants, deployment or publication. Delivery mode REVIEW_REQUIRED, separate stacked Draft branch.
+
+## Stage A — compatibility boundary (no typed rows)
+
+Apply only the additive `20261227160000_cat03_compat_floor` expansion before deploying compatible readers. `purpose` default LEGACY, immutable, typed purpose cannot be written at all (`file_object_cat03_floor_check`). Existing metadata and V1 bind/copy lookups deny any non-LEGACY rows before related reads; DB rejects all four legacy link classes using the immutable version's object. Legacy audit excludes exactly the six new actions before historical keyset and limit. Staff permission validators, live OpenAPI and generated client recognize exactly the four new codes, without adding permissions to protected sets or registering/granting any permission row. The previous R1-002/004/010D contracts remain byte-identical. No deployment here.
+
+Rollout order is mandatory: expand only (all rows LEGACY), verify all compatible legacy readers/writers/clients/replicas/jobs, then additive V2 schema and same-product clone/V1 PUBLISH-veto compatibility. No typed files, attached revisions or new events are allowed until both barriers and the full exact admission implementation have been verified; after first registered codes/typed rows/events/bindings never roll back to an incompatible binary. Never drop a safety barrier to make tests pass. Disposable proof may specifically model the future schema with synthetic rows under controlled test ownership; this does not authorize applying migrations outside the isolated lab.
