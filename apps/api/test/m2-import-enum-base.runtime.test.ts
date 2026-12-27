@@ -728,6 +728,8 @@ describe('M2 import A06: actual shared current revision base', () => {
     async () => {
       // Read-only CTE fixtures use actual native PostgreSQL microseconds; no
       // immutable history rewrite, clock manipulation or stored domain rows.
+      // Higher revisionNo wins even if its native timestamp is earlier than
+      // another eligible terminal revision, as frozen draftBaseSelection requires.
       const p = randomUUID(),
         other = randomUUID(),
         pub = randomUUID(),
@@ -749,8 +751,8 @@ describe('M2 import A06: actual shared current revision base', () => {
         (${pub}::uuid,${p}::uuid,'PUBLISHED','2026-01-01T00:00:00.000500Z'::timestamptz,4),
         (${older}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000499Z'::timestamptz,3),
         (${equal}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000500Z'::timestamptz,99),
-        (${returned}::uuid,${p}::uuid,'RETURNED','2026-01-01T00:00:00.000501Z'::timestamptz,5),
-        (${tie}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000501Z'::timestamptz,6),
+        (${returned}::uuid,${p}::uuid,'RETURNED','2026-01-01T00:00:00.000501Z'::timestamptz,7),
+        (${tie}::uuid,${p}::uuid,'REJECTED','2026-01-01T00:00:00.000502Z'::timestamptz,6),
         (${foreign}::uuid,${other}::uuid,'RETURNED','2026-01-01T00:00:00.000502Z'::timestamptz,2),
         (${otherPub}::uuid,${other}::uuid,'PUBLISHED','2026-01-01T00:00:00.000503Z'::timestamptz,3),
         (${otherOld}::uuid,${other}::uuid,'REJECTED','2026-01-01T00:00:00.000501Z'::timestamptz,1)
@@ -760,7 +762,7 @@ describe('M2 import A06: actual shared current revision base', () => {
         ${latestTerminalRevisionIdSql(Prisma.sql`${other}::uuid`, Prisma.sql`${otherPub}::uuid`)}::text AS "olderOnly"
     `;
       assert.deepEqual(rows, [
-        { selected: tie, unpublished: foreign, olderOnly: null },
+        { selected: returned, unpublished: foreign, olderOnly: null },
       ]);
     },
   );
