@@ -2038,18 +2038,22 @@ describe.skipIf(!runtimeEnabled)(
       ] as const) {
         await expect(
           ownerPg!.query(
-            'UPDATE attribute_definition SET searchable=$1 WHERE id=$2::uuid',
-            [searchable, definition.id],
+            'UPDATE attribute_definition SET searchable=$1, version=version+1 WHERE id=$2::uuid AND version=$3',
+            [searchable, definition.id, definition.version],
           ),
         ).rejects.toMatchObject({ code: '23514', message: 'ATTRIBUTE_IN_USE' });
       }
       const definitions = await ownerPg!.query(
-        'SELECT code, searchable FROM attribute_definition WHERE id IN ($1::uuid, $2::uuid) ORDER BY code',
+        'SELECT code, searchable, version FROM attribute_definition WHERE id IN ($1::uuid, $2::uuid) ORDER BY code',
         [decimal.id, hiddenNumber.id],
       );
       expect(definitions.rows).toEqual([
-        { code: 'value_decimal', searchable: true },
-        { code: 'value_hidden_number', searchable: false },
+        { code: 'value_decimal', searchable: true, version: decimal.version },
+        {
+          code: 'value_hidden_number',
+          searchable: false,
+          version: hiddenNumber.version,
+        },
       ]);
       await check('0.0000001', [alphaSlug]);
       await check('345678901234567890.25', []);
