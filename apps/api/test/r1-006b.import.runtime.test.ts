@@ -2506,18 +2506,79 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
     async () => {
       const tab = await openEditor();
       try {
-        await tab.getByRole('link', { name: 'Товары', exact: true }).click();
+        await tab
+          .getByRole('link', { name: 'Справочники', exact: true })
+          .click();
         const click = (name: string) =>
           tab.getByRole('button', { name, exact: true }).click();
         const field = (name: string) =>
           tab.locator('form [name="' + name + '"]');
         const slug = 'relay-' + randomUUID().slice(0, 8);
+        async function reference(
+          kind: string,
+          label: string,
+          code: string,
+          setup?: () => Promise<void>,
+        ) {
+          await click('Новая запись');
+          await tab.getByLabel('Название', { exact: true }).fill(label);
+          await tab.getByLabel(/^(URL-идентификатор|Код$)/).fill(code);
+          await setup?.();
+          const response = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' &&
+              r.url().endsWith('/staff/catalog/' + kind),
+          );
+          await click('Создать');
+          const result = await response;
+          assert.equal(result.status(), 201, kind);
+          await tab.getByText('Запись сохранена.').waitFor();
+          await tab
+            .getByRole('button', { name: 'Архивировать', exact: true })
+            .waitFor();
+          return ((await result.json()) as { data: { id: string } }).data.id;
+        }
+        await click('Бренды');
+        const brand = await reference('brands', 'M2 Электро', slug + '-brand');
+        await click('Категории');
+        const parent = await reference(
+          'categories',
+          'Автоматика M2',
+          slug + '-parent',
+        );
+        const category = await reference(
+          'categories',
+          'Реле M2',
+          slug + '-category',
+          async () => {
+            await tab.getByLabel('Родительская категория').selectOption(parent);
+          },
+        );
+        await click('Характеристики');
+        await tab
+          .getByRole('combobox', { name: 'Категория' })
+          .selectOption(category);
+        const voltage = await reference(
+          'attributes',
+          'Питание',
+          'supply_voltage',
+          async () => {
+            await tab
+              .getByRole('combobox', { name: 'Тип значения' })
+              .selectOption('INTEGER');
+            await tab.getByLabel('Код единицы').fill('v');
+            await tab.getByLabel('Обозначение единицы').fill('В');
+          },
+        );
+        await tab.getByRole('link', { name: 'Товары', exact: true }).click();
         const publicProduct = () =>
           admin.agent.request('GET', '/v1/public/catalog/products/' + slug);
         await click('Новый товар');
         await field('slug').fill(slug);
-        await field('categoryId').selectOption(categoryId);
-        await field('brandId').selectOption(brandId);
+        await field('categoryId').selectOption(category);
+        await field('brandId').selectOption(brand);
+        const volts = tab.getByLabel('Питание, В');
+        await volts.fill('24');
         await field('displayName').fill('Реле M2');
         await field('manufacturerName').fill('M2');
         await field('originalPartNumber').fill(slug);
@@ -2556,6 +2617,8 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
         await field('slug').fill(slug + '-48');
         await field('originalPartNumber').fill(slug + '-48');
         await field('modification').fill('48 В');
+        assert.equal(await volts.inputValue(), '24');
+        await volts.fill('48');
         await click('Создать черновик');
         await tab
           .getByRole('button', { name: 'Отправить на проверку' })
@@ -2567,7 +2630,14 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
         assert(copy.currentDraftRevisionId);
         const draft = await db.catalogProductRevision.findUniqueOrThrow({
           where: { id: copy.currentDraftRevisionId },
+          include: { attributeValues: true },
         });
+        assert.equal(draft.brandId, brand);
+        assert.equal(draft.categoryId, category);
+        assert.equal(draft.attributeValues.length, 1);
+        assert.equal(draft.attributeValues[0]?.attributeDefinitionId, voltage);
+        assert.equal(draft.attributeValues[0]?.unitLabelSnapshot, 'В');
+        assert.equal(draft.attributeValues[0]?.numericValue?.toString(), '48');
         assert.equal(draft.createdByUserId, admin.id);
         assert.equal(draft.sourceRevisionId, null);
         assert.equal(draft.modificationSnapshot, '48 В');
