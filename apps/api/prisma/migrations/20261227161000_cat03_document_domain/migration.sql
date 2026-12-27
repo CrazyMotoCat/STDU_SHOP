@@ -5,9 +5,10 @@ CREATE FUNCTION cat03_ref(v text) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT
  SET search_path=pg_catalog AS $$ SELECT length(v) BETWEEN 1 AND 240 AND v COLLATE "C" ~ '^[A-Za-z0-9][A-Za-z0-9._-]*$' $$;
 CREATE FUNCTION cat03_plain(v text,n int) RETURNS boolean LANGUAGE sql IMMUTABLE STRICT
  SET search_path=pg_catalog AS $$ SELECT length(v) BETWEEN 1 AND n
- AND v=btrim(v, U&'\0009\000A\000B\000C\000D\0020\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF')
+ AND v=btrim(v, U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF')
  AND translate(v,U&'\0009\000A\000B\000C\000D\0020\0085\00A0\1680\2000\2001\2002\2003\2004\2005\2006\2007\2008\2009\200A\2028\2029\202F\205F\3000\FEFF','')<>''
  AND v COLLATE "C" !~ '[[:cntrl:]<>]'
+ AND translate(v,U&'\0080\0081\0082\0083\0084\0085\0086\0087\0088\0089\008A\008B\008C\008D\008E\008F\0090\0091\0092\0093\0094\0095\0096\0097\0098\0099\009A\009B\009C\009D\009E\009F','')=v
  AND v COLLATE "C" !~* '(https?|ftp|file|javascript|data|mailto|tel):|//|!\[|\]\(' $$;
 CREATE TABLE catalog_document_asset (
  id uuid PRIMARY KEY,
@@ -212,6 +213,7 @@ CREATE TRIGGER cat03_job_guard BEFORE INSERT OR UPDATE OR DELETE ON catalog_docu
 CREATE FUNCTION cat03_eligibility_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM public.catalog_document_scan_job j JOIN public.catalog_document_asset a ON a.id=j.asset_id WHERE j.id=NEW.job_id AND j.status='LEASED' AND j.generation=NEW.generation AND j.attempt_count=NEW.attempt AND j.source_sha256=NEW.sha256 AND j.source_size_bytes=NEW.size_bytes AND a.revoked_at IS NULL) THEN RAISE EXCEPTION 'CAT03_ELIGIBILITY_FENCE'; END IF;
+ IF NEW.verdict='ELIGIBLE' AND NOT EXISTS(SELECT 1 FROM public.catalog_document_scan_job j WHERE j.id=NEW.job_id AND j.lease_expires_at>clock_timestamp()) THEN RAISE EXCEPTION 'STALE_LEASE'; END IF;
  IF NEW.verdict='ELIGIBLE' AND NOT EXISTS(SELECT 1 FROM public.catalog_document_policy_readiness p WHERE p.profile_version=NEW.profile_version AND p.active AND p.ready_until>clock_timestamp()) THEN RAISE EXCEPTION 'CAT03_POLICY_UNAVAILABLE'; END IF;
  RETURN NEW;
 END $$;
