@@ -1632,6 +1632,144 @@ describe.skipIf(!runtimeEnabled)(
       expect(frozenIdentity.body.code).toBe('VERSION_CONFLICT');
     });
 
+    it('M2-A07: canonical DECIMAL strings survive staff reads, publication and a name-only revision', async () => {
+      const agent = fullActor.agent;
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const category = await makeCategory(agent);
+      // PostgreSQL trims stored scale without a float cast, including negative zero.
+      const canonical = await ownerPg!.query(
+        "SELECT trim_scale('-0.000'::numeric)::text AS zero, trim_scale('123456789012345678901.123456789012345678901000'::numeric)::text AS precise",
+      );
+      expect(canonical.rows).toEqual([
+        { zero: '0', precise: '123456789012345678901.123456789012345678901' },
+      ]);
+      const values = [
+        '0',
+        '0.0000001',
+        '-0.0000001',
+        '1000000000000000000000',
+        '-1000000000000000000000',
+        '123456789012345678901.123456789012345678901',
+        `0.${'1'.repeat(62)}`,
+        '-17.625',
+      ];
+      const attributes: JsonRecord[] = [];
+      const expected: JsonRecord = {};
+      for (const [index, value] of values.entries()) {
+        const code = `decimal_${index}`;
+        const definition = await makeAttribute(
+          agent,
+          category.id,
+          code,
+          'DECIMAL',
+        );
+        attributes.push({
+          attributeDefinitionId: definition.id,
+          valueType: 'DECIMAL',
+          value,
+        });
+        expected[code] = value;
+      }
+      const slug = randomSlug('decimal-wire');
+      const product = await makeProduct(agent, category.id, {
+        slug,
+        attributes,
+      });
+      function attributeMap(revision: unknown) {
+        return Object.fromEntries(
+          (record(revision).attributes as JsonRecord[]).map((attribute) => [
+            attribute.attributeCode,
+            attribute.value,
+          ]),
+        );
+      }
+      async function expectStored(revisionId: string) {
+        // Read PostgreSQL numeric text directly, not the same Prisma formatter.
+        const stored = await ownerPg!.query(
+          'SELECT code_snapshot, numeric_value::text AS value FROM product_attribute_value WHERE product_revision_id=$1::uuid',
+          [revisionId],
+        );
+        expect(
+          Object.fromEntries(
+            stored.rows.map((row) => [row.code_snapshot, row.value]),
+          ),
+        ).toEqual(expected);
+      }
+      let current = await getProduct(agent, product.id);
+      const originalId = current.currentDraftRevisionId!;
+      expect.soft(attributeMap(current.editorRevision)).toEqual(expected);
+      await expectStored(originalId);
+      const submitted = await submitProduct(agent, current);
+      expect(submitted.status, JSON.stringify(submitted.body)).toBe(200);
+      current = await getProduct(agent, product.id);
+      expect
+        .soft(attributeMap(record(current).pendingRevision))
+        .toEqual(expected);
+      const published = await reviewPendingProduct(agent, current, 'PUBLISH');
+      expect(published.status, JSON.stringify(published.body)).toBe(200);
+      current = await getProduct(agent, product.id);
+      expect
+        .soft(attributeMap(record(current).publishedRevision))
+        .toEqual(expected);
+      const publicPath = `/v1/public/catalog/products/${slug}`;
+      const publicOriginal = await guest.request('GET', publicPath);
+      expect(publicOriginal.status, JSON.stringify(publicOriginal.body)).toBe(
+        200,
+      );
+      expect(attributeMap(data(publicOriginal))).toEqual(expected);
+
+      const renamed = await agent.write(
+        'PATCH',
+        `/v1/staff/catalog/products/${product.id}`,
+        {
+          expectedVersion: current.version,
+          baseRevisionId: current.publishedRevisionId,
+          displayName: 'Renamed exact decimal sample',
+        },
+      );
+      expect(renamed.status, JSON.stringify(renamed.body)).toBe(200);
+      const draft = await getProduct(agent, product.id);
+      expect(draft.currentDraftRevisionId).not.toBe(originalId);
+      expect(record(draft.editorRevision).sourceRevisionId).toBe(originalId);
+      expect(attributeMap(draft.editorRevision)).toEqual(expected);
+      await expectStored(draft.currentDraftRevisionId!);
+      await expectStored(originalId);
+      const unchanged = await guest.request('GET', publicPath);
+      expect(unchanged.status).toBe(200);
+      expect(attributeMap(data(unchanged))).toEqual(expected);
+      expect(data(unchanged).displayName).not.toBe(
+        'Renamed exact decimal sample',
+      );
+      const live = await publishProduct(agent, draft);
+      expect(attributeMap(record(live).publishedRevision)).toEqual(expected);
+      const publicAfter = await guest.request('GET', publicPath);
+      expect(publicAfter.status).toBe(200);
+      expect(data(publicAfter).displayName).toBe(
+        'Renamed exact decimal sample',
+      );
+      expect(attributeMap(data(publicAfter))).toEqual(expected);
+      expect(live.revisionHistory?.map(attributeMap)).toEqual([
+        expected,
+        expected,
+      ]);
+
+      for (const value of ['-0', '-0.0', '+1', '1.0', '1e-7']) {
+        const invalid = await agent.write(
+          'PATCH',
+          `/v1/staff/catalog/products/${product.id}`,
+          {
+            expectedVersion: live.version,
+            baseRevisionId: live.publishedRevisionId,
+            attributes: [{ ...attributes[0], value }],
+          },
+        );
+        expect(invalid.status, value).toBe(400);
+        expect(invalid.body.code).toBe('VALIDATION_ERROR');
+      }
+      expect((await getProduct(agent, product.id)).version).toBe(live.version);
+    }, 60_000);
+
     it('CATB-30: unchanged product and collection replacements are audited read-like no-ops', async () => {
       const category = await makeCategory(fullActor.agent);
       const product = await makeProduct(fullActor.agent, category.id);
