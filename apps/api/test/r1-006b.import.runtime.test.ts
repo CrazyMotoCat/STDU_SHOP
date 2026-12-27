@@ -2637,12 +2637,29 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
             .filter({ hasText: 'REQUIRED' });
           await invalid.getByText('INVALID', { exact: true }).waitFor();
           assert.equal(await invalid.getByText('Создать DRAFT').count(), 0);
+          const decision = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
           await invalid.getByRole('button', { name: 'Отложить' }).click();
+          assert.equal((await decision).status(), 200, ext + ' HOLD');
           const held = tab
             .getByTestId('import-row')
             .filter({ hasText: 'HELD' });
           await held.getByText('История решений').click();
           await held.getByText(/HOLD → HELD/).waitFor();
+          const rejection = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
+          await held.getByRole('button', { name: 'Отклонить строку' }).click();
+          assert.equal((await rejection).status(), 200, ext + ' REJECT');
+          const rejected = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REJECTED' });
+          await rejected.getByText('История решений').click();
+          await rejected.getByText(/REJECT → REJECTED/).waitFor();
+          await rejected.getByText(/HOLD → HELD/).waitFor();
           const row = await db.catalogImportRow.findFirstOrThrow({
             where: { importRunId: run.id, sourceRowNumber: 2 },
           });
