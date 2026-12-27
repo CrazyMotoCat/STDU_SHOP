@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../src/audit/audit.service.js';
 import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../src/audit/catalog-document-compat.js';
+import { CONTENT_AUDIT_ACTIONS } from '../src/audit/content-compat.js';
 import type { PrismaDatabase } from '../src/database/database.module.js';
 import type { IdentityCrypto } from '../src/identity/crypto.js';
 import type { StaffRequest } from '../src/identity/request.js';
@@ -57,6 +58,7 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
     // These are synthetic data only. This unit test checks query construction
     // and unchanged keyset response; PostgreSQL/mixed-reader proof is separate.
     const all = [
+      ...CONTENT_AUDIT_ACTIONS.map((action, index) => row(104 - index, action)),
       row(99, CATALOG_DOCUMENT_AUDIT_ACTIONS[0]),
       row(98, CATALOG_DOCUMENT_AUDIT_ACTIONS[1]),
       row(97, 'staff.sessions.revoked'),
@@ -102,7 +104,11 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
     const request = { requestId: id(93) } as StaffRequest;
     const one = await service.listAudit(request, 2);
     expect(findMany).toHaveBeenNthCalledWith(1, {
-      where: { action: { notIn: [...CATALOG_DOCUMENT_AUDIT_ACTIONS] } },
+      where: {
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: 3,
     });
@@ -114,7 +120,9 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
     const two = await service.listAudit(request, 2, one.meta.nextCursor!);
     expect(findMany).toHaveBeenNthCalledWith(2, {
       where: {
-        action: { notIn: [...CATALOG_DOCUMENT_AUDIT_ACTIONS] },
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
         OR: [
           { occurredAt: { lt: clock } },
           { occurredAt: clock, id: { lt: id(95) } },
@@ -128,7 +136,7 @@ describe('CAT-03 reader/enum-only compatibility floor', () => {
       'staff.role.assigned',
     ]);
     const three = await service.listAudit(request, 2, two.meta.nextCursor!);
-    // Exact six-code exclusion, not startsWith('catalog.products.documents.v2.') or old-row drift.
+    // Exact five-plus-six-code exclusion, not startsWith('catalog.products.documents.v2.') or old-row drift.
     expect(three.data.map(({ action }) => action)).toEqual([
       'catalog.document.future.action',
     ]);

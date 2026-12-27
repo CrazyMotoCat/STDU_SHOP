@@ -13,6 +13,7 @@ import type { PrismaDatabase } from '../src/database/database.module.js';
 import type { AuditService } from '../src/audit/audit.service.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import { CONTENT_AUDIT_ACTIONS } from '../src/audit/content-compat.js';
+import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../src/audit/catalog-document-compat.js';
 
 const required = (key: string) => {
   const value = process.env[key];
@@ -790,7 +791,11 @@ async function checkPost() {
       'unpatched reader would reveal new event',
     );
     const expected = await prisma.auditEvent.findMany({
-      where: { action: { notIn: [...CONTENT_AUDIT_ACTIONS] } },
+      where: {
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: 3,
     });

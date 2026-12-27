@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditService } from '../src/audit/audit.service.js';
 import { CONTENT_AUDIT_ACTIONS } from '../src/audit/content-compat.js';
+import { CATALOG_DOCUMENT_AUDIT_ACTIONS } from '../src/audit/catalog-document-compat.js';
 import type { PrismaDatabase } from '../src/database/database.module.js';
 import type { IdentityCrypto } from '../src/identity/crypto.js';
 import type { StaffRequest } from '../src/identity/request.js';
@@ -54,6 +55,9 @@ describe('R1-018 reader/enum-only compatibility floor', () => {
     // These are synthetic data only. This unit test checks query construction
     // and unchanged keyset response; PostgreSQL/mixed-reader proof is separate.
     const all = [
+      ...CATALOG_DOCUMENT_AUDIT_ACTIONS.map((action, index) =>
+        row(105 - index, action),
+      ),
       row(99, CONTENT_AUDIT_ACTIONS[0]),
       row(98, CONTENT_AUDIT_ACTIONS[1]),
       row(97, 'staff.sessions.revoked'),
@@ -98,7 +102,11 @@ describe('R1-018 reader/enum-only compatibility floor', () => {
     const request = { requestId: id(93) } as StaffRequest;
     const one = await service.listAudit(request, 2);
     expect(findMany).toHaveBeenNthCalledWith(1, {
-      where: { action: { notIn: [...CONTENT_AUDIT_ACTIONS] } },
+      where: {
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
+      },
       orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
       take: 3,
     });
@@ -110,7 +118,9 @@ describe('R1-018 reader/enum-only compatibility floor', () => {
     const two = await service.listAudit(request, 2, one.meta.nextCursor!);
     expect(findMany).toHaveBeenNthCalledWith(2, {
       where: {
-        action: { notIn: [...CONTENT_AUDIT_ACTIONS] },
+        action: {
+          notIn: [...CONTENT_AUDIT_ACTIONS, ...CATALOG_DOCUMENT_AUDIT_ACTIONS],
+        },
         OR: [
           { occurredAt: { lt: clock } },
           { occurredAt: clock, id: { lt: id(95) } },
