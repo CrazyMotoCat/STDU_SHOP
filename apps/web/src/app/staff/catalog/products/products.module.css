@@ -102,3 +102,10 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.mediaList {
+  display: grid;
+  gap: 12px;
+  padding-inline-start: 24px;
+  overflow-wrap: anywhere;
+}

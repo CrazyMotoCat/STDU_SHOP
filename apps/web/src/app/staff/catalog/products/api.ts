@@ -7,6 +7,7 @@ export type Category = Schemas['CatalogCategory'];
 export type Brand = Schemas['CatalogBrand'];
 export type Definition = Schemas['CatalogAttributeDefinition'];
 export type Revision = Schemas['CatalogProductRevision'];
+export type MediaItem = Schemas['CatalogProductMediaItem'];
 export type PermissionSet = {
   permissions: string[];
   passwordChangeRequired: boolean;
@@ -69,7 +70,7 @@ export async function request<T>(
 
 export async function mutate<T>(
   path: string,
-  method: 'POST' | 'PATCH',
+  method: 'POST' | 'PATCH' | 'PUT',
   data: unknown,
 ) {
   const {
