@@ -1,0 +1,208 @@
+{
+  "status": "PROPOSED",
+  "version": "1.0.0-proposed",
+  "appendOnly": true,
+  "atomicity": "Each successful command's entity/revision/pointer, decision where applicable, and exactly one corresponding success AuditEvent in one transaction. Failure of audit rolls back and returns AUDIT_UNAVAILABLE. No body/value logging.",
+  "events": {
+    "content.page.created": {
+      "actorKind": "STAFF",
+      "entityType": "ContentPage",
+      "successReasonCodes": ["DRAFT_CREATED"],
+      "successRequiredChangeKeys": [
+        "version",
+        "revisionId",
+        "state",
+        "changedFields"
+      ],
+      "deniedReasonCodes": [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "PASSWORD_CHANGE_REQUIRED",
+        "VERSION_CONFLICT",
+        "INVALID_STATE_TRANSITION",
+        "VALIDATION_ERROR",
+        "NOT_FOUND",
+        "SLUG_CONFLICT",
+        "PUBLICATION_NOT_READY"
+      ],
+      "failureReasonCodes": [
+        "DEPENDENCY_UNAVAILABLE",
+        "INTERNAL_ERROR",
+        "AUDIT_UNAVAILABLE"
+      ],
+      "nonSuccessChangeKeys": [],
+      "nonSuccessEntityMayBeNull": true
+    },
+    "content.draft.saved": {
+      "actorKind": "STAFF",
+      "entityType": "ContentPage",
+      "successReasonCodes": ["DRAFT_SAVED"],
+      "successRequiredChangeKeys": [
+        "expectedVersion",
+        "version",
+        "revisionId",
+        "previousState",
+        "state",
+        "changedFields"
+      ],
+      "deniedReasonCodes": [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "PASSWORD_CHANGE_REQUIRED",
+        "VERSION_CONFLICT",
+        "INVALID_STATE_TRANSITION",
+        "VALIDATION_ERROR",
+        "NOT_FOUND",
+        "SLUG_CONFLICT",
+        "PUBLICATION_NOT_READY"
+      ],
+      "failureReasonCodes": [
+        "DEPENDENCY_UNAVAILABLE",
+        "INTERNAL_ERROR",
+        "AUDIT_UNAVAILABLE"
+      ],
+      "nonSuccessChangeKeys": [],
+      "nonSuccessEntityMayBeNull": true
+    },
+    "content.page.published": {
+      "actorKind": "STAFF",
+      "entityType": "ContentPage",
+      "successReasonCodes": ["OWNER_APPROVED"],
+      "successRequiredChangeKeys": [
+        "expectedVersion",
+        "version",
+        "revisionId",
+        "previousState",
+        "state"
+      ],
+      "deniedReasonCodes": [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "PASSWORD_CHANGE_REQUIRED",
+        "VERSION_CONFLICT",
+        "INVALID_STATE_TRANSITION",
+        "VALIDATION_ERROR",
+        "NOT_FOUND",
+        "SLUG_CONFLICT",
+        "PUBLICATION_NOT_READY"
+      ],
+      "failureReasonCodes": [
+        "DEPENDENCY_UNAVAILABLE",
+        "INTERNAL_ERROR",
+        "AUDIT_UNAVAILABLE"
+      ],
+      "nonSuccessChangeKeys": [],
+      "nonSuccessEntityMayBeNull": true
+    },
+    "content.page.withdrawn": {
+      "actorKind": "STAFF",
+      "entityType": "ContentPage",
+      "successReasonCodes": [
+        "OWNER_REQUESTED",
+        "CONTENT_CORRECTION",
+        "RIGHTS_REVOKED"
+      ],
+      "successRequiredChangeKeys": [
+        "expectedVersion",
+        "version",
+        "revisionId",
+        "previousState",
+        "state"
+      ],
+      "deniedReasonCodes": [
+        "AUTH_REQUIRED",
+        "FORBIDDEN",
+        "PASSWORD_CHANGE_REQUIRED",
+        "VERSION_CONFLICT",
+        "INVALID_STATE_TRANSITION",
+        "VALIDATION_ERROR",
+        "NOT_FOUND",
+        "SLUG_CONFLICT",
+        "PUBLICATION_NOT_READY"
+      ],
+      "failureReasonCodes": [
+        "DEPENDENCY_UNAVAILABLE",
+        "INTERNAL_ERROR",
+        "AUDIT_UNAVAILABLE"
+      ],
+      "nonSuccessChangeKeys": [],
+      "nonSuccessEntityMayBeNull": true
+    },
+    "content.permissions.initialized": {
+      "actorKind": "OPERATOR",
+      "successEntityType": "Role",
+      "successReasonCodes": ["OWNER_APPROVED"],
+      "successRequiredChangeKeys": [
+        "targetUserId",
+        "roleId",
+        "permissionCodes",
+        "approvalReferenceSha256",
+        "version",
+        "revokedSessionCount"
+      ],
+      "deniedReasonCodes": [
+        "OWNER_APPROVAL_REQUIRED",
+        "INITIAL_GRANT_ALREADY_USED",
+        "TARGET_NOT_ELIGIBLE",
+        "LAST_ADMIN_REQUIRED",
+        "VALIDATION_ERROR"
+      ],
+      "failureReasonCodes": [
+        "DEPENDENCY_UNAVAILABLE",
+        "INTERNAL_ERROR",
+        "AUDIT_UNAVAILABLE"
+      ],
+      "nonSuccessChangeKeys": [],
+      "nonSuccessEntityMayBeNull": true
+    }
+  },
+  "changedFieldsAllowed": [
+    "title",
+    "description",
+    "sortOrder",
+    "seoTitle",
+    "seoDescription",
+    "inputs",
+    "items",
+    "options",
+    "documents",
+    "overviewIntro",
+    "overviewBullets",
+    "panelMode",
+    "bom",
+    "introduction",
+    "explanation",
+    "conclusions",
+    "recommendations",
+    "objectDescription",
+    "task",
+    "workPerformed",
+    "result",
+    "sourceReference"
+  ],
+  "forbiddenValues": [
+    "payload",
+    "title text",
+    "sourceReference value",
+    "ownerApprovalReference value",
+    "engineeringApprovalReference value",
+    "file IDs/paths",
+    "cookie",
+    "token",
+    "request body",
+    "contact",
+    "amount",
+    "credential",
+    "raw SQL"
+  ],
+  "legacyAuditProjectionExcludesExactly": [
+    "content.page.created",
+    "content.draft.saved",
+    "content.page.published",
+    "content.page.withdrawn",
+    "content.permissions.initialized"
+  ],
+  "contentAuditReadPermissions": ["content.pages.read", "audit.read"],
+  "rules": "No changed-field values. Fields list sorted unique; no raw references in audit; publication attestations retained in immutable content decisions. Failure/denial before authenticated command checks follow R1-002 flood policy. Initializer proof hash only, no raw approval reference.",
+  "deploymentOrder": "Reader/enum-only compat release excludes exactly five new actions and extends exact staff permission enum/client before new registration migration, writers or initializer. Every reader/client and rollback candidate must be compatible; after first permission row or content event rollback below respective floor forbidden. No prod permission or deployment authorized."
+}
