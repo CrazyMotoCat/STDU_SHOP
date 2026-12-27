@@ -804,72 +804,77 @@ export class StaffService {
 
   async listAudit(request: StaffRequest, limit: number, cursor?: string) {
     const after = cursor ? decodeAuditCursor(cursor) : undefined;
-    const rows = await this.db.auditEvent.findMany({
-      // Scope the rows in SQL *before* keyset pagination and limit+1. The
-      // global administrative permission does not imply any domain read right.
-      // A later registry entry (even with audit.read + domain rights) belongs
-      // to its dedicated reader, never this frozen administrative DTO.
-      where: {
-        action: { in: [...ADMIN_AUDIT_ACTIONS] },
-        OR: [
-          { entityType: null },
-          { entityType: { in: [...ADMIN_AUDIT_ENTITY_TYPES] } },
-        ],
-        ...(after
-          ? {
-              AND: [
-                {
-                  OR: [
-                    { occurredAt: { lt: new Date(after.occurredAt) } },
-                    {
-                      occurredAt: new Date(after.occurredAt),
-                      id: { lt: after.id },
-                    },
-                  ],
-                },
-              ],
-            }
-          : {}),
-      },
-      select: {
-        id: true,
-        occurredAt: true,
-        actorKind: true,
-        actorUserId: true,
-        operatorLabel: true,
-        action: true,
-        entityType: true,
-        entityId: true,
-        outcome: true,
-        reasonCode: true,
-        requestId: true,
-        changes: true,
-      },
-      orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    // The administrative projection is independent of every additive domain.
+    // Use this same scope for cursor anchors and the actual keyset query.
+    const projection = Prisma.sql`a.action IN (${Prisma.join([...ADMIN_AUDIT_ACTIONS])})
+      AND (a.entity_type IS NULL OR a.entity_type IN (${Prisma.join([...ADMIN_AUDIT_ENTITY_TYPES])}))`;
+    // occurred_at is timestamptz(6). Do not deserialize it through Prisma/JS
+    // Date: that loses microseconds and the adapter can apply the DB session
+    // timezone to the value. PostgreSQL formats the actual instant in UTC.
+    const utcInstant = Prisma.sql`CASE WHEN extract(year FROM a.occurred_at AT TIME ZONE 'UTC') BETWEEN 1 AND 9999
+      THEN to_char(a.occurred_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END`;
+    let boundary = Prisma.empty;
+    if (after) {
+      // Historic opaque cursors emitted 3 digits. The append-only row's UUID
+      // plus its original millisecond interval identifies its exact instant.
+      // Never use an unrelated/hidden row as an anchor or silently continue
+      // from a rounded timestamp. New 6-digit cursors must match exactly.
+      const sameInstant =
+        after.occurredAt.length === 24
+          ? Prisma.sql`a.occurred_at >= ${after.occurredAt}::timestamptz
+            AND a.occurred_at < (${after.occurredAt}::timestamptz + interval '1 millisecond')`
+          : Prisma.sql`a.occurred_at = ${after.occurredAt}::timestamptz`;
+      const anchors = await this.db.$queryRaw<
+        { occurredAt: string }[]
+      >(Prisma.sql`
+        SELECT ${utcInstant} AS "occurredAt" FROM audit_event a
+        WHERE ${projection} AND a.id = ${after.id}::uuid AND (${sameInstant})
+      `);
+      const anchor = anchors[0];
+      if (!anchor)
+        throw new StaffError('VALIDATION_ERROR', [
+          { field: 'cursor', code: 'INVALID_CURSOR' },
+        ]);
+      boundary = Prisma.sql`AND (a.occurred_at, a.id) < (${anchor.occurredAt}::timestamptz, ${after.id}::uuid)`;
+    }
+    const rows = await this.db.$queryRaw<
+      Array<{
+        id: string;
+        occurredAt: string;
+        actorKind: string;
+        actorUserId: string | null;
+        operatorLabel: string | null;
+        action: string;
+        entityType: string | null;
+        entityId: string | null;
+        outcome: string;
+        reasonCode: string | null;
+        requestId: string;
+        changes: Prisma.JsonValue;
+      }>
+    >(Prisma.sql`
+      SELECT a.id::text, ${utcInstant} AS "occurredAt", a.actor_kind AS "actorKind",
+             a.actor_user_id::text AS "actorUserId", a.operator_label AS "operatorLabel",
+             a.action, a.entity_type AS "entityType", a.entity_id::text AS "entityId",
+             a.outcome, a.reason_code AS "reasonCode", a.request_id::text AS "requestId", a.changes
+      FROM audit_event a
+      WHERE ${projection} ${boundary}
+      ORDER BY a.occurred_at DESC, a.id DESC LIMIT ${limit + 1}
+    `);
     const hasMore = rows.length > limit;
-    const page = hasMore ? rows.slice(0, limit) : rows;
+    const page = (hasMore ? rows.slice(0, limit) : rows).map((event) => ({
+      ...event,
+      // Retain the historic exact-millisecond representation when no
+      // precision would be lost; otherwise emit the full RFC3339 instant.
+      occurredAt: auditTimestampForWire(event.occurredAt),
+    }));
     return {
-      data: page.map((event) => ({
-        id: event.id,
-        occurredAt: event.occurredAt.toISOString(),
-        actorKind: event.actorKind,
-        actorUserId: event.actorUserId,
-        operatorLabel: event.operatorLabel,
-        action: event.action,
-        entityType: event.entityType,
-        entityId: event.entityId,
-        outcome: event.outcome,
-        reasonCode: event.reasonCode,
-        requestId: event.requestId,
-        changes: event.changes,
-      })),
+      data: page,
       meta: {
         requestId: request.requestId,
         nextCursor: hasMore
           ? encodeCursor({
-              occurredAt: page.at(-1)!.occurredAt.toISOString(),
+              occurredAt: page.at(-1)!.occurredAt,
               id: page.at(-1)!.id,
             })
           : null,
@@ -1087,6 +1092,12 @@ function decodePermissionCursor(value: string) {
   );
 }
 
+function auditTimestampForWire(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(value))
+    throw new StaffError('DEPENDENCY_UNAVAILABLE');
+  return value.endsWith('000Z') ? `${value.slice(0, -4)}Z` : value;
+}
+
 function decodeAuditCursor(value: string) {
   return decodeCursor<{ occurredAt: string; id: string }>(
     value,
@@ -1097,10 +1108,19 @@ function decodeAuditCursor(value: string) {
         typeof decoded.occurredAt !== 'string'
       )
         return false;
-      const parsed = new Date(decoded.occurredAt);
+      // Canonical UTC RFC3339, either historic milliseconds or exact
+      // PostgreSQL microseconds. Date is used only to validate the calendar
+      // fields, never to compare or obtain the keyset boundary.
+      const match =
+        /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3})(?:\d{3})?Z$/.exec(
+          decoded.occurredAt,
+        );
+      if (!match || decoded.occurredAt.startsWith('0000-')) return false;
+      const milliseconds = `${match[1]}Z`;
+      const parsed = new Date(milliseconds);
       return (
         Number.isFinite(parsed.getTime()) &&
-        parsed.toISOString() === decoded.occurredAt
+        parsed.toISOString() === milliseconds
       );
     },
   );

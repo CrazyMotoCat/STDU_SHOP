@@ -4703,4 +4703,223 @@ describe.skipIf(
       'PASS A02 administrative projection: exact DTO/registry, mixed timestamp+UUID keyset, no foreign identifiers/phantom cursor, scoped supplier readers, unchanged source events',
     );
   });
+
+  it('A10 administrative audit uses native UTC microsecond and UUID keysets, including historic cursor anchors', async () => {
+    if (process.env.A02_EXPECTED_DB_TZ) {
+      const runtimeDb = app.get(DATABASE) as PrismaClient;
+      expect(
+        await runtimeDb.$queryRaw`SELECT current_setting('TimeZone') AS timezone`,
+      ).toEqual([{ timezone: process.env.A02_EXPECTED_DB_TZ }]);
+    }
+    const suffix = randomBytes(5).toString('hex');
+    const actor = await directEmployee(`a10-${suffix}@example.test`, [
+      { code: `a10-${suffix}`, permissions: ['audit.read'] },
+    ]);
+    await flushRedis();
+    const agent = new StaffAgent();
+    agent.baseUrl = apiUrl;
+    expect((await agent.login(actor.email, actor.password)).status).toBe(200);
+    expect(
+      (await agent.request('GET', '/v1/staff/auth/me/permissions')).body.data
+        .permissions,
+    ).toEqual(['audit.read']);
+    const id = (n: number) =>
+      `a0100000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
+    const utc = (micro: string) => `2099-02-01T00:00:00.${micro}Z`;
+    const witnesses = [
+      { n: 12, micro: '123999' },
+      { n: 11, micro: '123999' },
+      { n: 10, micro: '123998', hidden: true },
+      { n: 9, micro: '123501' },
+      { n: 8, micro: '123001' },
+      { n: 7, micro: '123001' },
+      { n: 6, micro: '123000' },
+      { n: 5, micro: '122999' },
+      { n: 4, micro: '122000' },
+      { n: 3, micro: '122000', hidden: true },
+    ];
+    const hiddenIds = witnesses
+      .filter((row) => row.hidden)
+      .map((row) => id(row.n));
+    const visibleIds = witnesses
+      .filter((row) => !row.hidden)
+      .map((row) => id(row.n));
+    // Synthetic append-only pagination witnesses, not business commands.
+    // Foreign entity rows remain registry-valid storage but outside A02.
+    for (const row of witnesses) {
+      await ownerPg.query(
+        `INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes)
+         VALUES ($1::uuid,$2::timestamptz,'STAFF',$3::uuid,'staff.user.created',$4,$5::uuid,'DENIED','FORBIDDEN',$6::uuid,'{}'::jsonb)`,
+        [
+          id(row.n),
+          utc(row.micro),
+          actor.id,
+          row.hidden ? 'Supplier' : 'StaffUser',
+          row.hidden ? randomUUID() : actor.id,
+          randomUUID(),
+        ],
+      );
+    }
+    const native = await ownerPg.query<{
+      id: string;
+      exact: string;
+      epoch_micros: string;
+    }>(
+      `SELECT id::text, to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS exact,
+              (extract(epoch FROM occurred_at) * 1000000)::bigint::text AS epoch_micros
+       FROM audit_event WHERE id=ANY($1::uuid[]) ORDER BY occurred_at DESC,id DESC`,
+      [visibleIds],
+    );
+    expect(native.rows.map((row) => row.id)).toEqual(visibleIds);
+    expect(native.rows.map((row) => row.exact)).toEqual(
+      witnesses.filter((row) => !row.hidden).map((row) => utc(row.micro)),
+    );
+    const expected = native.rows.map((row) => ({
+      id: row.id,
+      occurredAt: row.exact.endsWith('000Z')
+        ? `${row.exact.slice(0, -4)}Z`
+        : row.exact,
+    }));
+    const toCursor = (occurredAt: string, anchorId: string) =>
+      Buffer.from(JSON.stringify({ occurredAt, id: anchorId })).toString(
+        'base64url',
+      );
+    type AuditItem = { id: string; occurredAt: string };
+    type AuditList = { data: AuditItem[]; meta: { nextCursor: string | null } };
+    const get = async (
+      limit: number,
+      cursor?: string,
+      expectedStatus = 200,
+    ) => {
+      const response = await fetch(
+        new URL(
+          `/v1/staff/audit?limit=${limit}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`,
+          apiUrl,
+        ),
+        { headers: { Origin: origin, Cookie: agent.cookieHeader() } },
+      );
+      agent.remember(response);
+      expect(response.status).toBe(expectedStatus);
+      return response.json() as Promise<
+        AuditList & {
+          code?: string;
+          message?: string;
+          requestId?: string;
+          fields?: unknown;
+        }
+      >;
+    };
+    function verifyVisiblePage(page: AuditList) {
+      for (const row of page.data) expect(hiddenIds).not.toContain(row.id);
+      if (page.meta.nextCursor) {
+        expect(
+          JSON.parse(
+            Buffer.from(page.meta.nextCursor, 'base64url').toString('utf8'),
+          ),
+        ).toEqual({
+          id: page.data.at(-1)!.id,
+          occurredAt: page.data.at(-1)!.occurredAt,
+        });
+      }
+    }
+    for (const limit of [1, 2, 50, 100]) {
+      const seen: AuditItem[] = [];
+      let cursor: string | undefined;
+      for (
+        let pageNo = 0;
+        pageNo < expected.length && seen.length < expected.length;
+        pageNo++
+      ) {
+        const page = await get(limit, cursor);
+        verifyVisiblePage(page);
+        const current = page.data
+          .filter((row) => visibleIds.includes(row.id))
+          .map((row) => ({ id: row.id, occurredAt: row.occurredAt }));
+        expect(current).toEqual(
+          expected.slice(seen.length, seen.length + limit),
+        );
+        seen.push(...current);
+        if (seen.length < expected.length)
+          expect(page.meta.nextCursor).not.toBeNull();
+        cursor = page.meta.nextCursor ?? undefined;
+      }
+      expect(seen).toEqual(expected);
+      expect(new Set(seen.map((row) => row.id)).size).toBe(expected.length);
+    }
+    // Direct native reproduction of the old millisecond-bound loss: at the
+    // first row's historic rounded boundary, remaining same-ms events were
+    // omitted. The actual HTTP legacy opaque cursor now resolves that row's
+    // authoritative exact stored instant instead of using the rounded value.
+    const rounded = utc('123999').replace('123999Z', '123Z');
+    const oldLoss = await ownerPg.query<{ id: string }>(
+      `SELECT id::text FROM audit_event WHERE id=ANY($1::uuid[])
+       AND (occurred_at < $2::timestamptz OR (occurred_at=$2::timestamptz AND id<$3::uuid)) ORDER BY occurred_at DESC,id DESC`,
+      [visibleIds, rounded, id(12)],
+    );
+    expect(oldLoss.rows.map((row) => row.id)).not.toContain(id(11));
+    expect(oldLoss.rows[0]?.id).toBe(id(6));
+    const historic = await get(2, toCursor(rounded, id(12)));
+    verifyVisiblePage(historic);
+    expect(
+      historic.data.map((row) => ({ id: row.id, occurredAt: row.occurredAt })),
+    ).toEqual(expected.slice(1, 3));
+    const exact = await get(2, toCursor(utc('123999'), id(12)));
+    expect(
+      exact.data.map((row) => ({ id: row.id, occurredAt: row.occurredAt })),
+    ).toEqual(expected.slice(1, 3));
+    const millis = await get(
+      1,
+      toCursor(utc('123000').replace('123000Z', '123Z'), id(6)),
+    );
+    expect(
+      millis.data.map((row) => ({ id: row.id, occurredAt: row.occurredAt })),
+    ).toEqual(expected.slice(6, 7));
+    // Old non-UTC adapter-shifted, missing, foreign, mismatched and malformed
+    // anchors all restart with the same generic invalid-cursor error. Never
+    // disclose that a foreign anchor exists, and never broaden authorization.
+    const malformed = [
+      toCursor(rounded, randomUUID()),
+      toCursor(rounded, id(10)),
+      toCursor(utc('123998'), id(10)),
+      toCursor(utc('123997'), id(12)),
+      toCursor('2099-02-01T10:00:00.123Z', id(12)),
+      toCursor('2099-02-01T00:00:00.124Z', id(12)),
+      toCursor('2099-02-30T00:00:00.123456Z', id(12)),
+      toCursor('0000-01-01T00:00:00.123456Z', id(12)),
+      toCursor('2099-02-01T10:00:00.123456+10:00', id(12)),
+      toCursor('2099-02-01T00:00:00.1234Z', id(12)),
+      toCursor('2099-02-01T00:00:00.1234567Z', id(12)),
+      toCursor('2099-02-01T00:00:00Z', id(12)),
+      toCursor(rounded, 'not-a-uuid'),
+    ];
+    let errorShape: unknown;
+    for (const cursor of malformed) {
+      const result = await get(1, cursor, 400);
+      expect(result.code).toBe('VALIDATION_ERROR');
+      expect(result.fields).toEqual([
+        { field: 'cursor', code: 'INVALID_CURSOR' },
+      ]);
+      const shape = {
+        code: result.code,
+        message: result.message,
+        fields: result.fields,
+      };
+      if (errorShape) expect(shape).toEqual(errorShape);
+      else errorShape = shape;
+      expect(JSON.stringify(result)).not.toContain(cursor);
+      for (const hidden of hiddenIds)
+        expect(JSON.stringify(result)).not.toContain(hidden);
+    }
+    // Audit history is unchanged; native order/instant witnesses still exact.
+    const after = await ownerPg.query<{ id: string; epoch_micros: string }>(
+      `SELECT id::text,(extract(epoch FROM occurred_at)*1000000)::bigint::text AS epoch_micros FROM audit_event WHERE id=ANY($1::uuid[]) ORDER BY occurred_at DESC,id DESC`,
+      [visibleIds],
+    );
+    expect(after.rows).toEqual(
+      native.rows.map(({ id, epoch_micros }) => ({ id, epoch_micros })),
+    );
+    console.log(
+      'PASS A10 native UTC microsecond/UUID keyset: old-ms loss reproduced, exact historic anchor, no missing/duplicate/foreign rows or cursor oracle',
+    );
+  });
 });
