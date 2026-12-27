@@ -9,7 +9,12 @@ import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { chromium, type Browser, type Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright';
 import { generate as generateCertificate } from 'selfsigned';
 import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { IdentityCrypto } from '../src/identity/crypto.js';
@@ -229,6 +234,10 @@ function q004SkuBooleanXlsx(): Buffer {
           .join('')}</row>`,
     )
     .join('');
+  return workbookWithSheets([sheetRows]);
+}
+
+function workbookWithSheets(sheets: string[]): Buffer {
   return q004StoredZip([
     [
       '[Content_Types].xml',
@@ -236,7 +245,12 @@ function q004SkuBooleanXlsx(): Buffer {
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+          )
+          .join('') +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
         '</Types>',
     ],
@@ -249,13 +263,25 @@ function q004SkuBooleanXlsx(): Buffer {
     [
       'xl/workbook.xml',
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets><sheet name="Items" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        '<sheets>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<sheet name="${i === 0 ? 'Items' : 'Parts' + i}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,
+          )
+          .join('') +
+        '</sheets></workbook>',
     ],
     [
       'xl/_rels/workbook.xml.rels',
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+          )
+          .join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         '</Relationships>',
     ],
     [
@@ -264,11 +290,11 @@ function q004SkuBooleanXlsx(): Buffer {
         '<numFmts count="1"><numFmt numFmtId="164" formatCode="00000"/></numFmts>' +
         '<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="1"/></cellXfs></styleSheet>',
     ],
-    [
-      'xl/worksheets/sheet1.xml',
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        `<sheetData>${sheetRows}</sheetData></worksheet>`,
-    ],
+    ...sheets.map((rows, i): [string, string] => [
+      `xl/worksheets/sheet${i + 1}.xml`,
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        `<sheetData>${rows}</sheetData></worksheet>`,
+    ]),
   ]);
 }
 
@@ -884,6 +910,29 @@ afterAll(async () => {
   await db?.$disconnect();
   await ownerDb?.$disconnect();
 }, 30_000);
+
+// Separate browser contexts share one test login so the session limit does
+// not evict the independent API client that owns the uploads.
+let editorState:
+  Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+async function openEditor() {
+  browser ??= await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    storageState: editorState,
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(15000);
+  await tab.goto(webOrigin + '/staff/catalog/imports');
+  if (!editorState) {
+    await tab.getByLabel('Email').fill(adminEmail);
+    await tab.getByLabel('Пароль').fill(adminPassword);
+    await tab.getByRole('button', { name: 'Войти' }).click();
+  }
+  await tab.getByRole('heading', { name: 'Ручной импорт' }).waitFor();
+  editorState = await context.storageState();
+  return tab;
+}
 
 describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
   it.skipIf(!runtimeEnabled)(
@@ -2374,5 +2423,354 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       );
     },
     120_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'M2-ADMIN-01: preserves both XLSX sheets and the original version after a competing mapping',
+    async () => {
+      const row = (n: number) =>
+        `<row r="${n}">${q004CellXml('A' + n, q004Text(n === 1 ? 'Name' : 'Item ' + n))}</row>`;
+      const name = `pages-${randomUUID()}.xlsx`;
+      const uploaded = await q004Upload(
+        workbookWithSheets([
+          Array.from({ length: 100 }, (_, i) => row(i + 1)).join(''),
+          row(1) + row(2),
+        ]),
+        name,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      assert.equal(uploaded.status, 201);
+      const run = data<{ id: string; version: number }>(uploaded);
+      const path = '/v1/staff/catalog/imports/' + run.id + '/mapping';
+      const tab = await openEditor();
+      try {
+        await tab.getByRole('button', { name: new RegExp(name) }).click();
+        const columns = tab.getByLabel('Назначение колонки 1', { exact: true });
+        await columns.first().selectOption('displayName');
+        const save = tab.getByRole('button', { name: 'Сохранить mapping' });
+        assert(await save.isDisabled());
+        await tab.getByText('Загрузить следующие строки').click();
+        await columns.nth(1).selectOption('displayName');
+        const competing = await admin.agent.write('PUT', path, {
+          expectedVersion: run.version,
+          mappingSchemaVersion: 1,
+          sheetMappings: [0, 1].map((sheetIndex) => ({
+            sheetIndex,
+            headerRowNumber: 1,
+            fixedCategoryId: categoryId,
+            columnMappings: [{ columnIndex: 0, target: 'displayName' }],
+            referenceMappings: [],
+          })),
+        });
+        assert.equal(competing.status, 200, JSON.stringify(competing.body));
+        await tab
+          .getByRole('button', { name: 'Перечитать', exact: true })
+          .click();
+        await tab.getByText(/Конфликт версий/).waitFor();
+        const response = tab.waitForResponse(
+          (r) => r.url().endsWith(path) && r.request().method() === 'PUT',
+        );
+        await save.click();
+        const conflict = await response;
+        assert.equal(conflict.status(), 409);
+        const sent = conflict.request().postDataJSON() as {
+          expectedVersion: number;
+          sheetMappings: { sheetIndex: number; headerRowNumber: number }[];
+        };
+        assert.equal(sent.expectedVersion, run.version);
+        assert.deepEqual(
+          sent.sheetMappings.map((s) => [s.sheetIndex, s.headerRowNumber]),
+          [
+            [0, 1],
+            [1, 1],
+          ],
+        );
+        await tab.getByText(/HTTP 409/).waitFor();
+        assert.equal(await columns.first().inputValue(), 'displayName');
+        assert.equal(await columns.nth(1).inputValue(), 'displayName');
+        const stored = await db.catalogImportRun.findUniqueOrThrow({
+          where: { id: run.id },
+        });
+        assert.equal(
+          stored.version,
+          data<{ version: number }>(competing).version,
+        );
+        assert.equal(stored.mappingVersion, 1);
+      } finally {
+        await tab.context().close();
+      }
+    },
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-EDITOR-01: correct, publish, revise, copy and archive through the staff UI',
+    async () => {
+      const tab = await openEditor();
+      try {
+        await tab
+          .getByRole('link', { name: 'Справочники', exact: true })
+          .click();
+        const click = (name: string) =>
+          tab.getByRole('button', { name, exact: true }).click();
+        const field = (name: string) =>
+          tab.locator('form [name="' + name + '"]');
+        const slug = 'relay-' + randomUUID().slice(0, 8);
+        async function reference(
+          kind: string,
+          label: string,
+          code: string,
+          setup?: () => Promise<void>,
+        ) {
+          await click('Новая запись');
+          await tab.getByLabel('Название', { exact: true }).fill(label);
+          await tab.getByLabel(/^(URL-идентификатор|Код$)/).fill(code);
+          await setup?.();
+          const response = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' &&
+              r.url().endsWith('/staff/catalog/' + kind),
+          );
+          await click('Создать');
+          const result = await response;
+          assert.equal(result.status(), 201, kind);
+          await tab.getByText('Запись сохранена.').waitFor();
+          await tab
+            .getByRole('button', { name: 'Архивировать', exact: true })
+            .waitFor();
+          return ((await result.json()) as { data: { id: string } }).data.id;
+        }
+        await click('Бренды');
+        const brand = await reference('brands', 'M2 Электро', slug + '-brand');
+        await click('Категории');
+        const parent = await reference(
+          'categories',
+          'Автоматика M2',
+          slug + '-parent',
+        );
+        const category = await reference(
+          'categories',
+          'Реле M2',
+          slug + '-category',
+          async () => {
+            await tab.getByLabel('Родительская категория').selectOption(parent);
+          },
+        );
+        await click('Характеристики');
+        await tab
+          .getByRole('combobox', { name: 'Категория' })
+          .selectOption(category);
+        const voltage = await reference(
+          'attributes',
+          'Питание',
+          'supply_voltage',
+          async () => {
+            await tab
+              .getByRole('combobox', { name: 'Тип значения' })
+              .selectOption('INTEGER');
+            await tab.getByLabel('Код единицы').fill('v');
+            await tab.getByLabel('Обозначение единицы').fill('В');
+          },
+        );
+        await tab.getByRole('link', { name: 'Товары', exact: true }).click();
+        const publicProduct = () =>
+          admin.agent.request('GET', '/v1/public/catalog/products/' + slug);
+        await click('Новый товар');
+        await field('slug').fill(slug);
+        await field('categoryId').selectOption(category);
+        await field('brandId').selectOption(brand);
+        const volts = tab.getByLabel('Питание, В');
+        await volts.fill('24');
+        await field('displayName').fill('Реле M2');
+        await field('manufacturerName').fill('M2');
+        await field('originalPartNumber').fill(slug);
+        await field('modification').fill('24 В');
+        await field('summary').fill('Первая версия');
+        await click('Создать черновик');
+        await click('Отправить на проверку');
+        await tab.getByLabel('Причина возврата').fill('Уточнить описание');
+        await click('Вернуть на исправление');
+        await tab.getByText(/Замечание проверяющего/).waitFor();
+        assert(await field('originalPartNumber').isDisabled());
+        await field('description').fill('Реле контроля напряжения');
+        await click('Сохранить изменения');
+        await click('Отправить на проверку');
+        await click('Опубликовать редакцию 2');
+        await tab.getByText('Редактировать опубликованный товар').click();
+        await field('summary').fill('Новая версия');
+        await click('Сохранить изменения');
+        await click('Отправить на проверку');
+        await tab
+          .getByRole('button', { name: 'Опубликовать редакцию 3' })
+          .waitFor();
+        assert.equal(
+          data<{ summary: string }>(await publicProduct()).summary,
+          'Первая версия',
+        );
+        await click('Опубликовать редакцию 3');
+        await tab.getByText('Редактировать опубликованный товар').waitFor();
+        assert.equal(
+          data<{ summary: string }>(await publicProduct()).summary,
+          'Новая версия',
+        );
+        await click('Создать на основе');
+        for (const key of ['slug', 'originalPartNumber', 'modification'])
+          assert.equal(await field(key).inputValue(), '');
+        await field('slug').fill(slug + '-48');
+        await field('originalPartNumber').fill(slug + '-48');
+        await field('modification').fill('48 В');
+        assert.equal(await volts.inputValue(), '24');
+        await volts.fill('48');
+        await click('Создать черновик');
+        await tab
+          .getByRole('button', { name: 'Отправить на проверку' })
+          .waitFor();
+        const copy = await db.catalogProduct.findUniqueOrThrow({
+          where: { slug: slug + '-48' },
+        });
+        assert.equal(copy.publishedRevisionId, null);
+        assert(copy.currentDraftRevisionId);
+        const draft = await db.catalogProductRevision.findUniqueOrThrow({
+          where: { id: copy.currentDraftRevisionId },
+          include: { attributeValues: true },
+        });
+        assert.equal(draft.brandId, brand);
+        assert.equal(draft.categoryId, category);
+        assert.equal(draft.attributeValues.length, 1);
+        assert.equal(draft.attributeValues[0]?.attributeDefinitionId, voltage);
+        assert.equal(draft.attributeValues[0]?.unitLabelSnapshot, 'В');
+        assert.equal(draft.attributeValues[0]?.numericValue?.toString(), '48');
+        assert.equal(draft.createdByUserId, admin.id);
+        assert.equal(draft.sourceRevisionId, null);
+        assert.equal(draft.modificationSnapshot, '48 В');
+        await tab.getByText(slug, { exact: true }).first().click();
+        await tab.getByRole('link', { name: 'Публичная карточка' }).waitFor();
+        tab.once('dialog', (dialog) => void dialog.accept());
+        await click('Архивировать');
+        await tab.getByText('Товар архивирован.').waitFor();
+        assert.equal((await publicProduct()).status, 404);
+      } finally {
+        await tab.context().close();
+      }
+    },
+  );
+  it.skipIf(!runtimeEnabled)(
+    'M2-ADMIN-01: an invalid CSV or XLSX row retains its decision history without creating a product',
+    async () => {
+      const tab = await openEditor();
+      const reader = await makeReadOnlyActor();
+      const revisionCount = await db.catalogProductRevision.count();
+      try {
+        for (const ext of ['csv', 'xlsx']) {
+          const name = 'issues-' + randomUUID() + '.' + ext;
+          const uploaded =
+            ext === 'csv'
+              ? await q004Upload(
+                  Buffer.from('Name;SKU\n;PART-1\n'),
+                  name,
+                  'text/csv',
+                  { csvEncoding: 'UTF-8', csvDelimiter: ';' },
+                )
+              : await q004Upload(
+                  workbookWithSheets([
+                    '<row r="1">' +
+                      q004CellXml('A1', q004Text('Name')) +
+                      q004CellXml('B1', q004Text('SKU')) +
+                      '</row>' +
+                      '<row r="2">' +
+                      q004CellXml('B2', q004Text('PART-1')) +
+                      '</row>',
+                  ]),
+                  name,
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                );
+          assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+          const run = data<{ id: string; version: number }>(uploaded);
+          await q004SetMapping(
+            run.id,
+            run.version,
+            [
+              { columnIndex: 0, target: 'displayName' },
+              { columnIndex: 1, target: 'originalPartNumber' },
+            ],
+            { categoryId, brandId },
+          );
+          const path = '/v1/staff/catalog/imports/' + run.id;
+          const preview = await admin.agent.write(
+            'POST',
+            path + '/preview',
+            {},
+          );
+          assert.equal(preview.status, 200, JSON.stringify(preview.body));
+          await tab.reload();
+          await tab.getByRole('button', { name: new RegExp(name) }).click();
+          const invalid = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REQUIRED' });
+          await invalid.getByText('INVALID', { exact: true }).waitFor();
+          assert.equal(await invalid.getByText('Создать DRAFT').count(), 0);
+          const decision = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
+          await invalid.getByRole('button', { name: 'Отложить' }).click();
+          assert.equal((await decision).status(), 200, ext + ' HOLD');
+          const held = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'HELD' });
+          await held.getByText('История решений').click();
+          await held.getByText(/HOLD → HELD/).waitFor();
+          const rejection = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
+          await held.getByRole('button', { name: 'Отклонить строку' }).click();
+          assert.equal((await rejection).status(), 200, ext + ' REJECT');
+          const rejected = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REJECTED' });
+          await rejected.getByText('История решений').click();
+          await rejected.getByText(/REJECT → REJECTED/).waitFor();
+          await rejected.getByText(/HOLD → HELD/).waitFor();
+          const row = await db.catalogImportRow.findFirstOrThrow({
+            where: { importRunId: run.id, sourceRowNumber: 2 },
+          });
+          const decisions = await db.catalogImportDecision.findMany({
+            where: { rowId: row.id },
+            orderBy: { expectedRowVersion: 'asc' },
+          });
+          assert.deepEqual(
+            decisions.map((d) => d.outcome),
+            ['HELD', 'REJECTED'],
+          );
+          for (const d of decisions) {
+            assert.equal(d.targetProductId, null);
+            assert.equal(d.resultRevisionId, null);
+            const event = await db.auditEvent.findUniqueOrThrow({
+              where: { id: d.auditEventId },
+            });
+            assert.equal(event.actorUserId, admin.id);
+            assert.equal(event.entityId, row.id);
+            assert.equal(event.outcome, 'SUCCESS');
+            assert.equal(event.reasonCode, d.outcome);
+            const changes = record(event.changes);
+            assert.equal(changes.action, d.action);
+            assert.equal(changes.targetProductId, undefined);
+            assert.equal(changes.resultRevisionId, undefined);
+          }
+          const history = path + '/rows/' + row.id + '/history';
+          assert.equal((await apiAgent().request('GET', history)).status, 401);
+          assert.equal(
+            (await reader.agent.request('GET', history)).status,
+            404,
+          );
+          assert.equal(
+            (await reader.agent.write('POST', path + '/preview', {})).status,
+            403,
+          );
+          assert.equal(await db.catalogProductRevision.count(), revisionCount);
+        }
+      } finally {
+        await tab.context().close();
+      }
+    },
   );
 });

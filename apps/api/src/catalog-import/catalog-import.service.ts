@@ -1748,12 +1748,13 @@ export class CatalogImportService {
             )
               throw new StaffError('VERSION_CONFLICT');
           }
-          const candidate = normalizedCandidate(row.normalizedCandidate);
           let targetProductId: string | null = null;
           let resultRevisionId: string | null = null;
           let outcome: 'APPLIED' | 'REJECTED' | 'HELD';
           let nextState: string;
+          // HOLD and REJECT must also work for incomplete source rows (IMP-13).
           if (input.action === 'ACCEPT_CREATE') {
+            const candidate = normalizedCandidate(row.normalizedCandidate);
             const result = await this.products.createImportProductDraft(
               tx,
               actor,
@@ -1766,6 +1767,7 @@ export class CatalogImportService {
             outcome = 'APPLIED';
             nextState = 'APPLIED';
           } else if (input.action === 'ACCEPT_REVISION') {
+            const candidate = normalizedCandidate(row.normalizedCandidate);
             let result: Awaited<
               ReturnType<CatalogProductService['createImportProductRevision']>
             >;
@@ -1807,8 +1809,11 @@ export class CatalogImportService {
             sourceRowNumber: row.sourceRowNumber,
             action: input.action,
             outcome,
-            targetProductId,
-            resultRevisionId,
+            // The success audit trigger compares optional IDs with to_jsonb(uuid).
+            // Missing keys match SQL NULL for decisions without a product.
+            ...(outcome === 'APPLIED'
+              ? { targetProductId, resultRevisionId }
+              : {}),
             expectedRowVersion: input.expectedRowVersion,
             ...(input.expectedProductVersion !== undefined
               ? { expectedProductVersion: input.expectedProductVersion }

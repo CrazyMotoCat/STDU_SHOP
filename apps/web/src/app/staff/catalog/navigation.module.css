@@ -1,0 +1,37 @@
+.nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: #e6f1f2;
+  border-radius: 0.65rem;
+  margin-bottom: 1.5rem;
+}
+.nav > * {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  flex: 1 1 8rem;
+  color: #173d47;
+  font-weight: 700;
+  text-decoration: none;
+  border-radius: 0.45rem;
+}
+.nav a:hover {
+  background: white;
+  text-decoration: underline;
+}
+.nav a:focus-visible {
+  outline: 3px solid #172838;
+  outline-offset: 1px;
+}
+.nav [aria-current] {
+  background: #11636b;
+  color: white;
+}
+@media (max-width: 440px) {
+  .nav {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+}
