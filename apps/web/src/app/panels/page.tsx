@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../../lib/editorial-image-sizes';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
 import styles from './page.module.css';
@@ -113,8 +114,8 @@ export default function PanelsPage() {
                     alt="Открытый шкаф управления из материала ОВЕН"
                     className={styles.heroImage}
                     fill
-                    priority
-                    sizes="(max-width: 800px) 100vw, 55vw"
+                    preload
+                    sizes={editorialHeroSizes.panels}
                     src="/images/engineering/cabinet-industrial.webp"
                   />
                   <span aria-hidden="true" className={styles.imageIndex}>

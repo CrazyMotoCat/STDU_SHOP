@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../lib/editorial-image-sizes';
 import { getPublicPageMetadata } from '../lib/seo';
 import './home.css';
 import { PublicLayout } from '../components/layouts/page-layouts';
@@ -145,7 +146,7 @@ export default function Home() {
                     alt="Реальный шкаф диспетчеризации: контроллер Wiren Board, аппараты защиты, блок питания и реле на DIN-рейках"
                     width={1200}
                     height={1178}
-                    sizes="(max-width: 760px) 100vw, 50vw"
+                    sizes={editorialHeroSizes.home}
                     preload
                   />
                   <span className="hero-reference__label">

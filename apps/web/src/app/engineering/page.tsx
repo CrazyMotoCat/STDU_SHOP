@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../../lib/editorial-image-sizes';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
 import styles from './page.module.css';
@@ -107,8 +108,8 @@ export default function EngineeringPage() {
                     alt="Открытый шкаф диспетчеризации с контроллерами и релейными модулями из материала Wiren Board"
                     className={styles.heroImage}
                     fill
-                    priority
-                    sizes="(max-width: 800px) 100vw, 55vw"
+                    preload
+                    sizes={editorialHeroSizes.engineering}
                     src="/images/engineering/cabinet-dispatch.webp"
                   />
                   <div aria-hidden="true" className={styles.imageReadout}>

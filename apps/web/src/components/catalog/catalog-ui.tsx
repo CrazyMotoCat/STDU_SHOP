@@ -3,6 +3,7 @@ import demoData from '../../lib/catalog/iek-demo-data.json';
 import { getDemoMedia } from '../../lib/catalog/demo-media';
 import { DemoProductPhoto } from './demo-product-photo';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../../lib/editorial-image-sizes';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import type { components } from '@stdu/catalog-client/schema';
@@ -58,8 +59,8 @@ export function CatalogHero({
               alt="Пример промышленного шкафа управления — иллюстрация каталога"
               className={styles.heroImage}
               fill
-              priority
-              sizes="(max-width: 760px) 100vw, 35vw"
+              preload
+              sizes={editorialHeroSizes.catalog}
               src="/images/engineering/cabinet-industrial.webp"
             />
             <div className={styles.heroVisualCaption}>

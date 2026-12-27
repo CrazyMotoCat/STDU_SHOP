@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { assertPublicEditorialImages } from './editorial-image-smoke.mjs';
 import { root, requireFreePort } from './lib.mjs';
 import { withProcesses } from './process-lifecycle.mjs';
 
@@ -874,6 +875,7 @@ async function main() {
         page.on('pageerror', (error) => pageErrors.push(error.message));
         await assertServerRenderedShowcase(baseUrl);
         await measureMobilePerformance(browser, baseUrl);
+        await assertPublicEditorialImages(browser, baseUrl);
         await page.goto(baseUrl, { waitUntil: 'domcontentloaded' });
         await assertAccessibleMarkup(page);
         await assertDisabledFutureActions(page);
