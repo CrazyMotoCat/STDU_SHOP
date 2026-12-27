@@ -26,7 +26,6 @@ const catalogPath = 'docs/contracts/R1-004-catalog.openapi.json';
 const frozenManifest = proposals + 'M2-CAT-DOCUMENTS-v2-frozen-manifest.json';
 const frozenChecker = proposals + 'check-M2-CAT-DOCUMENTS-v2-frozen.mjs';
 const frozenTest = proposals + 'check-M2-CAT-DOCUMENTS-v2-frozen.test.mjs';
-const candidateChecker = proposals + 'check-M2-CAT-DOCUMENTS-v2.mjs';
 const candidateTest = proposals + 'check-M2-CAT-DOCUMENTS-v2.test.mjs';
 const immutablePrior = Object.freeze({
   'docs/contracts/R1-002-staff.openapi.json':
