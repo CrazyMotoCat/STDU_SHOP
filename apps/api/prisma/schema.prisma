@@ -53,6 +53,8 @@ model StaffUser {
   ingestionRuns             IngestionRun[]
   ingestionDecisions        IngestionDecision[]
   ingestionCommands         IngestionCommand[]
+  contentRevisions ContentRevision[] @relation("ContentRevisionAuthor")
+  contentPublicationDecisions ContentPublicationDecision[] @relation("ContentDecisionActor")
 
   @@index([state, id], map: "staff_user_state_id_idx")
   @@map("staff_user")
@@ -1006,4 +1008,69 @@ model IngestionApplicationEdits {
   application IngestionApplication @relation(fields: [applicationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 
   @@map("ingestion_application_edits")
+}
+
+
+model ContentPage {
+  id                     String @id @db.Uuid
+  kind                   String @db.Text
+  slug                   String @unique @db.VarChar(120)
+  version                Int @default(1)
+  latestRevisionId       String @unique @map("latest_revision_id") @db.Uuid
+  currentDraftRevisionId String? @unique @map("current_draft_revision_id") @db.Uuid
+  publishedRevisionId    String? @unique @map("published_revision_id") @db.Uuid
+  publishedSortOrder     Int? @map("published_sort_order")
+  createdAt              DateTime @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @default(dbgenerated("transaction_timestamp()")) @map("updated_at") @db.Timestamptz(6)
+  revisions              ContentRevision[] @relation("ContentPageRevisions")
+  latestRevision         ContentRevision @relation("ContentLatestRevision", fields: [latestRevisionId, id], references: [id,pageId], onDelete: Restrict, onUpdate: Restrict, map: "content_page_latest_fk")
+  currentDraftRevision   ContentRevision? @relation("ContentDraftRevision", fields: [currentDraftRevisionId,id], references: [id,pageId], onDelete: Restrict, onUpdate: Restrict, map: "content_page_draft_fk")
+  publishedRevision      ContentRevision? @relation("ContentPublishedRevision", fields: [publishedRevisionId,id], references: [id,pageId], onDelete: Restrict, onUpdate: Restrict, map: "content_page_published_fk")
+  decisions              ContentPublicationDecision[] @relation("ContentPageDecisions")
+  @@index([kind,slug],map: "content_page_kind_slug_idx")
+  @@map("content_page")
+}
+
+model ContentRevision {
+  id                String @id @db.Uuid
+  pageId            String @map("page_id") @db.Uuid
+  revisionNo        Int @map("revision_no")
+  schemaVersion     Int @map("schema_version")
+  payload           Json @db.JsonB
+  sortOrder         Int @map("sort_order")
+  sourceReference   String? @map("source_reference") @db.VarChar(120)
+  authorStaffUserId String @map("author_staff_user_id") @db.Uuid
+  createdAt         DateTime @default(dbgenerated("transaction_timestamp()")) @map("created_at") @db.Timestamptz(6)
+  page              ContentPage @relation("ContentPageRevisions", fields: [pageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  author            StaffUser @relation("ContentRevisionAuthor", fields: [authorStaffUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  latestBy          ContentPage[] @relation("ContentLatestRevision")
+  draftBy           ContentPage[] @relation("ContentDraftRevision")
+  publishedBy       ContentPage[] @relation("ContentPublishedRevision")
+  decisions         ContentPublicationDecision[]
+  @@unique([id,pageId])
+  @@unique([pageId,revisionNo])
+  @@index([pageId,revisionNo(sort: Desc)],map:"content_revision_history_idx")
+  @@map("content_revision")
+}
+
+model ContentPublicationDecision {
+  id                          String @id @db.Uuid
+  pageId                      String @map("page_id") @db.Uuid
+  revisionId                  String @map("revision_id") @db.Uuid
+  version                     Int
+  action                      String @db.Text
+  actorStaffUserId            String @map("actor_staff_user_id") @db.Uuid
+  decidedAt                   DateTime @default(dbgenerated("transaction_timestamp()")) @map("decided_at") @db.Timestamptz(6)
+  requestId                   String @unique @map("request_id") @db.Uuid
+  ownerApprovalReference       String? @map("owner_approval_reference") @db.VarChar(120)
+  engineeringApprovalReference String? @map("engineering_approval_reference") @db.VarChar(120)
+  confirmedFactsAndRights      Boolean? @map("confirmed_facts_and_rights")
+  withdrawReason              String? @map("withdraw_reason") @db.Text
+  page                        ContentPage @relation("ContentPageDecisions", fields: [pageId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  revision                    ContentRevision @relation(fields: [revisionId,pageId], references: [id,pageId], onDelete: Restrict, onUpdate: Restrict, map: "content_decision_revision_fk")
+  actor                       StaffUser @relation("ContentDecisionActor", fields: [actorStaffUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  @@unique([pageId,version])
+  @@unique([revisionId,action])
+  @@index([pageId,version(sort: Desc)],map:"content_decision_history_idx")
+  @@map("content_publication_decision")
 }

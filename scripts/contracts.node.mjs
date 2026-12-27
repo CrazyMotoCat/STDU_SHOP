@@ -36,6 +36,10 @@ const additivePermissionCodes = [
   ...Object.keys(
     (await readJson('docs/contracts/R1-009B-create-rbac.json')).permissions,
   ),
+  ...Object.keys(
+    (await readJson('docs/contracts/R1-018-content-rbac-matrix.json'))
+      .permissions,
+  ),
 ];
 
 function visitPermissionEnums(value, visit) {
@@ -131,4 +135,40 @@ test('checker rejects root-level security invariant drift', () => {
   const changed = structuredClone(generated);
   changed['x-admin-preservation'].fullAdminProtectedPermissions = [];
   assert.equal(compareOpenApi(contract, changed).equal, false);
+});
+
+test('R1-018 reader enum adds only exact content permissions', () => {
+  const values = generated.components.schemas.PermissionCode.enum;
+  const expected = [
+    'content.pages.read',
+    'content.pages.write',
+    'content.pages.publish',
+  ];
+  assert.deepEqual(
+    values.filter((code) => code.startsWith('content.')),
+    expected,
+  );
+  for (const missing of expected) {
+    const changed = structuredClone(generated);
+    visitPermissionEnums(changed, (entries) => {
+      const index = entries.indexOf(missing);
+      if (index >= 0) entries.splice(index, 1);
+    });
+    assert.equal(
+      compareOpenApi(contract, changed, {
+        allowedPermissionCodeAdditions: additivePermissionCodes,
+      }).equal,
+      false,
+    );
+  }
+  const changed = structuredClone(generated);
+  visitPermissionEnums(changed, (entries) =>
+    entries.push('content.pages.delete'),
+  );
+  assert.equal(
+    compareOpenApi(contract, changed, {
+      allowedPermissionCodeAdditions: additivePermissionCodes,
+    }).equal,
+    false,
+  );
 });

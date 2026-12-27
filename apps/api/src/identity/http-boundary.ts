@@ -9,6 +9,7 @@ import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
 import { StaffError, safeMessage } from './errors.js';
 import type { StaffRequest } from './request.js';
+import { CONTENT_ROBOTS, isContentPath } from '../content/ingress.js';
 
 @Catch()
 export class HttpBoundaryFilter implements ExceptionFilter {
@@ -23,10 +24,41 @@ export class HttpBoundaryFilter implements ExceptionFilter {
     const publicInquiryRequest =
       request.path.startsWith('/v1/public/inquiries') ||
       request.path.startsWith('/v1/public/inquiry-attachments');
+    const contentRequest = isContentPath(request.path);
+    if (contentRequest) {
+      response.setHeader('X-Robots-Tag', CONTENT_ROBOTS);
+      if (
+        exception instanceof HttpException &&
+        !(exception instanceof StaffError) &&
+        !(exception instanceof NotFoundException)
+      ) {
+        const status = exception.getStatus();
+        exception = new StaffError(
+          status === 400
+            ? 'VALIDATION_ERROR'
+            : status === 401
+              ? 'AUTH_REQUIRED'
+              : status === 403
+                ? 'FORBIDDEN'
+                : status === 404
+                  ? 'NOT_FOUND'
+                  : status === 409
+                    ? 'INVALID_STATE_TRANSITION'
+                    : status === 413
+                      ? 'FILE_TOO_LARGE'
+                      : status === 415
+                        ? 'UNSUPPORTED_MEDIA_TYPE'
+                        : status === 503
+                          ? 'DEPENDENCY_UNAVAILABLE'
+                          : 'INTERNAL_ERROR',
+        );
+      }
+    }
     if (
       !request.path.startsWith('/v1/staff') &&
       !catalogRequest &&
-      !publicInquiryRequest
+      !publicInquiryRequest &&
+      !contentRequest
     ) {
       const legacy = exception instanceof HttpException ? exception : null;
       response.status(legacy?.getStatus() ?? 500).json(

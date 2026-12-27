@@ -283,7 +283,9 @@ function finalizeDocument(document: OpenAPIObject) {
       path.startsWith('/v1/staff/catalog') ||
       path.startsWith('/v1/staff/supplier') ||
       path.startsWith('/v1/staff/inquiries') ||
-      path.startsWith('/v1/staff/ingestion')
+      path.startsWith('/v1/staff/ingestion') ||
+      path === '/v1/staff/content' ||
+      path.startsWith('/v1/staff/content/')
     )
       delete document.paths[path];
   inventoryRoutes(document);
