@@ -120,6 +120,9 @@ importers:
       '@stdu/content-client':
         specifier: workspace:*
         version: link:../../packages/content-client
+      '@stdu/staff-client':
+        specifier: workspace:*
+        version: link:../../packages/staff-client
       next:
         specifier: 16.5.3
         version: 16.5.3(@types/node@24.10.1)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

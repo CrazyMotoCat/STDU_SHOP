@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styles from './workspace.module.css';
+import { InquiryCommentAttempts } from './comment-attempts';
 
 type Json = Record<string, unknown>;
 type Permission =
@@ -131,6 +132,7 @@ export default function InquiryWorkspace({
   const csrf = useRef('');
   const epoch = useRef(0);
   const nextCursorRef = useRef('');
+  const commentAttempts = useRef(new InquiryCommentAttempts());
   const [profile, setProfile] = useState<Json | null>(null);
   const [permissions, setPermissions] = useState<Permission[]>([]);
   const [forcePasswordChange, setForcePasswordChange] = useState(false);
@@ -159,38 +161,49 @@ export default function InquiryWorkspace({
   const canReadAll = permissions.includes('inquiries.read_all');
   const canRead = canReadAll || permissions.includes('inquiries.read_assigned');
 
-  const request = useCallback(async (path: string, init: RequestInit = {}) => {
-    const requestEpoch = epoch.current;
-    const headers = new Headers(init.headers);
-    headers.set('Accept', 'application/json');
-    if (init.body !== undefined)
-      headers.set('Content-Type', 'application/json');
-    const method = (init.method ?? 'GET').toUpperCase();
-    if (!['GET', 'HEAD'].includes(method) && csrf.current)
-      headers.set('X-CSRF-Token', csrf.current);
-    if (
-      !['GET', 'HEAD'].includes(method) &&
-      path.startsWith('/v1/staff/inquiries') &&
-      !headers.has('Idempotency-Key')
-    )
-      headers.set('Idempotency-Key', newKey());
-    const response = await fetch(apiUrl(path), {
-      ...init,
-      method,
-      headers,
-      credentials: 'include',
-      cache: 'no-store',
-    });
-    if (requestEpoch !== epoch.current)
-      throw new Error('Запрос отменён после смены сеанса.');
-    const raw = await response.text();
-    const parsed = parseJson(raw);
-    if (requestEpoch !== epoch.current)
-      throw new Error('Запрос отменён после смены сеанса.');
-    if (!response.ok)
-      throw new Error(message(parsed, `HTTP ${response.status}`));
-    return parsed;
-  }, []);
+  const request = useCallback(
+    async (path: string, init: RequestInit = {}, expectedStatus?: number) => {
+      const requestEpoch = epoch.current;
+      const headers = new Headers(init.headers);
+      headers.set('Accept', 'application/json');
+      if (init.body !== undefined)
+        headers.set('Content-Type', 'application/json');
+      const method = (init.method ?? 'GET').toUpperCase();
+      if (
+        !['GET', 'HEAD'].includes(method) &&
+        csrf.current &&
+        !headers.has('X-CSRF-Token')
+      )
+        headers.set('X-CSRF-Token', csrf.current);
+      if (
+        !['GET', 'HEAD'].includes(method) &&
+        path.startsWith('/v1/staff/inquiries') &&
+        !headers.has('Idempotency-Key')
+      )
+        headers.set('Idempotency-Key', newKey());
+      const response = await fetch(apiUrl(path), {
+        ...init,
+        method,
+        headers,
+        credentials: 'include',
+        cache: 'no-store',
+      });
+      if (requestEpoch !== epoch.current)
+        throw new Error('Запрос отменён после смены сеанса.');
+      const raw = await response.text();
+      const parsed = parseJson(raw);
+      if (requestEpoch !== epoch.current)
+        throw new Error('Запрос отменён после смены сеанса.');
+      if (!response.ok)
+        throw new Error(message(parsed, `HTTP ${response.status}`));
+      if (expectedStatus !== undefined && response.status !== expectedStatus)
+        throw new Error(
+          'Сохранение комментария не подтверждено. Повторите отправку того же текста.',
+        );
+      return parsed;
+    },
+    [],
+  );
 
   const refreshCsrf = useCallback(async () => {
     const result = await request('/v1/staff/auth/csrf');
@@ -202,6 +215,7 @@ export default function InquiryWorkspace({
 
   const clearSession = useCallback(() => {
     epoch.current += 1;
+    commentAttempts.current.clear();
     csrf.current = '';
     setAuthenticated(false);
     setProfile(null);
@@ -485,14 +499,105 @@ export default function InquiryWorkspace({
 
   async function addComment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!inquiry) return;
-    const form = new FormData(event.currentTarget);
-    const body = String(form.get('body') ?? '').trim();
+    if (!inquiry || !userId) return;
+    // React's currentTarget is only valid during the dispatch itself.
+    const form = event.currentTarget;
+    const readBody = () => String(new FormData(form).get('body') ?? '').trim();
+    const body = readBody();
     if (!body) return;
-    await mutate(`/v1/staff/inquiries/${inquiry.id}/comments`, 'POST', {
+    const inquiryTarget = inquiry.id;
+    const requestEpoch = epoch.current;
+    const attempts = commentAttempts.current;
+    const attempt = attempts.begin(
+      `${requestEpoch}:${userId}:${inquiryTarget}`,
       body,
-    });
-    event.currentTarget.reset();
+      newKey,
+      (reason) =>
+        window.confirm(
+          reason === 'expired'
+            ? 'Срок безопасного повтора истёк. Проверьте историю: комментарий мог уже сохраниться. Отправить текст как новый отдельный комментарий?'
+            : 'Результат предыдущей отправки не подтверждён. Новый текст будет отдельным комментарием. Сначала проверьте историю. Отправить новый комментарий?',
+        ),
+    );
+    if (!attempt) return;
+    const current = () =>
+      requestEpoch === epoch.current && attempts.owns(attempt);
+    let committed = false;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      // STAFF_BOUND CSRF is deterministic for the session ID and cookie.
+      // Stage the fresh token locally: never pair a different session's
+      // token with this component's old user's authority or other actions.
+      const previousToken = csrf.current;
+      const csrfResult = await request('/v1/staff/auth/csrf');
+      if (!current()) return;
+      const token = unwrap<{ token?: string }>(csrfResult)?.token;
+      const me = object(unwrap<unknown>(await request('/v1/staff/auth/me')));
+      if (!current()) return;
+      if (
+        !previousToken ||
+        !token ||
+        token !== previousToken ||
+        me.id !== userId
+      ) {
+        clearSession();
+        setBusy(false);
+        setError(
+          'Сеанс изменился. Комментарий не отправлен. Проверьте учётную запись.',
+        );
+        return;
+      }
+      csrf.current = token;
+      const result = await request(
+        `/v1/staff/inquiries/${inquiryTarget}/comments`,
+        {
+          method: 'POST',
+          headers: { 'Idempotency-Key': attempt.key, 'X-CSRF-Token': token },
+          body: JSON.stringify({ body: attempt.body }),
+        },
+        201,
+      );
+      if (!current()) return;
+      const receipt = object(unwrap<unknown>(result));
+      const meta = object(object(result).meta);
+      const isUuid = (value: unknown) =>
+        typeof value === 'string' &&
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          value,
+        );
+      if (
+        receipt.inquiryId !== inquiryTarget ||
+        !isUuid(receipt.commentId) ||
+        !isUuid(meta.requestId) ||
+        typeof receipt.version !== 'number' ||
+        !Number.isSafeInteger(receipt.version) ||
+        receipt.version < 1
+      )
+        throw new Error(
+          'Сохранение комментария не подтверждено. Повторите отправку того же текста.',
+        );
+      committed = true;
+      // Preserve text edited during the request, or a new form after navigation.
+      if (form.isConnected && readBody() === attempt.body) form.reset();
+      setNotice('Изменение сохранено.');
+      await loadDetail();
+    } catch (caught) {
+      if (!current()) return;
+      setError(
+        committed
+          ? 'Комментарий сохранён, но не удалось обновить историю.'
+          : caught instanceof Error
+            ? caught.message
+            : 'Изменение не сохранено.',
+      );
+    } finally {
+      if (current()) {
+        attempts.finish(attempt, committed);
+        setBusy(false);
+      }
+    }
   }
 
   async function download(document: DocumentRow) {

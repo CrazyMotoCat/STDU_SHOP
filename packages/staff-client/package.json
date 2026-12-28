@@ -5,6 +5,9 @@
   "type": "module",
   "exports": {
     "./client": "./src/client.ts",
+    "./inquiry-schema": {
+      "types": "./src/inquiry-schema.d.ts"
+    },
     "./schema": "./src/schema.d.ts"
   },
   "scripts": {
