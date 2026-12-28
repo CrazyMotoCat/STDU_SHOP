@@ -1,0 +1,1466 @@
+{
+  "csv": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "105ee07263228a6aff90ddd179b350fa1a8baa32172a04918237ef32576d7642",
+      "size_bytes": 226,
+      "format": "CSV"
+    },
+    "status": "CANDIDATES_ONLY",
+    "candidates": [
+      {
+        "ordinal": 1,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": "name,sku,unit,quantity,notes\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 2,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Section: Panel A\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Section: Panel A",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 3,
+        "coordinate": {
+          "row_start": 3,
+          "row_end": 3,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Relay,00017,pcs,1.125,fit\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "1.125",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "1.125",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 4,
+        "coordinate": {
+          "row_start": 4,
+          "row_end": 4,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "name,sku,unit,quantity,notes\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 5,
+        "coordinate": {
+          "row_start": 5,
+          "row_end": 5,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 5,
+              "row_end": 5,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Section: Panel B\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Section: Panel B",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 6,
+        "coordinate": {
+          "row_start": 6,
+          "row_end": 6,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 5,
+              "row_end": 5,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Relay,00017,pcs,2.25,fit\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "2.25",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "2.25",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 7,
+        "coordinate": {
+          "row_start": 7,
+          "row_end": 8,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 5,
+              "row_end": 5,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Unknown,NOT-FOUND,pcs,1,\"manual\r\ncheck\"\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Unknown",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "NOT-FOUND",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "manual\r\ncheck",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Unknown",
+          "sku": "NOT-FOUND",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual\r\ncheck"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 8,
+        "coordinate": {
+          "row_start": 9,
+          "row_end": 9,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 5,
+              "row_end": 5,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Ambiguous,AMB-1,pcs,1,manual check\r\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Ambiguous",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "AMB-1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "manual check",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Ambiguous",
+          "sku": "AMB-1",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual check"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      }
+    ],
+    "warnings": [],
+    "csv_encoding": "UTF-8",
+    "csv_delimiter": ",",
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  },
+  "xlsx": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "11f57caf5c4d85d2007d5794b6183502cdc712c2ee1ebe0ef7fc5b8607492e57",
+      "size_bytes": 4065,
+      "format": "XLSX"
+    },
+    "status": "CANDIDATES_ONLY",
+    "candidates": [
+      {
+        "ordinal": 1,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": "Panel A",
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B1",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C1",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D1",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "E1",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 2,
+        "coordinate": {
+          "row_start": 4,
+          "row_end": 4,
+          "sheet": "Panel A",
+          "page": null
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 4,
+              "row_end": 4,
+              "sheet": "Panel A",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A4",
+            "value": "Section: Panel A",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 3,
+        "coordinate": {
+          "row_start": 6,
+          "row_end": 6,
+          "sheet": "Panel A",
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 4,
+              "row_end": 4,
+              "sheet": "Panel A",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A6",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B6",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C6",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D6",
+            "value": "1.125",
+            "kind": "NUMBER"
+          },
+          {
+            "column": 5,
+            "coordinate": "E6",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "1.125",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 4,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": "Panel B",
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A2",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C2",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D2",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "E2",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 5,
+        "coordinate": {
+          "row_start": 7,
+          "row_end": 7,
+          "sheet": "Panel B",
+          "page": null
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 7,
+              "row_end": 7,
+              "sheet": "Panel B",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A7",
+            "value": "Section: Panel B",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 6,
+        "coordinate": {
+          "row_start": 9,
+          "row_end": 9,
+          "sheet": "Panel B",
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 7,
+              "row_end": 7,
+              "sheet": "Panel B",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A9",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B9",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C9",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D9",
+            "value": "2.25",
+            "kind": "NUMBER"
+          },
+          {
+            "column": 5,
+            "coordinate": "E9",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "2.25",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 7,
+        "coordinate": {
+          "row_start": 13,
+          "row_end": 13,
+          "sheet": "Panel B",
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 7,
+              "row_end": 7,
+              "sheet": "Panel B",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A13",
+            "value": "Unknown",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B13",
+            "value": "NOT-FOUND",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C13",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D13",
+            "value": "1",
+            "kind": "NUMBER"
+          },
+          {
+            "column": 5,
+            "coordinate": "E13",
+            "value": "manual check",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Unknown",
+          "sku": "NOT-FOUND",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual check"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 8,
+        "coordinate": {
+          "row_start": 20,
+          "row_end": 20,
+          "sheet": "Panel B",
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 7,
+              "row_end": 7,
+              "sheet": "Panel B",
+              "page": null
+            }
+          }
+        ],
+        "original_text": null,
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "A20",
+            "value": "Ambiguous",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "B20",
+            "value": "AMB-1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "C20",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "D20",
+            "value": "1",
+            "kind": "NUMBER"
+          },
+          {
+            "column": 5,
+            "coordinate": "E20",
+            "value": "manual check",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Ambiguous",
+          "sku": "AMB-1",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual check"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      }
+    ],
+    "warnings": [],
+    "csv_encoding": null,
+    "csv_delimiter": null,
+    "decimal_separator": ".",
+    "sheet_names": ["Panel A", "Panel B"],
+    "page_count": null
+  },
+  "pdf": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "f4ebb7043ff56412299a8b73b37e84546c4ea5a0ee18c0c007ff7aaa52873497",
+      "size_bytes": 1305,
+      "format": "PDF"
+    },
+    "status": "CANDIDATES_ONLY",
+    "candidates": [
+      {
+        "ordinal": 1,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": null,
+          "page": 1
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": "name|sku|unit|quantity|notes",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P1:L1:C1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P1:L1:C2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P1:L1:C3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P1:L1:C4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P1:L1:C5",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 2,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": null,
+          "page": 1
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 1
+            }
+          }
+        ],
+        "original_text": "Section: Panel A",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P1:L2:C1",
+            "value": "Section: Panel A",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 3,
+        "coordinate": {
+          "row_start": 3,
+          "row_end": 3,
+          "sheet": null,
+          "page": 1
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel A",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 1
+            }
+          }
+        ],
+        "original_text": "Relay|00017|pcs|1.125|fit",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P1:L3:C1",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P1:L3:C2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P1:L3:C3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P1:L3:C4",
+            "value": "1.125",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P1:L3:C5",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "1.125",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 4,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": null,
+          "page": 2
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": "name|sku|unit|quantity|notes",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P2:L1:C1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P2:L1:C2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P2:L1:C3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P2:L1:C4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P2:L1:C5",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 5,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": null,
+          "page": 2
+        },
+        "row_kind": "SECTION",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 2
+            }
+          }
+        ],
+        "original_text": "Section: Panel B",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P2:L2:C1",
+            "value": "Section: Panel B",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 6,
+        "coordinate": {
+          "row_start": 3,
+          "row_end": 3,
+          "sheet": null,
+          "page": 2
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 2
+            }
+          }
+        ],
+        "original_text": "Relay|00017|pcs|2.25|fit",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P2:L3:C1",
+            "value": "Relay",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P2:L3:C2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P2:L3:C3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P2:L3:C4",
+            "value": "2.25",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P2:L3:C5",
+            "value": "fit",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Relay",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "2.25",
+          "notes": "fit"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 7,
+        "coordinate": {
+          "row_start": 4,
+          "row_end": 4,
+          "sheet": null,
+          "page": 2
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 2
+            }
+          }
+        ],
+        "original_text": "Unknown|NOT-FOUND|pcs|1|manual check",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P2:L4:C1",
+            "value": "Unknown",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P2:L4:C2",
+            "value": "NOT-FOUND",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P2:L4:C3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P2:L4:C4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P2:L4:C5",
+            "value": "manual check",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Unknown",
+          "sku": "NOT-FOUND",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual check"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      },
+      {
+        "ordinal": 8,
+        "coordinate": {
+          "row_start": 5,
+          "row_end": 5,
+          "sheet": null,
+          "page": 2
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SECTION",
+            "label": "Panel B",
+            "coordinate": {
+              "row_start": 2,
+              "row_end": 2,
+              "sheet": null,
+              "page": 2
+            }
+          }
+        ],
+        "original_text": "Ambiguous|AMB-1|pcs|1|manual check",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "P2:L5:C1",
+            "value": "Ambiguous",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "P2:L5:C2",
+            "value": "AMB-1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "P2:L5:C3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "P2:L5:C4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "P2:L5:C5",
+            "value": "manual check",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "Ambiguous",
+          "sku": "AMB-1",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "manual check"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      }
+    ],
+    "warnings": [],
+    "csv_encoding": null,
+    "csv_delimiter": null,
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": 2
+  },
+  "invalid_xlsx": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "c2414937b97e25e7120ba0f0da81053f8b711473127234593e74644b6b65eb79",
+      "size_bytes": 4049,
+      "format": "XLSX"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [],
+    "warnings": ["XLSX_MALFORMED"],
+    "csv_encoding": null,
+    "csv_delimiter": null,
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  },
+  "unknown_encoding_csv": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "e217446cd4779e442f446c20ed49f517ac012b7343d3e4b5e26ef537a3d24f2b",
+      "size_bytes": 227,
+      "format": "CSV"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [],
+    "warnings": ["CSV_ENCODING_INVALID"],
+    "csv_encoding": "UTF-8",
+    "csv_delimiter": ",",
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  },
+  "scan_only_pdf": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "7b8a541f145ce172ffa1039872870843084f1536b9cee0fa25c225b678d88b88",
+      "size_bytes": 1031,
+      "format": "PDF"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [],
+    "warnings": [
+      "PDF_NO_EXTRACTABLE_TEXT",
+      "PDF_PAGE_WITHOUT_TEXT:1",
+      "PDF_PAGE_WITHOUT_TEXT:2",
+      "NO_MAPPED_DATA_ROWS"
+    ],
+    "csv_encoding": null,
+    "csv_delimiter": null,
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": 2
+  },
+  "malformed_pdf": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "d3ce2355e5708e9cfbb34ff2e65b5af3612249f45991e4ca9c2b758e108b1ebf",
+      "size_bytes": 1285,
+      "format": "PDF"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [],
+    "warnings": ["PDF_INVALID"],
+    "csv_encoding": null,
+    "csv_delimiter": null,
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  }
+}
