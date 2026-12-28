@@ -2,7 +2,7 @@
 
 Проект индивидуальной B2B-платформы для каталога инженерного оборудования, заявок, парсинга, инженерной проверки и коммерческих предложений.
 
-**Сейчас:** инфраструктурный каркас R1-001. Next.js, NestJS, FastAPI, PostgreSQL и Redis; бизнес-функции следующих задач ещё не реализованы.
+**Сейчас:** R1 в разработке на Next.js, NestJS, FastAPI, PostgreSQL и Redis. Согласованный технический объём М2 интегрирован; М3 и М4 имеют работающие и ограниченные срезы, но не равнозначны полной приёмке R1. Актуальные этапы, зависимости и остаточные ограничения — в [программе завершения R1](docs/plans/R1_COMPLETION_ROADMAP.md). Production и коммерческий запуск не объявлены.
 
 ## Локальный запуск (Windows PowerShell)
 
@@ -25,9 +25,10 @@ pnpm toolchain:check
 pnpm compose:up
 pnpm compose:status
 Invoke-RestMethod http://127.0.0.1:3001/health/ready
-pnpm smoke
 pnpm compose:stop
 ```
+
+На новой базе сначала требуется подготовить схему и роль приложения; обычный Compose не выполняет миграции автоматически. См. [памятку локальной эксплуатации](docs/operations/R1_LOCAL_OPERATIONS.md).
 
 `compose:up` собирает образы, запускает контейнеры в фоне и ждёт readiness. Web: <http://127.0.0.1:3000>; API: <http://127.0.0.1:3001>. PostgreSQL, Redis и ingestion не публикуют порты на хост. Остановка сохраняет тома и данные.
 
@@ -64,7 +65,7 @@ pnpm db:validate
 pnpm smoke
 ```
 
-Корневые lint/format/typecheck/test/build проверяют TypeScript **и** Python. `test` выполняет Vitest и pytest; `build` — компиляцию NestJS, production-сборку Next.js и Python wheel/sdist. `smoke` запускает полный Compose, проверяет настоящие `SELECT 1`/`PING`, останавливает PostgreSQL и Redis по очереди, проверяет readiness 503 при сохранении liveness 200 и восстанавливает зависимости. Запускайте smoke только в локальном development Docker context: он временно останавливает сервисы этого проекта. Тома не удаляются.
+Корневые lint/format/typecheck/test/build проверяют TypeScript **и** Python. `test` выполняет Vitest и pytest; `build` — компиляцию NestJS, production-сборку Next.js и Python wheel/sdist. `smoke` запускает отдельный тестовый Compose-проект с tmpfs, проверяет настоящие `SELECT 1`/`PING`, по очереди приостанавливает и возобновляет собственные PostgreSQL и Redis, проверяет readiness 503 при сохранении liveness 200 и в finally останавливает свой проект. Запускайте его на собственном локальном тестовом окружении со свободными портами, отдельно от обычного стенда. Это не восстановление резервной копии.
 
 У всех приложений есть `/health/live` и `/health/ready`; [контракт](docs/contracts/R1-001-foundation.md) описывает точные ответы. Никакие секреты и строки подключения не возвращаются. При проблемах смотрите `pnpm compose:status` и логи конкретного контейнера; не публикуйте полный `docker compose config`, содержащий подставленные значения окружения.
 
@@ -78,18 +79,18 @@ apps/api/                    NestJS, readiness probes, Prisma config, StoragePor
 services/ingestion/           внутренний FastAPI, uv.lock, pytest/Ruff/mypy
 scripts/                     запуск, проверка toolchain, smoke, локальная конфигурация
 infra/compose/               базовый Compose + override только для host development
-docs/adr/                    четыре утверждённых ADR
-docs/contracts/              зафиксированный контракт R1-001
-docs/plans/                  фактическая проверка и шаблон R1-002
+docs/adr/                    архитектурные решения
+docs/contracts/              действующие контракты и предложения
+docs/plans/                  дорожные карты и фактические проверки
 .github/workflows/ci-{fast,full}.yml  независимые FAST/FULL gates
 .agent/tasks/R1-001/          checkpoint задачи
 ```
 
 ## Один VDS
 
-Базовый Compose публикует web/API только на loopback, остальные сервисы доступны внутри Docker-сети. Для реального запуска нужен HTTPS reverse proxy на VDS, собственная конфигурация секретов и проверенное внешнее резервное копирование PostgreSQL + `private-files`. Это конфигурационные шаги развёртывания; локальный запуск не доказывает их выполнение. [ADR-004](docs/adr/ADR-004-file-storage.md) описывает файловый том и восстановление. Миграции не запускаются автоматически; команды `db:migrate:dev` / `db:migrate:deploy` предназначены для будущей согласованной схемы R1-002.
+Базовый Compose публикует web/API только на loopback, остальные сервисы доступны внутри Docker-сети. Для реального запуска нужен HTTPS reverse proxy на VDS, собственная конфигурация секретов и проверенное внешнее резервное копирование PostgreSQL + `private-files`. Это конфигурационные шаги развёртывания; локальный запуск не доказывает их выполнение. [ADR-004](docs/adr/ADR-004-file-storage.md) описывает файловый том и восстановление. Миграции не запускаются автоматически; действующая схема версионируется миграциями Prisma. Подготовка и обновление базы выполняются по согласованной процедуре только для точно определённого стенда. См. [памятку эксплуатации](docs/operations/R1_LOCAL_OPERATIONS.md).
 
-После приёмки R1-001 используйте [ограниченное задание R1-002](docs/plans/R1-002-task.md).
+Для продолжения разработки используйте [программу завершения R1](docs/plans/R1_COMPLETION_ROADMAP.md).
 
 ## Начните отсюда
 
