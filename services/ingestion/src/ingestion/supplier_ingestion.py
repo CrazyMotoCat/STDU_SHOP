@@ -190,6 +190,48 @@ def normalize_row(
     )
 
 
+def verify_journal(run: Run, rows: list[object] | None) -> None:
+    """Check the persisted event sequence against the already verified row prefix."""
+    invalid = IngestionError("CHECKPOINT_INVALID")
+    if not run.events or run.events[0].code != "STARTED":
+        raise invalid
+    errors = {error.row_number for error in run.errors}
+    processed = attempts = 0
+    timed_out = False
+    terminal = "INPUT_INVALID" if run.status == "FAILED" else run.status
+    for index, event in enumerate(run.events):
+        try:
+            if datetime.fromisoformat(event.at).utcoffset() is None:
+                raise invalid
+        except ValueError:
+            raise invalid from None
+        if timed_out and event.code != "RESUMED":
+            raise invalid
+        if event.code in {"ROW_STAGED", "ROW_INVALID"}:
+            processed += 1
+            expected = "ROW_INVALID" if processed in errors else "ROW_STAGED"
+            if event.row_number != processed or event.code != expected:
+                raise invalid
+            continue
+        if event.row_number is not None:
+            raise invalid
+        if event.code in {"STARTED", "RESUMED"}:
+            if index and event.code == "STARTED":
+                raise invalid
+            attempts += 1
+            timed_out = False
+        elif event.code == "TIME_LIMIT":
+            if rows is None or processed >= len(rows):
+                raise invalid
+            timed_out = True
+        elif event.code != terminal or index != len(run.events) - 1:
+            raise invalid
+    if processed != run.processed or attempts != run.attempts:
+        raise invalid
+    if run.status != "RUNNING" and run.events[-1].code != terminal:
+        raise invalid
+
+
 def verify_results(
     run: Run, job: Job, raw_hash: str, adapter: str, rows: list[object] | None
 ) -> None:
@@ -277,6 +319,7 @@ def execute(
                     raise IngestionError("CHECKPOINT_INVALID")
                 rows = parse_rows(raw)
                 verify_results(run, job, manifest.raw_sha256, source.adapter_version, rows)
+                verify_journal(run, rows)
                 if run.status != "RUNNING":
                     return run
                 if run.attempts >= 5:
