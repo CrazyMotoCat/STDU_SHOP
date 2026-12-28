@@ -1,0 +1,127 @@
+# Isolated test deployment, no ports, host network, named PG volume or cloud scanner.
+# Compose together with infra/isolated-clam/compose.yaml through the test runner.
+x-labels: &labels
+  com.stdu.task: M4.6
+  com.stdu.run: ${M46_RUN_ID:?}
+x-service: &service
+  labels: *labels
+  restart: 'no'
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+  pids_limit: 96
+x-env: &isolated
+  M46_ISOLATED_SCAN: v1
+  APP_ENV: development
+  NODE_ENV: test
+services:
+  m46-postgres:
+    image: postgres:18.6-bookworm
+    labels: *labels
+    restart: 'no'
+    environment:
+      POSTGRES_DB: stdu_m46_isolated
+      POSTGRES_PASSWORD: ${M46_PG_PASSWORD:?}
+    tmpfs: ['/var/lib/postgresql:rw,noexec,nosuid,size=768m']
+    networks: [m46-db]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, stdu_m46_isolated]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+  m46-redis:
+    image: redis:8.10.1-alpine3.23
+    labels: *labels
+    restart: 'no'
+    environment:
+      REDIS_PASSWORD: ${M46_REDIS_PASSWORD:?}
+    command:
+      [
+        sh,
+        -ec,
+        'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no',
+      ]
+    tmpfs: ['/data:rw,noexec,nosuid,size=32m']
+    networks: [m46-cache]
+  m46-init:
+    <<: *service
+    image: ${M46_BUILD_IMAGE:?}
+    command: [node, /repo/scripts/m46-init.mjs]
+    networks: [m46-db]
+    environment:
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      MIGRATION_DATABASE_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      STDU_RUNTIME_PASSWORD: ${M46_APP_PASSWORD:?}
+      M46_SCANNER_PASSWORD: ${M46_SCANNER_PASSWORD:?}
+      M46_VERIFIER_PASSWORD: ${M46_VERIFIER_PASSWORD:?}
+      M46_PROCESSOR_PASSWORD: ${M46_PROCESSOR_PASSWORD:?}
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-init.mjs:/repo/scripts/m46-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/repo/scripts/m46-synthetic.mjs:ro
+  m46-db-proof:
+    <<: *service
+    image: ${M46_BUILD_IMAGE:?}
+    command: [node, apps/api/scripts/m46-admission-database-proof.mjs]
+    networks: [m46-db]
+    environment:
+      NODE_ENV: test
+      M46_PROOF_OWNER_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+  m46-api:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [node, /app/m46-api-check.mjs]
+    networks:
+      m46-db: {}
+      m46-stream: { aliases: [m46-api-stream] }
+      m46-cache: {}
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /data/files:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    environment:
+      <<: *isolated
+      COOKIE_PROFILE: loopback
+      HOST: 127.0.0.1
+      PORT: '3001'
+      STAFF_ORIGINS: http://127.0.0.1:3000
+      SESSION_HMAC_KEY: ${M46_SESSION_KEY:?}
+      RATE_LIMIT_KEY: ${M46_RATE_KEY:?}
+      STAFF_DATABASE_URL: postgresql://stdu_runtime:${M46_APP_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PROCESSOR_DATABASE_URL: postgresql://stdu_m46_processor_test:${M46_PROCESSOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      REDIS_URL: redis://default:${M46_REDIS_PASSWORD:?}@m46-redis:6379/0
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+      INQUIRY_PUBLIC_ENABLED: 'true'
+      INQUIRY_UPLOAD_PROFILE: MVP_SAFE
+      FILE_STORAGE_ROOT: /data/files
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-api-check.mjs:/app/m46-api-check.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/app/m46-synthetic.mjs:ro
+  m46-worker:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [node, dist/scan-worker/m46-main.js]
+    environment: &worker
+      <<: *isolated
+      M46_WORKER_DATABASE_URL: postgresql://stdu_m46_scan_test:${M46_SCANNER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+    networks: [m46-db, m46-scan, m46-stream]
+  m46-readiness:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [node, dist/scan-worker/m46-readiness-main.js]
+    environment: *worker
+    networks: [m46-db, m46-scan]
+  m46-verifier:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [sleep, infinity]
+    environment:
+      <<: *isolated
+      M46_VERIFIER_DATABASE_URL: postgresql://stdu_m46_verifier_test:${M46_VERIFIER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+    networks: [m46-db]
+networks:
+  m46-db: { internal: true, labels: *labels }
+  m46-stream: { internal: true, labels: *labels }
+  m46-cache: { internal: true, labels: *labels }

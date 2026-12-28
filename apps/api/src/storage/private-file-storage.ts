@@ -1,5 +1,5 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { createReadStream, createWriteStream } from 'node:fs';
+import { constants, createReadStream, createWriteStream } from 'node:fs';
 import {
   lstat,
   mkdir,
@@ -113,7 +113,13 @@ export class PrivateFileStorage implements StoragePort {
     let handle;
     try {
       signal?.throwIfAborted();
-      handle = await openFile(this.filePath(key, 'inquiry-quarantine'), 'r');
+      // The private identity refers to a regular object, not a symlink or FIFO.
+      // NONBLOCK bounds opening non-regular objects before the same-handle stat.
+      const flags =
+        constants.O_RDONLY |
+        (constants.O_NOFOLLOW ?? 0) |
+        (constants.O_NONBLOCK ?? 0);
+      handle = await openFile(this.filePath(key, 'inquiry-quarantine'), flags);
       signal?.throwIfAborted();
       const metadata = await handle.stat();
       signal?.throwIfAborted();

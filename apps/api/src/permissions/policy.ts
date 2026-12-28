@@ -1,3 +1,4 @@
+import { isolatedM46 } from '../specification-admission/profile.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { StaffError } from '../identity/errors.js';
 import { usableCredential } from '../identity/crypto.js';
@@ -94,6 +95,8 @@ export const REGISTERED_PERMISSION_CODES = [
   'ingestion.reconcile.execute',
   ...CONTENT_PERMISSION_CODES,
   ...CATALOG_DOCUMENT_PERMISSION_CODES,
+  // The installation-only additive registry is absent from every normal export/deployment.
+  ...(isolatedM46() ? (['specifications.process'] as const) : []),
 ] as const;
 
 export const FULL_ADMIN_PERMISSIONS = PERMISSION_CODES;

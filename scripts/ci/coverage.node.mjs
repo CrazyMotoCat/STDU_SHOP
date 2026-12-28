@@ -277,8 +277,57 @@ test('FULL runs the isolated R1-009B CREATE acceptance suite', () => {
   assert.equal(full.split(createAcceptance).length, 2);
 });
 
+const m46Trial = lines(
+  '    name: M4.6 real isolated document admission',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 30',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Exercise guest upload, real ClamD and restricted original processing',
+  '        run: python3 -B scripts/m46-owned-run.py',
+).trimEnd();
+const m46Gate = lines(
+  '      - name: Require actual M4.6 hosted admission evidence',
+  '        env:',
+  '          M46_RESULT: ${{ needs.m46-admission.result }}',
+  '        run: test "$M46_RESULT" = success',
+);
+function assertM46Coverage(source) {
+  assert.equal(section(source, '\n  m46-admission:\n', '\n  plan:'), m46Trial);
+  assert.equal(source.split(m46Gate).length, 2);
+  assert(
+    source.includes(
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+    ),
+  );
+}
+test('M4.6 requires the actual isolated pipeline on the exact candidate before the FULL gate', () => {
+  assertM46Coverage(full);
+  for (const [before, after] of [
+    ['run: python3 -B scripts/m46-owned-run.py', 'run: echo skipped'],
+    [
+      'run: python3 -B scripts/m46-owned-run.py',
+      'run: python3 -B scripts/m46-owned-run.py || true',
+    ],
+    ['M46_RESULT: ${{ needs.m46-admission.result }}', 'M46_RESULT: success'],
+    ['run: test "$M46_RESULT" = success', 'run: true'],
+    ['needs: [plan, full, m46-admission]', 'needs: [plan, full]'],
+  ])
+    assert.throws(() => assertM46Coverage(replaceOnce(full, before, after)));
+});
+
 test('gate always runs, explicit required success and main groups are unique', () => {
-  assert(full.includes('if: ${{ always() }}\n    needs: [plan, full]'));
+  assert(
+    full.includes(
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+    ),
+  );
+  assert(full.includes('run: test "$M46_RESULT" = success'));
   assert(full.includes('github.event.pull_request.number || github.run_id'));
   assert(
     full.includes(
@@ -447,6 +496,11 @@ test('FULL is cancellable while failed planning still requests full acceptance',
     ),
   );
   assert(!job.includes('if: ${{ always() &&'));
-  assert(full.includes('if: ${{ always() }}\n    needs: [plan, full]'));
+  assert(
+    full.includes(
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+    ),
+  );
+  assert(full.includes('run: test "$M46_RESULT" = success'));
   assert(job.includes('if: always()\n        run: pnpm compose:stop'));
 });

@@ -13,6 +13,10 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import { Transform } from 'node:stream';
+import {
+  activeUploadReservations,
+  insertIssuedUploadIntent,
+} from './upload-intent-clock.js';
 import type { Redis } from 'ioredis';
 import type { Readable } from 'node:stream';
 import { Prisma } from '../generated/prisma/client.js';
@@ -1329,25 +1333,12 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
               _count: { _all: true },
               _sum: { sizeBytes: true },
             }),
-            tx.inquiryUploadIntent.aggregate({
-              where: {
-                inquiryId,
-                OR: [
-                  { state: 'ISSUED', expiresAt: { gt: new Date() } },
-                  {
-                    state: 'RECEIVING',
-                    receivingDeadlineAt: { gt: new Date() },
-                  },
-                ],
-              },
-              _count: { _all: true },
-              _sum: { declaredSizeBytes: true },
-            }),
+            activeUploadReservations(tx, inquiryId),
           ]);
           if (
-            docs._count._all + intents._count._all >= profile.maxFiles ||
+            docs._count._all + intents.count >= profile.maxFiles ||
             Number(docs._sum.sizeBytes ?? 0n) +
-              Number(intents._sum.declaredSizeBytes ?? 0n) +
+              Number(intents.bytes) +
               input.sizeBytes >
               profile.maxInquiry
           )
@@ -1366,7 +1357,7 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
             0,
             profile.maxInquiry -
               Number(docs._sum.sizeBytes ?? 0n) -
-              Number(intents._sum.declaredSizeBytes ?? 0n),
+              Number(intents.bytes),
           );
           const maxBytes = Math.min(
             input.sizeBytes,
@@ -1376,21 +1367,16 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
           );
           if (input.sizeBytes > maxBytes)
             throw new StaffError('IMPORT_LIMIT_EXCEEDED');
-          const expiresAt = new Date(Date.now() + 30 * 60_000);
           const intentId = randomUUID();
-          await tx.inquiryUploadIntent.create({
-            data: {
-              id: intentId,
-              inquiryId,
-              state: 'ISSUED',
-              safeFilename: filename,
-              declaredMimeType: input.declaredMimeType.toLowerCase(),
-              declaredSizeBytes: BigInt(input.sizeBytes),
-              expectedSha256: input.expectedSha256
-                ? new Uint8Array(Buffer.from(input.expectedSha256, 'hex'))
-                : null,
-              expiresAt,
-            },
+          const expiresAt = await insertIssuedUploadIntent(tx, {
+            id: intentId,
+            inquiryId,
+            filename,
+            declaredMime: input.declaredMimeType.toLowerCase(),
+            size: input.sizeBytes,
+            expectedSha: input.expectedSha256
+              ? new Uint8Array(Buffer.from(input.expectedSha256, 'hex'))
+              : null,
           });
           await createAuditEvent(tx, {
             actorKind: 'ANONYMOUS',
