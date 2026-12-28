@@ -39,6 +39,17 @@ const visCatProof = lines(
   '          uv pip install --python "$proof_python" --require-hashes --only-binary :all: -r experiments/vis-cat-02b/requirements.txt',
   '          "$proof_python" -B experiments/vis-cat-media-proof/run_offline.py',
 );
+const importContract = lines(
+  '      - name: Frozen R1-006 catalog import contract consistency',
+  '        run: node --test docs/contracts/check-R1-006-contract.test.mjs',
+);
+const supplierContract = lines(
+  '      - name: Frozen R1-007 supplier contract consistency',
+  '        run: |',
+  '          node docs/contracts/check-R1-007.mjs',
+  '          node --test docs/contracts/check-R1-007.test.mjs',
+  '          pnpm supplier:contract:check',
+);
 const cat03Acceptance = lines(
   '      - name: Frozen CAT-03 V2 contract and isolated route inventory',
   '        run: pnpm cat03:check',
@@ -109,6 +120,11 @@ function expectedFullJob() {
     catalogTrace,
     cat03Acceptance + catalogTrace,
   );
+  expected = replaceOnce(
+    expected,
+    supplierContract,
+    importContract + supplierContract,
+  );
   const inquiry =
     '      - name: R1-010B disposable PostgreSQL, Redis and inquiry HTTP acceptance\n';
   expected = replaceOnce(
@@ -126,6 +142,11 @@ function expectedFullJob() {
 }
 function assertFullCoverage(workflow) {
   assert.equal(workflow.split('pnpm cat03:check').length, 2);
+  assert.equal(
+    workflow.split('node --test docs/contracts/check-R1-006-contract.test.mjs')
+      .length,
+    2,
+  );
   assert.equal(
     section(workflow, '\n  full:\n', '\n  merge-gate:'),
     expectedFullJob(),
@@ -166,6 +187,47 @@ test('FULL rejects a missing, duplicate, altered, skipped or moved CAT-03 step',
     const changed = replaceOnce(full, before, after);
     assert.throws(() => assertFullCoverage(changed));
   }
+});
+test('FULL rejects missing, duplicate, altered, skipped or moved R1-006 contract steps', () => {
+  const mutations = [
+    [importContract, ''],
+    [importContract, importContract + importContract],
+    [
+      importContract,
+      importContract.replace('contract.test.mjs', 'contract.test.mjs || true'),
+    ],
+    [
+      importContract,
+      importContract.replace('        run:', '        if: false\n        run:'),
+    ],
+    [
+      importContract,
+      importContract.replace(
+        '        run:',
+        '        continue-on-error: true\n        run:',
+      ),
+    ],
+    [importContract + supplierContract, supplierContract + importContract],
+    [
+      importContract,
+      importContract.replace('Frozen R1-006', 'Optional R1-006'),
+    ],
+    [
+      '        run: node scripts/ci/classify-changes.mjs\n',
+      '        run: node scripts/ci/classify-changes.mjs\n' + importContract,
+    ],
+  ];
+  for (const [before, after] of mutations) {
+    const changed = replaceOnce(full, before, after);
+    assert.throws(() => assertFullCoverage(changed));
+  }
+  const withoutImportContract = replaceOnce(full, importContract, '');
+  const misplacedImportContract = replaceOnce(
+    withoutImportContract,
+    '        run: node scripts/ci/classify-changes.mjs\n',
+    '        run: node scripts/ci/classify-changes.mjs\n' + importContract,
+  );
+  assert.throws(() => assertFullCoverage(misplacedImportContract));
 });
 test('FULL rejects removing, adding, altering or moving old steps, env, and cleanup', () => {
   const mutations = [

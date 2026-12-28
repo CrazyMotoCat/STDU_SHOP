@@ -117,6 +117,8 @@ jobs:
         run: |
           pnpm catalog:contract:check
           pnpm catalog:contract:test
+      - name: Frozen R1-006 catalog import contract consistency
+        run: node --test docs/contracts/check-R1-006-contract.test.mjs
       - name: Frozen R1-007 supplier contract consistency
         run: |
           node docs/contracts/check-R1-007.mjs
