@@ -1,43 +1,21 @@
 import type { Metadata } from 'next';
-import { getPublicPageRobots } from '../../lib/seo';
+import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../../lib/editorial-image-sizes';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
 import styles from './page.module.css';
+import {
+  directionHref,
+  panelDirections,
+} from '../../components/content/directions';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/panels'),
   title: 'Проектирование и изготовление электрощитов | SHOP-STDU',
   description:
     'Электрощиты автоматизации, мониторинга и распределения. Состав работ, компонентная база и этапы инженерной проработки по техническому заданию.',
 };
-
-const panelTypes = [
-  {
-    index: '01',
-    title: 'Автоматизация и управление',
-    description:
-      'Компоновка контроллеров, аппаратов защиты и цепей управления в соответствии с задачей объекта.',
-  },
-  {
-    index: '02',
-    title: 'Мониторинг и диспетчеризация',
-    description:
-      'Инженерная проработка сигналов и связи для наблюдения за оборудованием и процессами.',
-  },
-  {
-    index: '03',
-    title: 'Силовые и распределительные',
-    description:
-      'Распределение питания и защита цепей согласно исходной схеме и параметрам объекта.',
-  },
-  {
-    index: '04',
-    title: 'Управление инженерными системами',
-    description:
-      'Шкафы для вентиляции, насосных установок, отопления и других систем здания или производства.',
-  },
-] as const;
 
 const workflow = [
   [
@@ -136,8 +114,8 @@ export default function PanelsPage() {
                     alt="Открытый шкаф управления из материала ОВЕН"
                     className={styles.heroImage}
                     fill
-                    priority
-                    sizes="(max-width: 800px) 100vw, 55vw"
+                    preload
+                    sizes={editorialHeroSizes.panels}
                     src="/images/engineering/cabinet-industrial.webp"
                   />
                   <span aria-hidden="true" className={styles.imageIndex}>
@@ -195,14 +173,21 @@ export default function PanelsPage() {
 
             <div className={styles.typesLayout}>
               <ol className={styles.typeList}>
-                {panelTypes.map((type) => (
+                {panelDirections.map((type) => (
                   <li className={styles.typeItem} key={type.index}>
                     <span aria-hidden="true" className={styles.typeIndex}>
                       {type.index}
                     </span>
                     <div>
                       <div className={styles.typeTitleRow}>
-                        <h3>{type.title}</h3>
+                        <h3>
+                          <a
+                            className={styles.detailLink}
+                            href={directionHref('panels', type.slug)}
+                          >
+                            {type.title} <span aria-hidden="true">→</span>
+                          </a>
+                        </h3>
                       </div>
                       <p>{type.description}</p>
                     </div>
@@ -369,16 +354,20 @@ export default function PanelsPage() {
                 Обсудить изготовление или изменение шкафа
               </h2>
               <p>
-                Область для передачи технического задания и запроса стоимости
-                предусмотрена. Онлайн-заявка подключается в следующем этапе.
+                Подготовьте техническое задание и ознакомьтесь с интерфейсом
+                запроса по электрощитам.
               </p>
             </div>
             <div className={styles.requestAction}>
-              <button aria-describedby="panel-request-status" disabled>
-                Запросить изготовление
-              </button>
+              <a
+                className={styles.primaryLink}
+                href="/request-quote?kind=panels"
+                aria-describedby="panel-request-status"
+              >
+                Открыть форму запроса
+              </a>
               <p id="panel-request-status">
-                Форма заявки пока недоступна. Кнопка не отправляет данные.
+                Онлайн-отправка пока не включена для публичного сайта.
               </p>
             </div>
           </Container>

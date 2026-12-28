@@ -65,6 +65,27 @@ export function categoryHref(slugs: string[]) {
   return query ? `${pathname}?${query}` : pathname;
 }
 
+// A new category has its own attribute definitions, ancestry and cursors.
+export function browseCategoryHref(slugs: string[], params: PageSearchParams) {
+  const path = categoryHref(slugs);
+  const query = new URLSearchParams();
+  for (const key of ['q', 'brandSlug', 'view', 'sort', 'pageSize']) {
+    const value = firstValue(params, key);
+    if (value) query.set(key, value);
+  }
+  // Preserve an independently selected scope, not the old technical filter's
+  // forced exact-category scope. Category path/cursor/page must still reset.
+  const include = firstValue(params, 'includeDescendants');
+  if (
+    slugs.length &&
+    !valuesFor(params, 'filter').length &&
+    (include === 'true' || include === 'false')
+  )
+    query.set('includeDescendants', include);
+  if (!query.size) return path;
+  return path + (path.includes('?') ? '&' : '?') + query.toString();
+}
+
 export type ProductSort = NonNullable<
   NonNullable<
     operations['searchPublicCatalogProducts']['parameters']['query']
@@ -160,4 +181,41 @@ export function technicalFilterHref(
 
 export function safeProductQueryKeys() {
   return productQueryKeys;
+}
+
+const listingKeys = [...productQueryKeys, 'view', 'ancestor', 'categoryCursor'];
+
+// Only copy catalog state. Never accept a URL as the return destination.
+export function listingQuery(params: PageSearchParams) {
+  const values = new URLSearchParams();
+  for (const name of listingKeys) {
+    for (const value of valuesFor(params, name)) values.append(name, value);
+  }
+  return values;
+}
+
+export function productLinkSuffix(pathname: string, params: PageSearchParams) {
+  const values = listingQuery(params);
+  const category = pathname.match(
+    /^\/catalog\/category\/([a-z0-9]+(?:-[a-z0-9]+)*)$/,
+  )?.[1];
+  if (category) values.set('fromCategory', category);
+  if (!values.size) return '';
+  values.set('from', 'listing');
+  return '?' + values.toString();
+}
+
+export function listingOrigin(params: PageSearchParams) {
+  if (firstValue(params, 'from') !== 'listing') return undefined;
+  const category = firstValue(params, 'fromCategory');
+  const path =
+    category.length <= 160 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(category)
+      ? categoryHref([category])
+      : '/catalog';
+  const query = listingQuery(params);
+  return {
+    backHref:
+      path + (query.size ? '?' + query.toString() : '') + '#products-heading',
+    suffix: productLinkSuffix(path, params),
+  };
 }

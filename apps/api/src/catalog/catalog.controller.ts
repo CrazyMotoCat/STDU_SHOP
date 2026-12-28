@@ -866,6 +866,99 @@ export class CatalogPublicController {
     return this.products.searchPublicProducts(request, query);
   }
 
+  @Get('brands')
+  @ApiOperation({ operationId: 'listPublicCatalogBrands' })
+  @ApiQuery({
+    name: 'categorySlug',
+    required: false,
+    schema: { type: 'string', minLength: 1, maxLength: 120 },
+  })
+  @ApiQuery({
+    name: 'includeDescendants',
+    required: false,
+    schema: { type: 'boolean', default: true },
+  })
+  @ApiQuery({
+    name: 'q',
+    required: false,
+    schema: { type: 'string', maxLength: 128 },
+  })
+  @ApiQuery({
+    name: 'filter',
+    required: false,
+    isArray: true,
+    style: 'form',
+    explode: true,
+    schema: {
+      type: 'array',
+      maxItems: 40,
+      items: { type: 'string', minLength: 3, maxLength: 240 },
+    },
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    schema: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 256,
+      pattern: '^[A-Za-z0-9_-]+$',
+    },
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 100, default: 24 },
+  })
+  @ApiOkResponse({
+    schema: { $ref: '#/components/schemas/PublicCatalogBrandListResponse' },
+  })
+  @catalogErrors({ notFound: true, public: true })
+  listPublicBrands(@Req() request: StaffRequest, @Query() query: unknown) {
+    return this.products.listPublicBrands(request, query);
+  }
+
+  @Get('categories/:slug/filters')
+  @ApiOperation({ operationId: 'listPublicCatalogCategoryFilters' })
+  @ApiParam({
+    name: 'slug',
+    required: true,
+    schema: {
+      type: 'string',
+      pattern: '^[a-z0-9]+(?:-[a-z0-9]+)*$',
+      minLength: 1,
+      maxLength: 120,
+    },
+  })
+  @ApiQuery({
+    name: 'cursor',
+    required: false,
+    schema: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 256,
+      pattern: '^[A-Za-z0-9_-]+$',
+    },
+  })
+  @ApiQuery({
+    name: 'pageSize',
+    required: false,
+    schema: { type: 'integer', minimum: 1, maximum: 10, default: 10 },
+  })
+  @ApiOkResponse({
+    schema: {
+      $ref: '#/components/schemas/PublicCatalogCategoryFilterListResponse',
+    },
+  })
+  @catalogErrors({ notFound: true, public: true })
+  listPublicCategoryFilters(
+    @Req() request: StaffRequest,
+    @Param('slug') slug: string,
+    @Query() query: unknown,
+  ) {
+    return this.products.listPublicCategoryFilters(request, slug, query);
+  }
+
   @Get('products/:slug')
   @ApiOperation({ operationId: 'getPublicCatalogProductBySlug' })
   @ApiParam({

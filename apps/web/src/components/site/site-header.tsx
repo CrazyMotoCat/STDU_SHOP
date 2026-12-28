@@ -59,12 +59,12 @@ export function SiteHeader() {
     if (event.key === 'Escape') {
       event.preventDefault();
       if (openMenu) {
-        const trigger = triggerRefs.current[openMenu];
+        // Move focus before hiding the panel so blur stays inside the header.
+        triggerRefs.current[openMenu]?.focus();
         setOpenMenu(null);
-        requestAnimationFrame(() => trigger?.focus());
       } else if (mobileOpen) {
+        menuButtonRef.current?.focus();
         setMobileOpen(false);
-        requestAnimationFrame(() => menuButtonRef.current?.focus());
       }
       return;
     }

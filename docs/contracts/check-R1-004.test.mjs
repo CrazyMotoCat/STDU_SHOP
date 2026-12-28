@@ -393,3 +393,51 @@ test('checker rejects an unbounded character set for staff cursors', () => {
     delete c.openapi.components.parameters.StaffCursor.schema.pattern;
   });
 });
+
+test('M2-CAT-01 cannot alter baseline operations, amendment provenance or add a third route', () => {
+  rejects((c) => {
+    c.openapi.paths['/v1/public/catalog/products'].get.summary = 'changed';
+  });
+  rejects((c) => {
+    delete c.openapi['x-additive-amendment'];
+  });
+  rejects((c) => {
+    delete c.openapi.paths['/v1/public/catalog/brands'];
+  });
+  rejects((c) => {
+    c.openapi.paths['/v1/public/catalog/extra'] = structuredClone(
+      c.openapi.paths['/v1/public/catalog/brands'],
+    );
+  });
+});
+test('M2-CAT-01 forbids unbounded pages, cursor changes, private fields and unsupported operators', () => {
+  rejects((c) => {
+    c.openapi.components.parameters.PublicFilterPageSize.schema.maximum = 100;
+  });
+  rejects((c) => {
+    c.openapi.components.parameters.PublicDirectoryCursor.schema.maxLength = 1000;
+  });
+  rejects((c) => {
+    c.openapi.paths['/v1/public/catalog/brands'].get.parameters.push({
+      name: 'brandSlug',
+      in: 'query',
+      schema: { type: 'string' },
+    });
+  });
+  rejects((c) => {
+    c.openapi.components.schemas.PublicCatalogCategoryFilter.properties.attributeDefinitionId =
+      { type: 'string' };
+  });
+  rejects((c) => {
+    c.openapi.components.schemas.PublicCatalogCategoryFilter.properties.enumOptions.maxItems = 1000;
+  });
+  rejects((c) => {
+    c.openapi.components.schemas.PublicCatalogCategoryFilter.allOf[0].then.properties.operators.const.push(
+      'gte',
+    );
+  });
+  rejects((c) => {
+    delete c.openapi.components.schemas.PublicCatalogCategoryFilter.allOf[3]
+      .else;
+  });
+});

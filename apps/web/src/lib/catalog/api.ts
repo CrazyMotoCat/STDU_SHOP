@@ -1,10 +1,24 @@
 import { catalogTestSiteEnabled } from './test-site-config';
 import {
+  testSiteBrands,
   testSiteCategories,
   testSiteProduct,
   testSiteProducts,
 } from './test-site';
 import type { components, operations } from '@stdu/catalog-client/schema';
+import {
+  brandDirectoryParams,
+  filterDirectoryParams,
+  parseBrandPage,
+  parseFilterPage,
+  validBrandContext,
+  validDirectoryCursor,
+  validDirectorySlug,
+  type BrandContext,
+  type DirectoryPage,
+  type FilterDefinition,
+  type PublicBrand,
+} from './directories';
 
 type CategoryList = components['schemas']['PublicCatalogCategoryListResponse'];
 type ProductList = components['schemas']['PublicCatalogProductListResponse'];
@@ -60,6 +74,46 @@ async function readJson<T>(
   }
 }
 
+// M2 catalog directories are public reads, not staff endpoints. Keep the
+// existing product read contract untouched and validate directory envelopes.
+export async function listPublicCatalogBrands(
+  context: BrandContext,
+  cursor?: string,
+): Promise<ApiResult<DirectoryPage<PublicBrand>>> {
+  if (!validBrandContext(context) || !validDirectoryCursor(cursor))
+    return { ok: false, kind: 'validation' };
+  if (catalogTestSiteEnabled()) return testSiteBrands(context, cursor);
+  const result = await readJson<unknown>(
+    '/v1/public/catalog/brands',
+    brandDirectoryParams(context, cursor),
+  );
+  if (!result.ok) return result;
+  const parsed = parseBrandPage(result.data);
+  return parsed
+    ? { ok: true, data: parsed }
+    : { ok: false, kind: 'invalid-response' };
+}
+export async function listPublicCategoryFilters(
+  categorySlug: string,
+  cursor?: string,
+): Promise<ApiResult<DirectoryPage<FilterDefinition>>> {
+  if (!validDirectorySlug(categorySlug) || !validDirectoryCursor(cursor))
+    return { ok: false, kind: 'validation' };
+  // Staging IEK fixtures deliberately do not model the public filter engine.
+  if (catalogTestSiteEnabled()) return { ok: false, kind: 'validation' };
+  const result = await readJson<unknown>(
+    '/v1/public/catalog/categories/' +
+      encodeURIComponent(categorySlug) +
+      '/filters',
+    filterDirectoryParams(cursor),
+  );
+  if (!result.ok) return result;
+  const parsed = parseFilterPage(result.data);
+  return parsed
+    ? { ok: true, data: parsed }
+    : { ok: false, kind: 'invalid-response' };
+}
+
 export function listPublicCategories(
   options: {
     parentSlug?: string;
@@ -103,12 +157,20 @@ export type CategoryPathResult =
   | { ok: true; path: PublicCategory[] }
   | { ok: false; kind: 'not-found' | 'unavailable' | 'invalid-response' };
 
+type DirectChildResult =
+  | ApiResult<PublicCategory>
+  | { ok: false; kind: 'not-found'; completeChildren: PublicCategory[] };
+
 async function findDirectChild(
   parentSlug: string | undefined,
   targetSlug: string,
-): Promise<ApiResult<PublicCategory>> {
+  collectCompletedScan = false,
+): Promise<DirectChildResult> {
   let cursor: string | undefined;
   const seen = new Set<string>();
+  const children: PublicCategory[] | undefined = collectCompletedScan
+    ? []
+    : undefined;
 
   do {
     const page = await listPublicCategories({
@@ -121,13 +183,18 @@ async function findDirectChild(
       (category) => category.slug === targetSlug,
     );
     if (match) return { ok: true, data: match };
+    children?.push(...page.data.data);
     cursor = page.data.meta.nextCursor ?? undefined;
     if (cursor && seen.has(cursor))
       return { ok: false, kind: 'invalid-response' };
     if (cursor) seen.add(cursor);
   } while (cursor);
 
-  return { ok: false, kind: 'not-found' };
+  // Only successful exhaustion proves that every root page was observed.
+  // An upstream 404 or cursor/error response is not a complete scan.
+  return children
+    ? { ok: false, kind: 'not-found', completeChildren: children }
+    : { ok: false, kind: 'not-found' };
 }
 
 function categoryPathError(
@@ -162,8 +229,12 @@ async function allDirectChildren(
 
 async function findAnyCategoryPath(
   targetSlug: string,
+  completeRootScan?: PublicCategory[],
 ): Promise<CategoryPathResult> {
-  const roots = await allDirectChildren();
+  const roots: ApiResult<PublicCategory[]> =
+    completeRootScan === undefined
+      ? await allDirectChildren()
+      : { ok: true, data: completeRootScan };
   if (!roots.ok) return categoryPathError(roots);
   const queue = roots.data.map((category) => ({ path: [category] }));
   const visited = new Set(roots.data.map((category) => category.slug));
@@ -197,10 +268,16 @@ export async function resolveCategoryPath(
   targetSlug: string,
 ): Promise<CategoryPathResult> {
   if (ancestors.length === 0) {
-    const root = await findDirectChild(undefined, targetSlug);
+    const root = await findDirectChild(undefined, targetSlug, true);
     if (root.ok) return { ok: true, path: [root.data] };
     if (root.kind !== 'not-found') return categoryPathError(root);
-    return findAnyCategoryPath(targetSlug);
+    // Canonical nested slugs already paid for the complete root scan. Reuse
+    // it only within this lookup; preserve the previous fresh fallback if
+    // an upstream 404 interrupted the scan instead of exhausting it.
+    return findAnyCategoryPath(
+      targetSlug,
+      'completeChildren' in root ? root.completeChildren : undefined,
+    );
   }
 
   const path: PublicCategory[] = [];
@@ -222,5 +299,7 @@ export function formatAttributeValue(attribute: PublicAttribute): string {
     value = attribute.value ? 'Да' : 'Нет';
   else value = attribute.value.label;
 
-  return attribute.unitLabel ? `${value} ${attribute.unitLabel}` : value;
+  const unit = attribute.unitLabel?.trim() || attribute.unitCode?.trim();
+  if (!value.trim()) return 'Не указано';
+  return unit ? `${value} ${unit}` : value;
 }

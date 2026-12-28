@@ -10,6 +10,8 @@ import {
   installRequestBoundary,
 } from './identity/http-boundary.js';
 import { StaffError } from './identity/errors.js';
+import { contentIngress } from './content/ingress.js';
+import { cat03Ingress } from './catalog-document/ingress.js';
 
 export async function createApiApp() {
   const config = readConfig(process.env);
@@ -27,6 +29,10 @@ export async function createApiApp() {
     });
     next();
   });
+  // New R1-018 routes only: bounded UTF-8/duplicate-safe ingress must
+  // consume the content request before the general JSON parser.
+  app.use(contentIngress);
+  app.use(cat03Ingress);
   app.use(
     express.json({ limit: '2mb', strict: true, type: 'application/json' }),
   );

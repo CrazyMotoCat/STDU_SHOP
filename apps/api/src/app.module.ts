@@ -6,9 +6,11 @@ import { DatabaseModule } from './database/database.module.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { StaffModule } from './staff/staff.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { CatalogDocumentModule } from './catalog-document/catalog-document.module.js';
 import { SuppliersModule } from './suppliers/suppliers.module.js';
 import { InquiriesModule } from './inquiries/inquiries.module.js';
 import { SupplierIngestionModule } from './supplier-ingestion/supplier-ingestion.module.js';
+import { ContentModule } from './content/content.module.js';
 
 @Module({
   imports: [
@@ -16,9 +18,11 @@ import { SupplierIngestionModule } from './supplier-ingestion/supplier-ingestion
     IdentityModule,
     StaffModule,
     CatalogModule,
+    CatalogDocumentModule,
     SuppliersModule,
     InquiriesModule,
     SupplierIngestionModule,
+    ContentModule,
   ],
   controllers: [HealthController],
   providers: [

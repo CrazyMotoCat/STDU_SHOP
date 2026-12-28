@@ -1,0 +1,151 @@
+{
+  "status": "FROZEN",
+  "version": "1.0.0",
+  "baselineMain": "244b7fb404fa0434d19be5cd619c6640b6333cfe",
+  "scopeSource": "ef1507210e199dc0b92f5b475d8512168365f253",
+  "payloadSchemaVersion": 1,
+  "rules": {
+    "ids": "UUIDv4 CSPRNG; all FKs ON DELETE RESTRICT ON UPDATE RESTRICT",
+    "time": "UTC timestamptz(6); fresh DB clock after locks for permission/expiry decision",
+    "delete": "No hard delete, truncate or slug reuse; runtime no DELETE/TRUNCATE",
+    "kind": ["SERVICE", "PANEL", "ARTICLE", "CASE"],
+    "reservedSlugs": [
+      "catalog",
+      "panels",
+      "engineering",
+      "articles",
+      "cases",
+      "request-quote",
+      "staff",
+      "api",
+      "health",
+      "robots",
+      "sitemap",
+      "preview",
+      "new",
+      "edit"
+    ],
+    "reservedTypeMapping": {
+      "automation": "PANEL",
+      "monitoring": "PANEL",
+      "distribution": "PANEL",
+      "building-systems": "PANEL",
+      "design": "SERVICE",
+      "programming": "SERVICE",
+      "commissioning": "SERVICE"
+    },
+    "payload": "Only DraftPayload from R1-018-content.openapi.json for schemaVersion 1; full replacement immutable snapshot; kind equals root; no arbitrary JSON extension. Stored jsonb::text <= 65536 octets and request JSON <= 131072 bytes.",
+    "source": "Nullable opaque non-secret ASCII identifier matching ^[A-Za-z0-9][A-Za-z0-9._-]{0,119}$; required non-null at publish; no URL, path, file ID or actual evidence attachment",
+    "publication": "Pointer-only; currentDraftRevisionId equals latestRevisionId or null; published pointer references a revision with successful matching immutable PUBLISH decision; draft and published pointers distinct; public sort mirror equals published revision sortOrder",
+    "concurrency": "Create version 1 + revisionNo 1; each successful save increments root version and revisionNo, appends complete immutable revision; publish/withdraw increment version, append one decision, no revision rewrite; root lock/CAS and actor reauthorization before commit Reauthorize actor with fresh DB clock after final blocking locks and again before commit after any later blocking mutation/audit work.",
+    "privacy": "Public projection explicitly allowlisted from the pointer-selected revision. No internal IDs, sources, approval metadata, authors, versions, file data or staff-only tables in public output.",
+    "grants": "stdu_runtime: SELECT, INSERT, UPDATE content_page; SELECT, INSERT content_revision and content_publication_decision. No DELETE/TRUNCATE, no UPDATE revisions or decisions. New audit validator only for exact R1-018 action names and new entity; preserve old validation.",
+    "publicationReadSnapshot": "Single SQL snapshot or read-only REPEATABLE READ including product reference visibility resolution. Never use a stale cached snapshot."
+  },
+  "tables": {
+    "ContentPage": {
+      "sqlName": "content_page",
+      "fields": {
+        "id": "uuid PK",
+        "kind": "text COLLATE C NOT NULL; closed kind",
+        "slug": "varchar(120) COLLATE C NOT NULL UNIQUE; exact canonical grammar + reserved/type checks",
+        "version": "integer NOT NULL DEFAULT 1 CHECK >0",
+        "latestRevisionId": "uuid NOT NULL UNIQUE composite FK (latestRevisionId,id) -> ContentRevision(id,pageId), DEFERRABLE INITIALLY DEFERRED",
+        "currentDraftRevisionId": "uuid NULL UNIQUE composite FK (currentDraftRevisionId,id) -> ContentRevision(id,pageId), DEFERRABLE INITIALLY DEFERRED",
+        "publishedRevisionId": "uuid NULL UNIQUE composite FK (publishedRevisionId,id) -> ContentRevision(id,pageId), DEFERRABLE INITIALLY DEFERRED",
+        "publishedSortOrder": "integer NULL; mirror of published revision sortOrder CHECK 1..9999",
+        "createdAt": "timestamptz(6) NOT NULL",
+        "updatedAt": "timestamptz(6) NOT NULL"
+      },
+      "unique": [
+        ["slug"],
+        ["latestRevisionId"],
+        ["currentDraftRevisionId"],
+        ["publishedRevisionId"]
+      ],
+      "indexes": [
+        {
+          "columns": ["kind", "slug"],
+          "collation": "C"
+        },
+        {
+          "columns": ["kind", "publishedSortOrder", "slug"],
+          "collation": "slug C",
+          "where": "published_revision_id IS NOT NULL"
+        }
+      ],
+      "checks": [
+        "version > 0",
+        "kind/slug/createdAt/id immutable",
+        "currentDraftRevisionId is null or equals latestRevisionId",
+        "draft and public pointers cannot equal when nonnull",
+        "published pointer null iff publishedSortOrder null",
+        "latest references greatest revisionNo for this page",
+        "no delete/truncate"
+      ],
+      "triggers": [
+        "Validate insert/update transition under row lock; root version exactly old+1 for each accepted command; immutable identity; deferred same-transaction integrity for latest revision, pointer, sortOrder, matching decision and audit; no shortcut writes."
+      ],
+      "deletePolicy": "Never delete; withdrawn pages preserve identity and history"
+    },
+    "ContentRevision": {
+      "sqlName": "content_revision",
+      "fields": {
+        "id": "uuid PK",
+        "pageId": "uuid FK ContentPage NOT NULL",
+        "revisionNo": "integer NOT NULL CHECK >0",
+        "schemaVersion": "integer NOT NULL CHECK =1",
+        "payload": "jsonb NOT NULL; object, kind and sortOrder match typed fields",
+        "sortOrder": "integer NOT NULL CHECK 1..9999; equals payload.sortOrder",
+        "sourceReference": "varchar(120) COLLATE C NULL; opaque exact reference grammar",
+        "authorStaffUserId": "uuid NOT NULL FK StaffUser",
+        "createdAt": "timestamptz(6) NOT NULL"
+      },
+      "unique": [
+        ["id", "pageId"],
+        ["pageId", "revisionNo"]
+      ],
+      "indexes": [["pageId", "revisionNo DESC"]],
+      "checks": [
+        "revisionNo increments from 1 without gaps; root latest pointer references new greatest revision",
+        "schemaVersion=1",
+        "jsonb object; payload.kind matches root, payload.sortOrder matches sortOrder",
+        "octet_length(payload::text)<=65536",
+        "sourceReference nullable only for draft; publish requires nonnull",
+        "reject UPDATE/DELETE/TRUNCATE"
+      ],
+      "deletePolicy": "Append-only immutable snapshot"
+    },
+    "ContentPublicationDecision": {
+      "sqlName": "content_publication_decision",
+      "fields": {
+        "id": "uuid PK",
+        "pageId": "uuid NOT NULL FK ContentPage",
+        "revisionId": "uuid NOT NULL; composite FK (revisionId,pageId) -> ContentRevision(id,pageId)",
+        "version": "integer NOT NULL CHECK >1; resulting root version",
+        "action": "text NOT NULL PUBLISH|WITHDRAW",
+        "actorStaffUserId": "uuid NOT NULL FK StaffUser",
+        "decidedAt": "timestamptz(6) NOT NULL",
+        "requestId": "uuid NOT NULL UNIQUE; equals matching success AuditEvent.requestId",
+        "ownerApprovalReference": "varchar(120) COLLATE C NULL; required for PUBLISH",
+        "engineeringApprovalReference": "varchar(120) COLLATE C NULL; required exactly for PUBLISH of PANEL STANDARD",
+        "confirmedFactsAndRights": "boolean NULL; true only and required on PUBLISH",
+        "withdrawReason": "text NULL; OWNER_REQUESTED|CONTENT_CORRECTION|RIGHTS_REVOKED, required for WITHDRAW"
+      },
+      "unique": [
+        ["pageId", "version"],
+        ["requestId"],
+        ["revisionId", "action"]
+      ],
+      "indexes": [["pageId", "version DESC"]],
+      "checks": [
+        "PUBLISH: sourceReference nonnull, exact previously current draft, ownerApprovalReference and confirmedFactsAndRights=true, engineeringApprovalReference iff STANDARD, withdrawReason null",
+        "WITHDRAW: exact previously published revision, all approval fields null, withdrawReason required",
+        "publication can only consume a previously unconsumed revision; no restoring prior pointer",
+        "deferred integrity matching resulting version/pointer and exactly one successful audit with exact action/page/actor/request/revision/resultVersion (requestId alone not sufficient)",
+        "reject UPDATE/DELETE/TRUNCATE"
+      ],
+      "deletePolicy": "Append-only immutable attestation, not automatic publication"
+    }
+  }
+}

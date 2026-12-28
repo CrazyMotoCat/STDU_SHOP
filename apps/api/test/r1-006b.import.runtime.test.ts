@@ -1,19 +1,31 @@
 import assert from 'node:assert/strict';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { Readable } from 'node:stream';
+import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createServer, type Server } from 'node:net';
 import http from 'node:http';
 import https from 'node:https';
-import { resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '../src/generated/prisma/client.js';
-import { chromium, type Browser, type Page } from 'playwright';
+import {
+  chromium,
+  type Browser,
+  type BrowserContext,
+  type Page,
+} from 'playwright';
 import { generate as generateCertificate } from 'selfsigned';
 import { afterAll, beforeAll, describe, it, vi } from 'vitest';
 import { IdentityCrypto } from '../src/identity/crypto.js';
 import { createApiApp } from '../src/app.factory.js';
+import {
+  DATABASE,
+  type PrismaDatabase,
+} from '../src/database/database.module.js';
+import { PrivateFileStorage } from '../src/storage/private-file-storage.js';
 
 type JsonRecord = Record<string, unknown>;
 type ApiResult = { status: number; body: JsonRecord; headers: Headers };
@@ -229,6 +241,10 @@ function q004SkuBooleanXlsx(): Buffer {
           .join('')}</row>`,
     )
     .join('');
+  return workbookWithSheets([sheetRows]);
+}
+
+function workbookWithSheets(sheets: string[]): Buffer {
   return q004StoredZip([
     [
       '[Content_Types].xml',
@@ -236,7 +252,12 @@ function q004SkuBooleanXlsx(): Buffer {
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
         '<Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+          )
+          .join('') +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
         '</Types>',
     ],
@@ -249,13 +270,25 @@ function q004SkuBooleanXlsx(): Buffer {
     [
       'xl/workbook.xml',
       '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-        '<sheets><sheet name="Items" sheetId="1" r:id="rId1"/></sheets></workbook>',
+        '<sheets>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<sheet name="${i === 0 ? 'Items' : 'Parts' + i}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`,
+          )
+          .join('') +
+        '</sheets></workbook>',
     ],
     [
       'xl/_rels/workbook.xml.rels',
       '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-        '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-        '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
+        sheets
+          .map(
+            (_, i) =>
+              `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+          )
+          .join('') +
+        `<Relationship Id="rId${sheets.length + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
         '</Relationships>',
     ],
     [
@@ -264,11 +297,11 @@ function q004SkuBooleanXlsx(): Buffer {
         '<numFmts count="1"><numFmt numFmtId="164" formatCode="00000"/></numFmts>' +
         '<cellXfs count="3"><xf numFmtId="0"/><xf numFmtId="164"/><xf numFmtId="1"/></cellXfs></styleSheet>',
     ],
-    [
-      'xl/worksheets/sheet1.xml',
-      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
-        `<sheetData>${sheetRows}</sheetData></worksheet>`,
-    ],
+    ...sheets.map((rows, i): [string, string] => [
+      `xl/worksheets/sheet${i + 1}.xml`,
+      '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
+        `<sheetData>${rows}</sheetData></worksheet>`,
+    ]),
   ]);
 }
 
@@ -884,6 +917,29 @@ afterAll(async () => {
   await db?.$disconnect();
   await ownerDb?.$disconnect();
 }, 30_000);
+
+// Separate browser contexts share one test login so the session limit does
+// not evict the independent API client that owns the uploads.
+let editorState:
+  Awaited<ReturnType<BrowserContext['storageState']>> | undefined;
+async function openEditor() {
+  browser ??= await chromium.launch({ headless: true });
+  const context = await browser.newContext({
+    ignoreHTTPSErrors: true,
+    storageState: editorState,
+  });
+  const tab = await context.newPage();
+  tab.setDefaultTimeout(15000);
+  await tab.goto(webOrigin + '/staff/catalog/imports');
+  if (!editorState) {
+    await tab.getByLabel('Email').fill(adminEmail);
+    await tab.getByLabel('Пароль').fill(adminPassword);
+    await tab.getByRole('button', { name: 'Войти' }).click();
+  }
+  await tab.getByRole('heading', { name: 'Ручной импорт' }).waitFor();
+  editorState = await context.storageState();
+  return tab;
+}
 
 describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
   it.skipIf(!runtimeEnabled)(
@@ -1702,6 +1758,471 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
     30_000,
   );
 
+  // A01 fault injection is limited to the exact existing disposable runtime
+  // harness, with verified local endpoints and its persistent sentinel.
+  async function a01Disposable() {
+    const own = new URL(ownerDatabaseUrl),
+      runtime = new URL(runtimeDatabaseUrl);
+    for (const [url, role] of [
+      [own, 'postgres'],
+      [runtime, 'stdu_runtime'],
+    ] as const) {
+      assert.equal(url.hostname, '127.0.0.1');
+      assert.equal(url.username, role);
+      assert(Number(url.port) > 1024 && Number(url.port) !== 5432);
+      assert.match(url.pathname, /^\/stdu_r1_006b_test(?:_[0-9a-f]{16})?$/);
+    }
+    assert.equal(own.port, runtime.port);
+    assert.equal(own.pathname, runtime.pathname);
+    const redis = new URL(process.env.REDIS_URL!);
+    assert.equal(redis.hostname, '127.0.0.1');
+    assert(Number(redis.port) > 1024 && Number(redis.port) !== 6379);
+    const parser = new URL(process.env.INGESTION_INTERNAL_URL!);
+    assert.equal(parser.hostname, '127.0.0.1');
+    const marker = await ownerDb.$queryRaw<
+      { value: string; database: string; role: string }[]
+    >`
+      SELECT value,current_database()::text AS database,current_user::text AS role FROM r1_006b_runtime_sentinel.marker WHERE key='preserved'
+    `;
+    assert.deepEqual(marker, [
+      {
+        value: 'no volume or migration cleanup',
+        database: own.pathname.slice(1),
+        role: 'postgres',
+      },
+    ]);
+    const root = resolve(process.env.FILE_STORAGE_ROOT!);
+    assert(basename(root).startsWith('stdu-r1-006b-private-files-'));
+    const meta = await lstat(root);
+    assert(meta.isDirectory() && !meta.isSymbolicLink());
+    assert.equal(resolve(await realpath(root)), root);
+    return root;
+  }
+  const a01Csv = Buffer.from('Name;Part\nSynthetic A01;A01-CSV\n', 'utf8');
+  const a01Mime =
+    'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  const a01Hash = (bytes: Buffer) =>
+    createHash('sha256').update(bytes).digest();
+  function a01Form(bytes: Buffer, format: 'CSV' | 'XLSX') {
+    const form = new FormData();
+    form.set(
+      'file',
+      new Blob([new Uint8Array(bytes)], {
+        type: format === 'CSV' ? 'text/csv' : a01Mime,
+      }),
+      format === 'CSV' ? 'a01-source.csv' : 'a01-source.xlsx',
+    );
+    if (format === 'CSV') {
+      form.set('csvEncoding', 'UTF-8');
+      form.set('csvDelimiter', ';');
+    }
+    return form;
+  }
+  async function a01Upload(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    format: 'CSV' | 'XLSX',
+  ) {
+    return actor.agent.write(
+      'POST',
+      '/v1/staff/catalog/imports',
+      a01Form(bytes, format),
+      { 'Idempotency-Key': key },
+    );
+  }
+  function a01Find(actor: Actor, key: string) {
+    return ownerDb.catalogImportRun.findUnique({
+      where: {
+        uploaderStaffUserId_uploadIdempotencyKey: {
+          uploaderStaffUserId: actor.id,
+          uploadIdempotencyKey: key,
+        },
+      },
+      include: { sourceFileObject: true, sourceFileVersion: true },
+    });
+  }
+  async function a01Check(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    response?: ApiResult,
+  ) {
+    const run = await a01Find(actor, key);
+    assert(run, 'Actual committed run must exist');
+    const version = run.sourceFileVersion;
+    assert.equal(run.sourceFileObject.ownerStaffUserId, actor.id);
+    assert.equal(run.sourceFileObject.visibility, 'PRIVATE');
+    assert.equal(version.fileObjectId, run.sourceFileObjectId);
+    assert.equal(version.id, run.sourceFileVersionId);
+    assert.equal(version.sizeBytes, BigInt(bytes.length));
+    assert.deepEqual(Buffer.from(version.sha256), a01Hash(bytes));
+    assert.match(version.storageKey, /^[a-f0-9]{64}$/);
+    const stored = await readFile(
+      join(resolve(process.env.FILE_STORAGE_ROOT!), version.storageKey),
+    ).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    console.log(
+      'A01 actual committed run: HTTP=' +
+        String(response?.status ?? 'n/a') +
+        ' originalPresent=' +
+        String(stored !== null) +
+        ' exactBytes=' +
+        String(stored?.equals(bytes) ?? false),
+    );
+    assert(
+      stored?.equals(bytes),
+      'The actual committed original must remain byte-identical',
+    );
+    const audits = await ownerDb.auditEvent.findMany({
+      where: {
+        action: 'catalog.import.created',
+        entityType: 'CatalogImportRun',
+        entityId: run.id,
+        outcome: 'SUCCESS',
+      },
+    });
+    assert.equal(audits.length, 1);
+    assert.equal(audits[0]?.actorUserId, actor.id);
+    assert.deepEqual(Buffer.from(audits[0]!.sourceHash!), a01Hash(bytes));
+    assert.equal(
+      await ownerDb.fileVersion.count({
+        where: { fileObjectId: run.sourceFileObjectId },
+      }),
+      1,
+    );
+    assert.equal(
+      await ownerDb.catalogImportRun.count({
+        where: { uploaderStaffUserId: actor.id, uploadIdempotencyKey: key },
+      }),
+      1,
+    );
+    assert(
+      (await ownerDb.catalogImportRow.count({
+        where: { importRunId: run.id },
+      })) > 0,
+    );
+    if (response) {
+      assert(!JSON.stringify(response.body).includes(version.storageKey));
+      assert(!JSON.stringify(response.body).includes(version.id));
+      if (response.status === 201)
+        assert.equal(data<{ id: string }>(response).id, run.id);
+    }
+    return run;
+  }
+  async function a01LostCommit(
+    actor: Actor,
+    key: string,
+    bytes: Buffer,
+    format: 'CSV' | 'XLSX',
+    mode: 'readback' | 'unavailable' | 'revoked',
+  ) {
+    const database = app!.get<PrismaDatabase>(DATABASE);
+    const original = database.$transaction.bind(database);
+    let lost = false,
+      blocked = false;
+    const replacement = async (...args: unknown[]) => {
+      if (lost && mode === 'unavailable' && !blocked) {
+        blocked = true;
+        throw new Error('TEST authoritative recovery readback unavailable');
+      }
+      const result: unknown = await Reflect.apply(original, database, args);
+      // Independent connection observes a real durable PostgreSQL commit.
+      if (!lost && (await a01Find(actor, key))) {
+        lost = true;
+        if (mode === 'revoked')
+          await ownerDb.staffSession.updateMany({
+            where: { staffUserId: actor.id, revokedAt: null },
+            data: { revokedAt: new Date(), revocationReason: 'LOGOUT' },
+          });
+        throw new Error('TEST lost successful import COMMIT acknowledgement');
+      }
+      return result;
+    };
+    const spy = vi
+      .spyOn(database, '$transaction')
+      .mockImplementation(replacement as typeof database.$transaction);
+    let response: ApiResult;
+    try {
+      response = await a01Upload(actor, key, bytes, format);
+    } finally {
+      spy.mockRestore();
+    }
+    assert(
+      lost,
+      'Actual PostgreSQL commit acknowledgement must have been lost',
+    );
+    if (mode === 'unavailable')
+      assert(blocked, 'Authoritative recovery transaction must have failed');
+    assert(!JSON.stringify(response.body).includes('COMMIT acknowledgement'));
+    assert(
+      !JSON.stringify(response.body).includes('recovery readback unavailable'),
+    );
+    return response;
+  }
+  async function a01Writer(): Promise<Actor> {
+    const id = randomUUID(),
+      roleId = randomUUID();
+    const email = `a01-writer-${randomUUID().slice(0, 8)}@example.invalid`,
+      password = `A01 synthetic writer ${randomBytes(18).toString('hex')}!`;
+    const passwordHash = await new IdentityCrypto().hashPassword(
+      password,
+      email,
+    );
+    await ownerDb.$transaction(async (tx) => {
+      await tx.role.create({
+        data: {
+          id: roleId,
+          code: 'a01-' + roleId.slice(0, 8),
+          name: 'Synthetic A01 writer',
+          state: 'ACTIVE',
+        },
+      });
+      const perms = await tx.permission.findMany({
+        where: {
+          code: { in: ['catalog.products.read', 'catalog.products.write'] },
+        },
+        select: { id: true },
+      });
+      assert.equal(perms.length, 2);
+      await tx.rolePermission.createMany({
+        data: perms.map((p) => ({ roleId, permissionId: p.id })),
+      });
+      await tx.staffUser.create({
+        data: {
+          id,
+          email,
+          emailNormalized: email,
+          displayName: 'Synthetic A01 writer',
+          passwordHash,
+          passwordChangeRequired: false,
+          state: 'ACTIVE',
+        },
+      });
+      await tx.userRole.create({ data: { staffUserId: id, roleId } });
+    });
+    const agent = apiAgent();
+    assert.equal((await agent.login(email, password)).status, 200);
+    return { id, email, password, agent };
+  }
+  for (const [format, bytes] of [
+    ['CSV', a01Csv],
+    ['XLSX', q004SkuBooleanXlsx()],
+  ] as const) {
+    it.skipIf(!runtimeEnabled)(
+      `A01 ${format}: actual lost COMMIT acknowledgement preserves the exact original and replays one run`,
+      async () => {
+        await a01Disposable();
+        const key = randomUUID();
+        const first = await a01LostCommit(
+          admin,
+          key,
+          bytes,
+          format,
+          'readback',
+        );
+        const run = await a01Check(admin, key, bytes, first);
+        assert.equal(first.status, 201, JSON.stringify(first.body));
+        const replay = await a01Upload(admin, key, bytes, format);
+        assert.equal(replay.status, 201, JSON.stringify(replay.body));
+        assert.equal(data<{ id: string }>(replay).id, run.id);
+        await a01Check(admin, key, bytes, replay);
+      },
+      60_000,
+    );
+  }
+  it.skipIf(!runtimeEnabled)(
+    'A01 actual committed upload with unavailable authoritative readback retains bytes and fails closed before replay',
+    async () => {
+      await a01Disposable();
+      const key = randomUUID();
+      const first = await a01LostCommit(
+        admin,
+        key,
+        a01Csv,
+        'CSV',
+        'unavailable',
+      );
+      assert.equal(first.status, 503, JSON.stringify(first.body));
+      assert.equal(first.body.code, 'DEPENDENCY_UNAVAILABLE');
+      const run = await a01Check(admin, key, a01Csv, first);
+      const replay = await a01Upload(admin, key, a01Csv, 'CSV');
+      assert.equal(replay.status, 201, JSON.stringify(replay.body));
+      assert.equal(data<{ id: string }>(replay).id, run.id);
+      await a01Check(admin, key, a01Csv, replay);
+      // Missing/corrupt reads do not delete, recreate or falsely confirm a run.
+      // Each Nest module may own a distinct storage provider instance. Intercept
+      // the actual method on all instances, only for this exact synthetic key.
+      const realOpen = PrivateFileStorage.prototype.open;
+      for (const mode of ['unavailable', 'mismatch']) {
+        let interceptedReads = 0;
+        const spy = vi
+          .spyOn(PrivateFileStorage.prototype, 'open')
+          .mockImplementation(async function (
+            this: PrivateFileStorage,
+            storageKey,
+          ) {
+            if (storageKey !== run.sourceFileVersion.storageKey)
+              return realOpen.call(this, storageKey);
+            interceptedReads++;
+            if (mode === 'unavailable')
+              throw new Error('TEST storage unavailable');
+            return Readable.from([Buffer.alloc(a01Csv.length, 0x41)]);
+          });
+        try {
+          const failure = await a01Upload(admin, key, a01Csv, 'CSV');
+          assert.equal(
+            interceptedReads,
+            1,
+            'Actual import storage read must be intercepted',
+          );
+          assert.equal(failure.status, 503, JSON.stringify(failure.body));
+          assert.equal(failure.body.code, 'DEPENDENCY_UNAVAILABLE');
+        } finally {
+          spy.mockRestore();
+        }
+        await a01Check(admin, key, a01Csv);
+      }
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 actual required audit failure rolls back the transaction and compensates only the owned original',
+    async () => {
+      const root = await a01Disposable();
+      const key = randomUUID(),
+        bytes = Buffer.from(
+          'Name;Part\nSynthetic audit failure;A01-ROLLBACK\n',
+        );
+      const storage = app!.get(PrivateFileStorage);
+      const control = Buffer.from('Synthetic unrelated private control');
+      const foreign = await storage.write(Readable.from([control]));
+      const before = (await readdir(root)).sort();
+      const fileCount = await ownerDb.fileVersion.count(),
+        objectCount = await ownerDb.fileObject.count();
+      const digest = a01Hash(bytes).toString('hex');
+      assert.match(digest, /^[a-f0-9]{64}$/);
+      // Fault trigger in the uniquely owned disposable PG only. It rejects
+      // this synthetic upload's SUCCESS audit within the actual transaction.
+      await ownerDb.$executeRawUnsafe(
+        `CREATE FUNCTION r1_006b_runtime_sentinel.a01_fail_upload() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.action='catalog.import.created' AND NEW.outcome='SUCCESS' AND NEW.source_hash=decode('${digest}','hex') THEN RAISE EXCEPTION 'synthetic A01 audit failure'; END IF; RETURN NEW; END $$`,
+      );
+      try {
+        await ownerDb.$executeRawUnsafe(
+          'CREATE TRIGGER r1_006b_a01_fail_upload BEFORE INSERT ON audit_event FOR EACH ROW EXECUTE FUNCTION r1_006b_runtime_sentinel.a01_fail_upload()',
+        );
+        const failed = await a01Upload(admin, key, bytes, 'CSV');
+        assert.equal(failed.status, 503, JSON.stringify(failed.body));
+        assert.equal(failed.body.code, 'AUDIT_UNAVAILABLE');
+        assert.equal(await a01Find(admin, key), null);
+        assert.equal(await ownerDb.fileVersion.count(), fileCount);
+        assert.equal(await ownerDb.fileObject.count(), objectCount);
+        assert.equal(
+          await ownerDb.auditEvent.count({
+            where: {
+              action: 'catalog.import.created',
+              outcome: 'SUCCESS',
+              sourceHash: Uint8Array.from(a01Hash(bytes)),
+            },
+          }),
+          0,
+        );
+        assert.deepEqual((await readdir(root)).sort(), before);
+        assert.deepEqual(await readFile(join(root, foreign.key)), control);
+        console.log(
+          'A01 actual rolled-back audit: zero committed original records, exact owned compensation, unrelated control intact',
+        );
+      } finally {
+        await ownerDb.$executeRawUnsafe(
+          'DROP TRIGGER IF EXISTS r1_006b_a01_fail_upload ON audit_event',
+        );
+        await ownerDb.$executeRawUnsafe(
+          'DROP FUNCTION r1_006b_runtime_sentinel.a01_fail_upload()',
+        );
+      }
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 concurrent same-key uploads and different-body conflict keep one original',
+    async () => {
+      await a01Disposable();
+      const key = randomUUID(),
+        csrf = await admin.agent.csrf();
+      const upload = () =>
+        admin.agent.request(
+          'POST',
+          '/v1/staff/catalog/imports',
+          a01Form(a01Csv, 'CSV'),
+          { 'Idempotency-Key': key, 'X-CSRF-Token': csrf },
+        );
+      const outcomes = await Promise.all([upload(), upload()]);
+      for (const result of outcomes)
+        assert.equal(result.status, 201, JSON.stringify(result.body));
+      assert.equal(
+        data<{ id: string }>(outcomes[0]!).id,
+        data<{ id: string }>(outcomes[1]!).id,
+      );
+      const run = await a01Check(admin, key, a01Csv, outcomes[0]);
+      const conflict = await a01Upload(
+        admin,
+        key,
+        Buffer.from('Name;Part\nDifferent;A01-DIFFERENT\n'),
+        'CSV',
+      );
+      assert.equal(conflict.status, 409, JSON.stringify(conflict.body));
+      assert.equal(conflict.body.code, 'IDEMPOTENCY_KEY_REUSED');
+      assert.equal((await a01Check(admin, key, a01Csv)).id, run.id);
+    },
+    60_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'A01 revoked upload actor fails closed after actual commit; unrelated actors cannot replay its original',
+    async () => {
+      await a01Disposable();
+      const writer = await a01Writer(),
+        key = randomUUID();
+      const first = await a01LostCommit(writer, key, a01Csv, 'CSV', 'revoked');
+      assert.equal(first.status, 401, JSON.stringify(first.body));
+      const run = await a01Check(writer, key, a01Csv, first);
+      const reader = await makeReadOnlyActor();
+      assert.equal((await a01Upload(reader, key, a01Csv, 'CSV')).status, 403);
+      assert.equal(await a01Find(reader, key), null);
+      assert.equal(
+        (
+          await reader.agent.request(
+            'GET',
+            `/v1/staff/catalog/imports/${run.id}`,
+          )
+        ).status,
+        404,
+      );
+      const guest = apiAgent();
+      assert.equal(
+        (
+          await guest.request(
+            'POST',
+            '/v1/staff/catalog/imports',
+            a01Form(a01Csv, 'CSV'),
+            { 'Idempotency-Key': key },
+          )
+        ).status,
+        401,
+      );
+      assert.equal(
+        (await writer.agent.login(writer.email, writer.password)).status,
+        200,
+      );
+      const replay = await a01Upload(writer, key, a01Csv, 'CSV');
+      assert.equal(replay.status, 201, JSON.stringify(replay.body));
+      assert.equal(data<{ id: string }>(replay).id, run.id);
+      await a01Check(writer, key, a01Csv, replay);
+    },
+    60_000,
+  );
+
   it.skipIf(!runtimeEnabled)(
     'keeps source visibility private when run creation races an owner-level visibility update',
     async () => {
@@ -2374,5 +2895,354 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       );
     },
     120_000,
+  );
+  it.skipIf(!runtimeEnabled)(
+    'M2-ADMIN-01: preserves both XLSX sheets and the original version after a competing mapping',
+    async () => {
+      const row = (n: number) =>
+        `<row r="${n}">${q004CellXml('A' + n, q004Text(n === 1 ? 'Name' : 'Item ' + n))}</row>`;
+      const name = `pages-${randomUUID()}.xlsx`;
+      const uploaded = await q004Upload(
+        workbookWithSheets([
+          Array.from({ length: 100 }, (_, i) => row(i + 1)).join(''),
+          row(1) + row(2),
+        ]),
+        name,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      assert.equal(uploaded.status, 201);
+      const run = data<{ id: string; version: number }>(uploaded);
+      const path = '/v1/staff/catalog/imports/' + run.id + '/mapping';
+      const tab = await openEditor();
+      try {
+        await tab.getByRole('button', { name: new RegExp(name) }).click();
+        const columns = tab.getByLabel('Назначение колонки 1', { exact: true });
+        await columns.first().selectOption('displayName');
+        const save = tab.getByRole('button', { name: 'Сохранить mapping' });
+        assert(await save.isDisabled());
+        await tab.getByText('Загрузить следующие строки').click();
+        await columns.nth(1).selectOption('displayName');
+        const competing = await admin.agent.write('PUT', path, {
+          expectedVersion: run.version,
+          mappingSchemaVersion: 1,
+          sheetMappings: [0, 1].map((sheetIndex) => ({
+            sheetIndex,
+            headerRowNumber: 1,
+            fixedCategoryId: categoryId,
+            columnMappings: [{ columnIndex: 0, target: 'displayName' }],
+            referenceMappings: [],
+          })),
+        });
+        assert.equal(competing.status, 200, JSON.stringify(competing.body));
+        await tab
+          .getByRole('button', { name: 'Перечитать', exact: true })
+          .click();
+        await tab.getByText(/Конфликт версий/).waitFor();
+        const response = tab.waitForResponse(
+          (r) => r.url().endsWith(path) && r.request().method() === 'PUT',
+        );
+        await save.click();
+        const conflict = await response;
+        assert.equal(conflict.status(), 409);
+        const sent = conflict.request().postDataJSON() as {
+          expectedVersion: number;
+          sheetMappings: { sheetIndex: number; headerRowNumber: number }[];
+        };
+        assert.equal(sent.expectedVersion, run.version);
+        assert.deepEqual(
+          sent.sheetMappings.map((s) => [s.sheetIndex, s.headerRowNumber]),
+          [
+            [0, 1],
+            [1, 1],
+          ],
+        );
+        await tab.getByText(/HTTP 409/).waitFor();
+        assert.equal(await columns.first().inputValue(), 'displayName');
+        assert.equal(await columns.nth(1).inputValue(), 'displayName');
+        const stored = await db.catalogImportRun.findUniqueOrThrow({
+          where: { id: run.id },
+        });
+        assert.equal(
+          stored.version,
+          data<{ version: number }>(competing).version,
+        );
+        assert.equal(stored.mappingVersion, 1);
+      } finally {
+        await tab.context().close();
+      }
+    },
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-EDITOR-01: correct, publish, revise, copy and archive through the staff UI',
+    async () => {
+      const tab = await openEditor();
+      try {
+        await tab
+          .getByRole('link', { name: 'Справочники', exact: true })
+          .click();
+        const click = (name: string) =>
+          tab.getByRole('button', { name, exact: true }).click();
+        const field = (name: string) =>
+          tab.locator('form [name="' + name + '"]');
+        const slug = 'relay-' + randomUUID().slice(0, 8);
+        async function reference(
+          kind: string,
+          label: string,
+          code: string,
+          setup?: () => Promise<void>,
+        ) {
+          await click('Новая запись');
+          await tab.getByLabel('Название', { exact: true }).fill(label);
+          await tab.getByLabel(/^(URL-идентификатор|Код$)/).fill(code);
+          await setup?.();
+          const response = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' &&
+              r.url().endsWith('/staff/catalog/' + kind),
+          );
+          await click('Создать');
+          const result = await response;
+          assert.equal(result.status(), 201, kind);
+          await tab.getByText('Запись сохранена.').waitFor();
+          await tab
+            .getByRole('button', { name: 'Архивировать', exact: true })
+            .waitFor();
+          return ((await result.json()) as { data: { id: string } }).data.id;
+        }
+        await click('Бренды');
+        const brand = await reference('brands', 'M2 Электро', slug + '-brand');
+        await click('Категории');
+        const parent = await reference(
+          'categories',
+          'Автоматика M2',
+          slug + '-parent',
+        );
+        const category = await reference(
+          'categories',
+          'Реле M2',
+          slug + '-category',
+          async () => {
+            await tab.getByLabel('Родительская категория').selectOption(parent);
+          },
+        );
+        await click('Характеристики');
+        await tab
+          .getByRole('combobox', { name: 'Категория' })
+          .selectOption(category);
+        const voltage = await reference(
+          'attributes',
+          'Питание',
+          'supply_voltage',
+          async () => {
+            await tab
+              .getByRole('combobox', { name: 'Тип значения' })
+              .selectOption('INTEGER');
+            await tab.getByLabel('Код единицы').fill('v');
+            await tab.getByLabel('Обозначение единицы').fill('В');
+          },
+        );
+        await tab.getByRole('link', { name: 'Товары', exact: true }).click();
+        const publicProduct = () =>
+          admin.agent.request('GET', '/v1/public/catalog/products/' + slug);
+        await click('Новый товар');
+        await field('slug').fill(slug);
+        await field('categoryId').selectOption(category);
+        await field('brandId').selectOption(brand);
+        const volts = tab.getByLabel('Питание, В');
+        await volts.fill('24');
+        await field('displayName').fill('Реле M2');
+        await field('manufacturerName').fill('M2');
+        await field('originalPartNumber').fill(slug);
+        await field('modification').fill('24 В');
+        await field('summary').fill('Первая версия');
+        await click('Создать черновик');
+        await click('Отправить на проверку');
+        await tab.getByLabel('Причина возврата').fill('Уточнить описание');
+        await click('Вернуть на исправление');
+        await tab.getByText(/Замечание проверяющего/).waitFor();
+        assert(await field('originalPartNumber').isDisabled());
+        await field('description').fill('Реле контроля напряжения');
+        await click('Сохранить изменения');
+        await click('Отправить на проверку');
+        await click('Опубликовать редакцию 2');
+        await tab.getByText('Редактировать опубликованный товар').click();
+        await field('summary').fill('Новая версия');
+        await click('Сохранить изменения');
+        await click('Отправить на проверку');
+        await tab
+          .getByRole('button', { name: 'Опубликовать редакцию 3' })
+          .waitFor();
+        assert.equal(
+          data<{ summary: string }>(await publicProduct()).summary,
+          'Первая версия',
+        );
+        await click('Опубликовать редакцию 3');
+        await tab.getByText('Редактировать опубликованный товар').waitFor();
+        assert.equal(
+          data<{ summary: string }>(await publicProduct()).summary,
+          'Новая версия',
+        );
+        await click('Создать на основе');
+        for (const key of ['slug', 'originalPartNumber', 'modification'])
+          assert.equal(await field(key).inputValue(), '');
+        await field('slug').fill(slug + '-48');
+        await field('originalPartNumber').fill(slug + '-48');
+        await field('modification').fill('48 В');
+        assert.equal(await volts.inputValue(), '24');
+        await volts.fill('48');
+        await click('Создать черновик');
+        await tab
+          .getByRole('button', { name: 'Отправить на проверку' })
+          .waitFor();
+        const copy = await db.catalogProduct.findUniqueOrThrow({
+          where: { slug: slug + '-48' },
+        });
+        assert.equal(copy.publishedRevisionId, null);
+        assert(copy.currentDraftRevisionId);
+        const draft = await db.catalogProductRevision.findUniqueOrThrow({
+          where: { id: copy.currentDraftRevisionId },
+          include: { attributeValues: true },
+        });
+        assert.equal(draft.brandId, brand);
+        assert.equal(draft.categoryId, category);
+        assert.equal(draft.attributeValues.length, 1);
+        assert.equal(draft.attributeValues[0]?.attributeDefinitionId, voltage);
+        assert.equal(draft.attributeValues[0]?.unitLabelSnapshot, 'В');
+        assert.equal(draft.attributeValues[0]?.numericValue?.toString(), '48');
+        assert.equal(draft.createdByUserId, admin.id);
+        assert.equal(draft.sourceRevisionId, null);
+        assert.equal(draft.modificationSnapshot, '48 В');
+        await tab.getByText(slug, { exact: true }).first().click();
+        await tab.getByRole('link', { name: 'Публичная карточка' }).waitFor();
+        tab.once('dialog', (dialog) => void dialog.accept());
+        await click('Архивировать');
+        await tab.getByText('Товар архивирован.').waitFor();
+        assert.equal((await publicProduct()).status, 404);
+      } finally {
+        await tab.context().close();
+      }
+    },
+  );
+  it.skipIf(!runtimeEnabled)(
+    'M2-ADMIN-01: an invalid CSV or XLSX row retains its decision history without creating a product',
+    async () => {
+      const tab = await openEditor();
+      const reader = await makeReadOnlyActor();
+      const revisionCount = await db.catalogProductRevision.count();
+      try {
+        for (const ext of ['csv', 'xlsx']) {
+          const name = 'issues-' + randomUUID() + '.' + ext;
+          const uploaded =
+            ext === 'csv'
+              ? await q004Upload(
+                  Buffer.from('Name;SKU\n;PART-1\n'),
+                  name,
+                  'text/csv',
+                  { csvEncoding: 'UTF-8', csvDelimiter: ';' },
+                )
+              : await q004Upload(
+                  workbookWithSheets([
+                    '<row r="1">' +
+                      q004CellXml('A1', q004Text('Name')) +
+                      q004CellXml('B1', q004Text('SKU')) +
+                      '</row>' +
+                      '<row r="2">' +
+                      q004CellXml('B2', q004Text('PART-1')) +
+                      '</row>',
+                  ]),
+                  name,
+                  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+                );
+          assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+          const run = data<{ id: string; version: number }>(uploaded);
+          await q004SetMapping(
+            run.id,
+            run.version,
+            [
+              { columnIndex: 0, target: 'displayName' },
+              { columnIndex: 1, target: 'originalPartNumber' },
+            ],
+            { categoryId, brandId },
+          );
+          const path = '/v1/staff/catalog/imports/' + run.id;
+          const preview = await admin.agent.write(
+            'POST',
+            path + '/preview',
+            {},
+          );
+          assert.equal(preview.status, 200, JSON.stringify(preview.body));
+          await tab.reload();
+          await tab.getByRole('button', { name: new RegExp(name) }).click();
+          const invalid = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REQUIRED' });
+          await invalid.getByText('INVALID', { exact: true }).waitFor();
+          assert.equal(await invalid.getByText('Создать DRAFT').count(), 0);
+          const decision = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
+          await invalid.getByRole('button', { name: 'Отложить' }).click();
+          assert.equal((await decision).status(), 200, ext + ' HOLD');
+          const held = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'HELD' });
+          await held.getByText('История решений').click();
+          await held.getByText(/HOLD → HELD/).waitFor();
+          const rejection = tab.waitForResponse(
+            (r) =>
+              r.request().method() === 'POST' && r.url().endsWith('/decision'),
+          );
+          await held.getByRole('button', { name: 'Отклонить строку' }).click();
+          assert.equal((await rejection).status(), 200, ext + ' REJECT');
+          const rejected = tab
+            .getByTestId('import-row')
+            .filter({ hasText: 'REJECTED' });
+          await rejected.getByText('История решений').click();
+          await rejected.getByText(/REJECT → REJECTED/).waitFor();
+          await rejected.getByText(/HOLD → HELD/).waitFor();
+          const row = await db.catalogImportRow.findFirstOrThrow({
+            where: { importRunId: run.id, sourceRowNumber: 2 },
+          });
+          const decisions = await db.catalogImportDecision.findMany({
+            where: { rowId: row.id },
+            orderBy: { expectedRowVersion: 'asc' },
+          });
+          assert.deepEqual(
+            decisions.map((d) => d.outcome),
+            ['HELD', 'REJECTED'],
+          );
+          for (const d of decisions) {
+            assert.equal(d.targetProductId, null);
+            assert.equal(d.resultRevisionId, null);
+            const event = await db.auditEvent.findUniqueOrThrow({
+              where: { id: d.auditEventId },
+            });
+            assert.equal(event.actorUserId, admin.id);
+            assert.equal(event.entityId, row.id);
+            assert.equal(event.outcome, 'SUCCESS');
+            assert.equal(event.reasonCode, d.outcome);
+            const changes = record(event.changes);
+            assert.equal(changes.action, d.action);
+            assert.equal(changes.targetProductId, undefined);
+            assert.equal(changes.resultRevisionId, undefined);
+          }
+          const history = path + '/rows/' + row.id + '/history';
+          assert.equal((await apiAgent().request('GET', history)).status, 401);
+          assert.equal(
+            (await reader.agent.request('GET', history)).status,
+            404,
+          );
+          assert.equal(
+            (await reader.agent.write('POST', path + '/preview', {})).status,
+            403,
+          );
+          assert.equal(await db.catalogProductRevision.count(), revisionCount);
+        }
+      } finally {
+        await tab.context().close();
+      }
+    },
   );
 });

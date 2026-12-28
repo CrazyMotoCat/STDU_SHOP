@@ -1,0 +1,81 @@
+.template {
+  border: 1px solid #b9c9c4;
+  border-radius: 0.6rem;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  background: #fff;
+  color: #172f30;
+}
+.template header {
+  padding: clamp(1rem, 3vw, 2rem);
+  background: #183334;
+  color: #f4f7f5;
+}
+.template header h2 {
+  font-size: clamp(1.5rem, 3vw, 2.1rem);
+  line-height: 1.15;
+  margin: 0.6rem 0;
+}
+.template header p {
+  margin: 0.3rem 0;
+}
+.template header p:first-child {
+  color: #b5d7c2;
+  font-weight: 650;
+}
+.body {
+  padding: clamp(1rem, 3vw, 1.8rem);
+}
+.body section {
+  margin-bottom: 1.5rem;
+}
+.body h3 {
+  margin: 0.25rem 0 0.45rem;
+  line-height: 1.25;
+}
+.body p,
+.body dd,
+.body li {
+  white-space: pre-wrap;
+}
+.body ul {
+  padding-inline-start: 1.3rem;
+}
+.body dl {
+  margin: 0.4rem 0;
+}
+.body dl div {
+  border-top: 1px solid #dde7e0;
+  padding: 0.75rem 0;
+}
+.body dt {
+  font-weight: 650;
+}
+.body dd {
+  margin: 0.35rem 0 0;
+}
+.note {
+  color: #45635c;
+  background: #eff5f1;
+  padding: 0.6rem;
+  border-radius: 0.35rem;
+  font-size: 0.875rem;
+}
+.bom {
+  list-style: none;
+  padding: 0 !important;
+}
+.bom li {
+  display: grid;
+  grid-template-columns: 2fr 1fr 1fr;
+  gap: 0.6rem;
+  padding: 0.65rem;
+  border-top: 1px solid #d6e0d9;
+  min-width: 0;
+}
+@media (max-width: 500px) {
+  .bom li {
+    grid-template-columns: 1fr;
+    gap: 0.2rem;
+  }
+}

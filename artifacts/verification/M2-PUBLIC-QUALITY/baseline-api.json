@@ -1,0 +1,2207 @@
+[
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 18
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 12
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 5
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 11
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 25
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 41
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21261,
+    "ms": 121
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 8
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 5
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 9
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 14
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 18
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 13
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products/m2-perf-104",
+    "status": 404,
+    "bytes": 121,
+    "ms": 22
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products/m2-perf-105",
+    "status": 404,
+    "bytes": 121,
+    "ms": 22
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products?page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 13
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 8
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/products?page=2&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 2731,
+    "ms": 48
+  },
+  {
+    "label": "seo",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 9
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 9
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 6
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 9
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 20
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 20
+  },
+  {
+    "label": "warm-360-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 29
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 11
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 14
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 8
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "warm-360-product",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 7
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 7
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 38
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 39
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 45
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 54
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 8
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 6
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 8
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 5
+  },
+  {
+    "label": "warm-1280-category",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 14
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 11
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 20
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "warm-1280-product",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 6
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 23
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 8
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 11
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 22
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 32
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 40
+  },
+  {
+    "label": "360-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 9
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 8
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 8
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 6
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 9
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 6
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 13
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 13
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 9
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 11
+  },
+  {
+    "label": "360-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 12
+  },
+  {
+    "label": "360-category-1-user-click",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 18
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 5
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 9
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 13
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 16
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 42
+  },
+  {
+    "label": "360-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 7
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 11
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 19
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 20
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 6
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 20
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 32
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 29
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 27
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 9
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 10
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 11
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 18
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 11
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 11
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 44
+  },
+  {
+    "label": "360-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 12
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 7
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 11
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 21
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 36
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 131
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 168
+  },
+  {
+    "label": "360-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 10
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 21
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 16
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 15
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 26
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 23
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 31
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 30
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 26
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 14
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 13
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 14
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 15
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 11
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 12
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 12
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 40
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 47
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 24
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 11
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 19
+  },
+  {
+    "label": "360-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 16
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 14
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 15
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 5
+  },
+  {
+    "label": "360-product-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 15
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 10
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 19
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "360-product-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 17
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 7
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "360-product-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 20
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 29
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 29
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 31
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 33
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 14
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 29
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 18
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 21
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-006",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-007",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-008",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 20
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-009",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 10
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-010",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-011",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-012",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 18
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-013",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 16
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-014",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 16
+  },
+  {
+    "label": "1280-category-1-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-015",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-1-user-click",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 14
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 8
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 26
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 37
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 6
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 7
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 10
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 11
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 21
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 20
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-006",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 17
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 21
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 22
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-009",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 16
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-008",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 17
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-007",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 18
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-011",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 21
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-012",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 22
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-010",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 48
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-013",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 9
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-014",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 12
+  },
+  {
+    "label": "1280-category-2-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-015",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 14
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 2
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 6
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/brands?pageSize=24&categorySlug=m2-perf-live",
+    "status": 200,
+    "bytes": 591,
+    "ms": 9
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-live&pageSize=24",
+    "status": 200,
+    "bytes": 103,
+    "ms": 11
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/products?categorySlug=m2-perf-live&page=1&pageSize=100&sort=name_asc",
+    "status": 200,
+    "bytes": 88025,
+    "ms": 16
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories/m2-perf-live/filters?pageSize=10",
+    "status": 200,
+    "bytes": 1050,
+    "ms": 56
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 5
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 8
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 7
+  },
+  {
+    "label": "1280-category-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 9
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 16
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 34
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-003",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 21
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-002",
+    "status": 200,
+    "bytes": 1962,
+    "ms": 31
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-004",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 28
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-006",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 63
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-005",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 72
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-007",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 25
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-008",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 25
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-009",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 22
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-011",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 29
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-010",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 35
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-012",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 35
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-014",
+    "status": 200,
+    "bytes": 1964,
+    "ms": 19
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-015",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 20
+  },
+  {
+    "label": "1280-category-3-scroll",
+    "path": "/v1/public/catalog/products/m2-perf-013",
+    "status": 200,
+    "bytes": 1967,
+    "ms": 32
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 17
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 6
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 5
+  },
+  {
+    "label": "1280-product-1-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 13
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 14
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 3
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 3
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-2-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 10
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/products/m2-perf-001",
+    "status": 200,
+    "bytes": 1965,
+    "ms": 13
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 6
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/categories?pageSize=100",
+    "status": 200,
+    "bytes": 372,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-empty&pageSize=100",
+    "status": 200,
+    "bytes": 104,
+    "ms": 4
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/categories?parentSlug=m2-perf-root&pageSize=100",
+    "status": 200,
+    "bytes": 318,
+    "ms": 3
+  },
+  {
+    "label": "1280-product-3-idle",
+    "path": "/v1/public/catalog/products?brandSlug=m2-perf-alpha&page=1&pageSize=24&sort=name_asc",
+    "status": 200,
+    "bytes": 21260,
+    "ms": 8
+  }
+]

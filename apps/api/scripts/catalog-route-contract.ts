@@ -231,9 +231,9 @@ for (const controller of [CatalogStaffController, CatalogPublicController]) {
   }
 }
 
-if (actualRoutes.size !== 31 || expected.size !== 31)
+if (actualRoutes.size !== 33 || expected.size !== 33)
   fail(
-    `Expected 31 catalog routes (28 staff, 3 public); found runtime ${actualRoutes.size}, contract ${expected.size}.`,
+    `Expected 33 catalog routes (28 staff, 5 public); found runtime ${actualRoutes.size}, contract ${expected.size}.`,
   );
 if ([...expected.keys()].some((route) => !actualRoutes.has(route)))
   fail('A frozen catalog route is missing from the Nest controllers.');
@@ -243,5 +243,5 @@ const errorCodes =
 if (!Array.isArray(errorCodes))
   fail('CatalogError has no frozen error code enum.');
 console.log(
-  'PASS live Nest catalog route inventory: 31 operations (28 staff, 3 public), guards, permissions, CSRF, audit, parameters, bodies, and response statuses match FROZEN OpenAPI.',
+  'PASS live Nest catalog route inventory: 33 operations (28 staff, 5 public), guards, permissions, CSRF, audit, parameters, bodies, and response statuses match FROZEN OpenAPI.',
 );

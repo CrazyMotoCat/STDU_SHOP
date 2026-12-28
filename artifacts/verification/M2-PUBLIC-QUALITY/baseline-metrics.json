@@ -1,0 +1,1384 @@
+[
+  {
+    "width": 360,
+    "route": "home",
+    "path": "/",
+    "repeat": 1,
+    "lcpMs": 432,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 102044,
+    "ttfbMs": 82,
+    "htmlBytes": 13182,
+    "resourceBytes": 322219,
+    "resourceTransferBytes": 327319,
+    "resourceCount": 17,
+    "byType": {
+      "link": 35818,
+      "script": 153935,
+      "img": 132466
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 360,
+    "route": "home",
+    "path": "/",
+    "repeat": 2,
+    "lcpMs": 528,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 102044,
+    "ttfbMs": 86,
+    "htmlBytes": 13182,
+    "resourceBytes": 322219,
+    "resourceTransferBytes": 327319,
+    "resourceCount": 17,
+    "byType": {
+      "link": 35818,
+      "script": 153935,
+      "img": 132466
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 360,
+    "route": "home",
+    "path": "/",
+    "repeat": 3,
+    "lcpMs": 560,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 102044,
+    "ttfbMs": 82,
+    "htmlBytes": 13182,
+    "resourceBytes": 322219,
+    "resourceTransferBytes": 327319,
+    "resourceCount": 17,
+    "byType": {
+      "link": 35818,
+      "script": 153935,
+      "img": 132466
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 360,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 1,
+    "lcpMs": 808,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 93562,
+    "ttfbMs": 194,
+    "htmlBytes": 23436,
+    "resourceBytes": 210094,
+    "resourceTransferBytes": 216994,
+    "resourceCount": 23,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 7394
+    },
+    "overflow": false,
+    "idleRsc": 6,
+    "scrollRsc": 11,
+    "scrollExtraBytes": 9353,
+    "scrollExtraResources": 11,
+    "apiIdleCount": 9,
+    "apiIdleBytes": 91307,
+    "apiScrollCount": 21,
+    "apiScrollBytes": 14487,
+    "rootPageReads": 3,
+    "rsc": [
+      {
+        "phase": "360-category-1-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-1-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-1-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "360-category-1-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-1-user-click",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=y2nI9PFuwRaO_jm8"
+      }
+    ]
+  },
+  {
+    "width": 360,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 2,
+    "lcpMs": 736,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 93562,
+    "ttfbMs": 141,
+    "htmlBytes": 23438,
+    "resourceBytes": 210095,
+    "resourceTransferBytes": 216995,
+    "resourceCount": 23,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 7395
+    },
+    "overflow": false,
+    "idleRsc": 6,
+    "scrollRsc": 11,
+    "scrollExtraBytes": 9354,
+    "scrollExtraResources": 11,
+    "apiIdleCount": 9,
+    "apiIdleBytes": 91307,
+    "apiScrollCount": 21,
+    "apiScrollBytes": 14487,
+    "rootPageReads": 3,
+    "rsc": [
+      {
+        "phase": "360-category-2-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-2-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-2-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "360-category-2-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-2-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      }
+    ]
+  },
+  {
+    "width": 360,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 3,
+    "lcpMs": 1048,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 93562,
+    "ttfbMs": 339,
+    "htmlBytes": 23437,
+    "resourceBytes": 210093,
+    "resourceTransferBytes": 216993,
+    "resourceCount": 23,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 7393
+    },
+    "overflow": false,
+    "idleRsc": 6,
+    "scrollRsc": 11,
+    "scrollExtraBytes": 9351,
+    "scrollExtraResources": 11,
+    "apiIdleCount": 9,
+    "apiIdleBytes": 91307,
+    "apiScrollCount": 21,
+    "apiScrollBytes": 14487,
+    "rootPageReads": 3,
+    "rsc": [
+      {
+        "phase": "360-category-3-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-3-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-3-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "360-category-3-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "360-category-3-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      }
+    ]
+  },
+  {
+    "width": 360,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 1,
+    "lcpMs": 440,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 57409,
+    "ttfbMs": 84,
+    "htmlBytes": 8909,
+    "resourceBytes": 206461,
+    "resourceTransferBytes": 213661,
+    "resourceCount": 24,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 8500
+    },
+    "overflow": false,
+    "idleRsc": 8,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "360-product-1-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-1-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      }
+    ]
+  },
+  {
+    "width": 360,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 2,
+    "lcpMs": 400,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 57409,
+    "ttfbMs": 82,
+    "htmlBytes": 8909,
+    "resourceBytes": 206456,
+    "resourceTransferBytes": 213656,
+    "resourceCount": 24,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 8495
+    },
+    "overflow": false,
+    "idleRsc": 8,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "360-product-2-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-2-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      }
+    ]
+  },
+  {
+    "width": 360,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 3,
+    "lcpMs": 448,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 57409,
+    "ttfbMs": 145,
+    "htmlBytes": 8909,
+    "resourceBytes": 206458,
+    "resourceTransferBytes": 213658,
+    "resourceCount": 24,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 8497
+    },
+    "overflow": false,
+    "idleRsc": 8,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "360-product-3-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "360-product-3-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "home",
+    "path": "/",
+    "repeat": 1,
+    "lcpMs": 516,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 394686,
+    "ttfbMs": 82,
+    "htmlBytes": 13182,
+    "resourceBytes": 370201,
+    "resourceTransferBytes": 375901,
+    "resourceCount": 19,
+    "byType": {
+      "link": 67680,
+      "script": 153935,
+      "img": 148586
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 1280,
+    "route": "home",
+    "path": "/",
+    "repeat": 2,
+    "lcpMs": 516,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 394686,
+    "ttfbMs": 82,
+    "htmlBytes": 13182,
+    "resourceBytes": 370201,
+    "resourceTransferBytes": 375901,
+    "resourceCount": 19,
+    "byType": {
+      "link": 67680,
+      "script": 153935,
+      "img": 148586
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 1280,
+    "route": "home",
+    "path": "/",
+    "repeat": 3,
+    "lcpMs": 588,
+    "cls": 0,
+    "lcpElement": "IMG",
+    "lcpArea": 394686,
+    "ttfbMs": 83,
+    "htmlBytes": 13182,
+    "resourceBytes": 370201,
+    "resourceTransferBytes": 375901,
+    "resourceCount": 19,
+    "byType": {
+      "link": 67680,
+      "script": 153935,
+      "img": 148586
+    },
+    "overflow": false,
+    "idleRsc": 0,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 0,
+    "apiIdleBytes": 0,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 0,
+    "rsc": []
+  },
+  {
+    "width": 1280,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 1,
+    "lcpMs": 832,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 277066,
+    "ttfbMs": 186,
+    "htmlBytes": 23437,
+    "resourceBytes": 213040,
+    "resourceTransferBytes": 220840,
+    "resourceCount": 26,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 10340
+    },
+    "overflow": false,
+    "idleRsc": 9,
+    "scrollRsc": 22,
+    "scrollExtraBytes": 17332,
+    "scrollExtraResources": 22,
+    "apiIdleCount": 21,
+    "apiIdleBytes": 94805,
+    "apiScrollCount": 19,
+    "apiScrollBytes": 30644,
+    "rootPageReads": 9,
+    "rsc": [
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-002?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-003?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-006?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-007?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-008?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-009?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-010?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-011?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-012?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-013?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-014?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-scroll",
+        "url": "/catalog/product/m2-perf-015?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-1-user-click",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=y2nI9PFuwRaO_jm8"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 2,
+    "lcpMs": 888,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 277066,
+    "ttfbMs": 212,
+    "htmlBytes": 23438,
+    "resourceBytes": 213034,
+    "resourceTransferBytes": 220834,
+    "resourceCount": 26,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 10334
+    },
+    "overflow": false,
+    "idleRsc": 9,
+    "scrollRsc": 22,
+    "scrollExtraBytes": 17331,
+    "scrollExtraResources": 22,
+    "apiIdleCount": 21,
+    "apiIdleBytes": 94805,
+    "apiScrollCount": 19,
+    "apiScrollBytes": 30644,
+    "rootPageReads": 9,
+    "rsc": [
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-002?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-003?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-006?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-007?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-008?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-009?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-010?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-011?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-012?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-013?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-014?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-2-scroll",
+        "url": "/catalog/product/m2-perf-015?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "category",
+    "path": "/catalog/category/m2-perf-live?pageSize=100",
+    "repeat": 3,
+    "lcpMs": 800,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 277066,
+    "ttfbMs": 193,
+    "htmlBytes": 23438,
+    "resourceBytes": 213039,
+    "resourceTransferBytes": 220839,
+    "resourceCount": 26,
+    "byType": {
+      "link": 25834,
+      "script": 176866,
+      "fetch": 10339
+    },
+    "overflow": false,
+    "idleRsc": 9,
+    "scrollRsc": 22,
+    "scrollExtraBytes": 17342,
+    "scrollExtraResources": 22,
+    "apiIdleCount": 21,
+    "apiIdleBytes": 94805,
+    "apiScrollCount": 19,
+    "apiScrollBytes": 30644,
+    "rootPageReads": 9,
+    "rsc": [
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog?pageSize=100&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog/category/m2-perf-root?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=grid&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/?_rsc=N5frxqT1PShlZn9O"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog?pageSize=100&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=list&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog/category/m2-perf-live?pageSize=100&view=table&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-idle",
+        "url": "/catalog?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/category/m2-perf-live?_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-002?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-003?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-001?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-002?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-003?_rsc=9VrS7gIpE01D9uqV"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-004?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-005?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-006?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-007?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-008?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-009?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-010?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-011?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-012?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-013?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-014?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      },
+      {
+        "phase": "1280-category-3-scroll",
+        "url": "/catalog/product/m2-perf-015?pageSize=100&fromCategory=m2-perf-live&from=listing&_rsc=TkEshCFY9MFjgSJP"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 1,
+    "lcpMs": 372,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 105248,
+    "ttfbMs": 82,
+    "htmlBytes": 8909,
+    "resourceBytes": 207987,
+    "resourceTransferBytes": 216087,
+    "resourceCount": 27,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 10026
+    },
+    "overflow": false,
+    "idleRsc": 11,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-1-idle",
+        "url": "/request-quote?_rsc=p0h-GxehHq_pA1pb"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 2,
+    "lcpMs": 364,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 105248,
+    "ttfbMs": 82,
+    "htmlBytes": 8909,
+    "resourceBytes": 207991,
+    "resourceTransferBytes": 216091,
+    "resourceCount": 27,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 10030
+    },
+    "overflow": false,
+    "idleRsc": 11,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-2-idle",
+        "url": "/request-quote?_rsc=p0h-GxehHq_pA1pb"
+      }
+    ]
+  },
+  {
+    "width": 1280,
+    "route": "product",
+    "path": "/catalog/product/m2-perf-001",
+    "repeat": 3,
+    "lcpMs": 752,
+    "cls": 0,
+    "lcpElement": "H1",
+    "lcpArea": 105248,
+    "ttfbMs": 82,
+    "htmlBytes": 8909,
+    "resourceBytes": 207985,
+    "resourceTransferBytes": 216085,
+    "resourceCount": 27,
+    "byType": {
+      "link": 25834,
+      "script": 172127,
+      "fetch": 10024
+    },
+    "overflow": false,
+    "idleRsc": 11,
+    "scrollRsc": 0,
+    "scrollExtraBytes": 0,
+    "scrollExtraResources": 0,
+    "apiIdleCount": 6,
+    "apiIdleBytes": 24391,
+    "apiScrollCount": 0,
+    "apiScrollBytes": 0,
+    "rootPageReads": 2,
+    "rsc": [
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=p0h-GxehHq_pA1pb"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/?_rsc=1W7JGw3Ipy9Lvjn1"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog/category/m2-perf-live?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/catalog/brand/m2-perf-alpha?_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/request-quote?kind=equipment&product=M2-PERF-001+%E2%80%94+%D0%9B%D0%B0%D0%B1%D0%BE%D1%80%D0%B0%D1%82%D0%BE%D1%80%D0%BD%D1%8B%D0%B9+%D0%BC%D0%BE%D0%B4%D1%83%D0%BB%D1%8C+%E2%84%96001+%E2%80%94+%D0%B4%D0%BB%D0%B8%D0%BD%D0%BD%D0%BE%D0%B5+%D0%BD%D0%B0%D0%B8%D0%BC%D0%B5%D0%BD%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D0%B5+%D0%BE%D0%B1%D0%BE%D1%80%D1%83%D0%B4%D0%BE%D0%B2%D0%B0%D0%BD%D0%B8%D1%8F+%D0%B4%D0%BB%D1%8F+%D1%80%D0%B0%D1%81%D0%BF%D1%80%D0%B5%D0%B4%D0%B5%D0%BB%D0%B8%D1%82%D0%B5%D0%BB%D1%8C%D0%BD%D0%BE%D0%B3%D0%BE+%D1%88%D0%BA%D0%B0%D1%84%D0%B0&_rsc=lCNdcX_1fudM4OZB"
+      },
+      {
+        "phase": "1280-product-3-idle",
+        "url": "/request-quote?_rsc=p0h-GxehHq_pA1pb"
+      }
+    ]
+  }
+]

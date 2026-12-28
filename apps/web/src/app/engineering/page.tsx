@@ -1,12 +1,14 @@
 import type { Metadata } from 'next';
-import { getPublicPageRobots } from '../../lib/seo';
+import { getPublicPageMetadata } from '../../lib/seo';
 import Image from 'next/image';
+import { editorialHeroSizes } from '../../lib/editorial-image-sizes';
 import { PublicLayout } from '../../components/layouts/page-layouts';
 import { Breadcrumbs, Container } from '../../components/ui/primitives';
 import styles from './page.module.css';
+import { directionHref } from '../../components/content/directions';
 
 export const metadata: Metadata = {
-  robots: getPublicPageRobots(),
+  ...getPublicPageMetadata('/engineering'),
   title: 'Проектирование и программирование автоматики | SHOP-STDU',
   description:
     'Электротехническое проектирование, промышленная автоматизация, программирование контроллеров, испытания и пусконаладка инженерных систем.',
@@ -15,6 +17,7 @@ export const metadata: Metadata = {
 const serviceGroups = [
   {
     index: '01',
+    slug: 'design',
     title: 'Проектирование',
     intro: 'Сформировать понятное техническое решение до начала реализации.',
     services: [
@@ -26,6 +29,7 @@ const serviceGroups = [
   },
   {
     index: '02',
+    slug: 'programming',
     title: 'Программирование',
     intro: 'Реализовать согласованную логику управления и взаимодействия.',
     services: [
@@ -35,6 +39,7 @@ const serviceGroups = [
   },
   {
     index: '03',
+    slug: 'commissioning',
     title: 'Испытания и ПНР',
     intro:
       'Проверить решение и выполнить пусконаладочные работы в границах проекта.',
@@ -103,8 +108,8 @@ export default function EngineeringPage() {
                     alt="Открытый шкаф диспетчеризации с контроллерами и релейными модулями из материала Wiren Board"
                     className={styles.heroImage}
                     fill
-                    priority
-                    sizes="(max-width: 800px) 100vw, 55vw"
+                    preload
+                    sizes={editorialHeroSizes.engineering}
                     src="/images/engineering/cabinet-dispatch.webp"
                   />
                   <div aria-hidden="true" className={styles.imageReadout}>
@@ -177,7 +182,14 @@ export default function EngineeringPage() {
                       )}
                     </svg>
                   </div>
-                  <h3>{group.title}</h3>
+                  <h3>
+                    <a
+                      className={styles.detailLink}
+                      href={directionHref('engineering', group.slug)}
+                    >
+                      {group.title} <span aria-hidden="true">→</span>
+                    </a>
+                  </h3>
                   <p className={styles.serviceIntro}>{group.intro}</p>
                   <ul>
                     {group.services.map((service) => (
@@ -319,17 +331,20 @@ export default function EngineeringPage() {
                 Подготовьте исходные данные для инженерной оценки
               </h2>
               <p>
-                Здесь будет доступна передача ТЗ и запрос коммерческого
-                предложения. До подключения сервиса отправка файлов и заявок
-                отключена.
+                Подготовьте техническое задание и ознакомьтесь с интерфейсом
+                запроса по инженерным услугам.
               </p>
             </div>
             <div className={styles.requestAction}>
-              <button aria-describedby="engineering-request-status" disabled>
-                Запросить оценку
-              </button>
+              <a
+                className={styles.primaryLink}
+                href="/request-quote?kind=engineering"
+                aria-describedby="engineering-request-status"
+              >
+                Открыть форму запроса
+              </a>
               <p id="engineering-request-status">
-                Онлайн-заявка пока недоступна. Данные не отправляются.
+                Онлайн-отправка пока не включена для публичного сайта.
               </p>
             </div>
             <svg

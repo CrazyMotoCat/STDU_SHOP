@@ -1,6 +1,12 @@
 import type { components } from '@stdu/catalog-client/schema';
 import type { ApiResult, PublicProductQuery } from './api';
 import { demoProducts, demoCards, demoCategories } from './demo-products';
+import {
+  brandDirectorySize,
+  type BrandContext,
+  type DirectoryPage,
+  type PublicBrand,
+} from './directories';
 
 const meta = { requestId: '00000000-0000-4000-8000-00000000001b' };
 type CategoryList = components['schemas']['PublicCatalogCategoryListResponse'];
@@ -73,6 +79,26 @@ export function testSiteProducts(
         total: rows.length,
         totalPages: Math.max(1, Math.ceil(rows.length / pageSize)),
       },
+    },
+  };
+}
+
+// Test-site has just two static demo products. Never query external services.
+export function testSiteBrands(
+  context: BrandContext,
+  cursor?: string,
+): ApiResult<DirectoryPage<PublicBrand>> {
+  if (cursor) return { ok: false, kind: 'validation' };
+  const found = testSiteProducts({ ...context, pageSize: 24 });
+  if (!found.ok) return found;
+  const brands = new Map<string, PublicBrand>();
+  for (const { brand } of found.data.data)
+    if (brand) brands.set(brand.slug, brand);
+  return {
+    ok: true,
+    data: {
+      data: [...brands.values()],
+      meta: { ...meta, pageSize: brandDirectorySize, nextCursor: null },
     },
   };
 }

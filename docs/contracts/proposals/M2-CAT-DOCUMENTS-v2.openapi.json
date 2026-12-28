@@ -1,0 +1,3849 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "STDU SHOP · CAT-03 catalog documents V2 draft",
+    "version": "0.2.0-proposed",
+    "description": "Proposal only: separate exact immutable catalog PDF V2; historical R1-002/004/010D contracts unchanged. Owner approved scope/profile; exact freeze and runtime gates separate."
+  },
+  "x-status": "PROPOSED",
+  "x-v1-compatibility": [
+    "V1 without V2 bindings unchanged; V1 PUBLISH rejects nonempty new V2 bindings, explicit V2 command required",
+    "generic files never expose CATALOG_DOCUMENT purpose",
+    "no new auto grants, separate compat boundary before new rows or bindings"
+  ],
+  "paths": {
+    "/v2/staff/catalog/products/{productId}/document-files": {
+      "post": {
+        "operationId": "uploadCatalogDocument",
+        "summary": "uploadCatalogDocument",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/IdempotencyKey"
+          },
+          {
+            "$ref": "#/components/parameters/OriginHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfHeader"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read",
+          "catalog.products.documents.v2.write"
+        ],
+        "x-csrf": "STAFF_BOUND",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "202": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "413": {
+            "$ref": "#/components/responses/Error413"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadBody"
+              }
+            }
+          }
+        },
+        "x-audit": ["catalog.document.uploaded"]
+      },
+      "get": {
+        "operationId": "listCatalogDocumentAssets",
+        "summary": "listCatalogDocumentAssets",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read"
+        ],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/document-files/{assetId}/content": {
+      "get": {
+        "operationId": "downloadStaffCatalogDocument",
+        "summary": "downloadStaffCatalogDocument",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/AssetId"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read"
+        ],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Only exact verified authorized unchanged bytes. No ETag, 304, range partial or redirects. HEAD has no body.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"document-[0-9a-f-]{36}\\.pdf\"$"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20971520
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "x-denied-methods": {
+          "HEAD": {
+            "status": 405,
+            "responseBody": "none",
+            "no-store": true,
+            "reason": "No implicit Express HEAD handler may invoke GET or open storage; explicit deny route."
+          }
+        }
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/revisions/{revisionId}/documents": {
+      "get": {
+        "operationId": "listCatalogRevisionDocuments",
+        "summary": "listCatalogRevisionDocuments",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/RevisionId"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read"
+        ],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/draft-documents": {
+      "put": {
+        "operationId": "replaceCatalogDraftDocuments",
+        "summary": "replaceCatalogDraftDocuments",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/OriginHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfHeader"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read",
+          "catalog.products.documents.v2.write"
+        ],
+        "x-csrf": "STAFF_BOUND",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReplaceDraftBody"
+              }
+            }
+          }
+        },
+        "x-audit": ["catalog.document.draft_bound"]
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/review-documents": {
+      "post": {
+        "operationId": "publishCatalogRevisionWithDocuments",
+        "summary": "publishCatalogRevisionWithDocuments",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/OriginHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfHeader"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read",
+          "catalog.products.publish",
+          "catalog.products.documents.v2.approve"
+        ],
+        "x-csrf": "STAFF_BOUND",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MutationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishBody"
+              }
+            }
+          }
+        },
+        "x-audit": [
+          "catalog.product.reviewed",
+          "catalog.document.publication_attested"
+        ]
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/document-files/{assetId}/revoke": {
+      "post": {
+        "operationId": "revokeCatalogDocument",
+        "summary": "revokeCatalogDocument",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/AssetId"
+          },
+          {
+            "$ref": "#/components/parameters/OriginHeader"
+          },
+          {
+            "$ref": "#/components/parameters/CsrfHeader"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read",
+          "catalog.products.documents.v2.revoke"
+        ],
+        "x-csrf": "STAFF_BOUND",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevokeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
+          },
+          "415": {
+            "$ref": "#/components/responses/Error415"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeBody"
+              }
+            }
+          }
+        },
+        "x-audit": ["catalog.document.revoked"]
+      }
+    },
+    "/v2/staff/catalog/products/{productId}/document-audit": {
+      "get": {
+        "operationId": "listCatalogDocumentAudit",
+        "summary": "listCatalogDocumentAudit",
+        "tags": ["catalog-document-staff"],
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ProductId"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "$ref": "#/components/parameters/AuditLimit"
+          }
+        ],
+        "x-permissions": [
+          "catalog.products.read",
+          "catalog.products.documents.v2.read",
+          "audit.read"
+        ],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
+          "403": {
+            "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "$ref": "#/components/responses/Error503"
+          }
+        }
+      }
+    },
+    "/v2/public/catalog/products/{slug}/documents": {
+      "get": {
+        "operationId": "listPublicCatalogDocuments",
+        "summary": "listPublicCatalogDocuments",
+        "tags": ["catalog-document-public"],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          }
+        ],
+        "x-permissions": [],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Strict allowlisted JSON response.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "description": "Public dependency unavailable; no PDF bytes.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "x-error-codes": ["DEPENDENCY_UNAVAILABLE"],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError503"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v2/public/catalog/products/{slug}/documents/{publicDocumentId}/content": {
+      "get": {
+        "operationId": "downloadPublicCatalogDocument",
+        "summary": "downloadPublicCatalogDocument",
+        "tags": ["catalog-document-public"],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/PublicDocumentId"
+          }
+        ],
+        "x-permissions": [],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Only exact verified authorized unchanged bytes. No ETag, 304, range partial or redirects. HEAD has no body.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"document-[0-9a-f-]{36}\\.pdf\"$"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20971520
+                }
+              }
+            },
+            "content": {
+              "application/pdf": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/Error400"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
+          "500": {
+            "$ref": "#/components/responses/Error500"
+          },
+          "503": {
+            "description": "Public dependency unavailable; no PDF bytes.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "x-error-codes": ["DEPENDENCY_UNAVAILABLE"],
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicError503"
+                }
+              }
+            }
+          }
+        }
+      },
+      "head": {
+        "operationId": "headPublicCatalogDocument",
+        "summary": "headPublicCatalogDocument",
+        "tags": ["catalog-document-public"],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Slug"
+          },
+          {
+            "$ref": "#/components/parameters/PublicDocumentId"
+          }
+        ],
+        "x-permissions": [],
+        "x-csrf": "NONE",
+        "x-unknown-query-keys": "REJECT",
+        "responses": {
+          "200": {
+            "description": "Only exact verified authorized unchanged bytes. No ETag, 304, range partial or redirects. HEAD has no body.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string",
+                  "pattern": "^attachment; filename=\"document-[0-9a-f-]{36}\\.pdf\"$"
+                }
+              },
+              "Content-Length": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20971520
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/HeadError400"
+          },
+          "404": {
+            "$ref": "#/components/responses/HeadError404"
+          },
+          "500": {
+            "$ref": "#/components/responses/HeadError500"
+          },
+          "503": {
+            "description": "Public dependency unavailable. HEAD no body.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              },
+              "X-Content-Type-Options": {
+                "schema": {
+                  "type": "string",
+                  "const": "nosniff"
+                }
+              }
+            },
+            "x-error-codes": ["DEPENDENCY_UNAVAILABLE"]
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "staffCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-stdu_staff",
+        "description": "Exact frozen R1-002 opaque HttpOnly staff cookie. Explicit loopback uses stdu_staff_dev. Generated clients use credentials:include and never construct auth tokens."
+      }
+    },
+    "parameters": {
+      "OriginHeader": {
+        "name": "Origin",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uri"
+        },
+        "description": "Exact configured trusted origin; missing/null is rejected."
+      },
+      "CsrfHeader": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 43,
+          "maxLength": 43,
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "description": "STAFF-bound HMAC token; never a credential or logged value."
+      },
+      "ProductId": {
+        "in": "path",
+        "name": "productId",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "AssetId": {
+        "in": "path",
+        "name": "assetId",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "RevisionId": {
+        "in": "path",
+        "name": "revisionId",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "PublicDocumentId": {
+        "in": "path",
+        "name": "publicDocumentId",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "format": "uuid"
+        }
+      },
+      "Slug": {
+        "in": "path",
+        "name": "slug",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160,
+          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+        }
+      },
+      "IdempotencyKey": {
+        "name": "Idempotency-Key",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 128,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "description": "Canonical unpadded base64url strict JSON, bound to endpoint and product; no offset/total; exact createdAt microseconds and UUID descending."
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 24
+        }
+      },
+      "AuditLimit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50,
+          "default": 20
+        }
+      }
+    },
+    "responses": {
+      "Error400": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["VALIDATION_ERROR"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error400"
+            }
+          }
+        }
+      },
+      "Error401": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["AUTH_REQUIRED"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error401"
+            }
+          }
+        }
+      },
+      "Error403": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": [
+          "FORBIDDEN",
+          "PASSWORD_CHANGE_REQUIRED",
+          "CSRF_INVALID",
+          "ORIGIN_FORBIDDEN"
+        ],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error403"
+            }
+          }
+        }
+      },
+      "Error404": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["NOT_FOUND"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error404"
+            }
+          }
+        }
+      },
+      "Error409": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": [
+          "VERSION_CONFLICT",
+          "INVALID_STATE_TRANSITION",
+          "PUBLICATION_NOT_READY",
+          "IDEMPOTENCY_CONFLICT"
+        ],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error409"
+            }
+          }
+        }
+      },
+      "Error413": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["FILE_TOO_LARGE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error413"
+            }
+          }
+        }
+      },
+      "Error415": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["UNSUPPORTED_MEDIA_TYPE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error415"
+            }
+          }
+        }
+      },
+      "Error500": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["INTERNAL_ERROR"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error500"
+            }
+          }
+        }
+      },
+      "Error503": {
+        "description": "Safe errors; no PDF bytes, no private values.",
+        "x-error-codes": ["DEPENDENCY_UNAVAILABLE", "AUDIT_UNAVAILABLE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        },
+        "content": {
+          "application/json": {
+            "schema": {
+              "$ref": "#/components/schemas/Error503"
+            }
+          }
+        }
+      },
+      "HeadError400": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["VALIDATION_ERROR"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError401": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["AUTH_REQUIRED"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError403": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": [
+          "FORBIDDEN",
+          "PASSWORD_CHANGE_REQUIRED",
+          "CSRF_INVALID",
+          "ORIGIN_FORBIDDEN"
+        ],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError404": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["NOT_FOUND"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError409": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": [
+          "VERSION_CONFLICT",
+          "INVALID_STATE_TRANSITION",
+          "PUBLICATION_NOT_READY",
+          "IDEMPOTENCY_CONFLICT"
+        ],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError413": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["FILE_TOO_LARGE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError415": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["UNSUPPORTED_MEDIA_TYPE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError500": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["INTERNAL_ERROR"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      },
+      "HeadError503": {
+        "description": "Same status as GET; no body (HEAD).",
+        "x-error-codes": ["DEPENDENCY_UNAVAILABLE", "AUDIT_UNAVAILABLE"],
+        "headers": {
+          "X-Request-Id": {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "Cache-Control": {
+            "schema": {
+              "type": "string",
+              "const": "no-store"
+            }
+          },
+          "X-Content-Type-Options": {
+            "schema": {
+              "type": "string",
+              "const": "nosniff"
+            }
+          }
+        }
+      }
+    },
+    "schemas": {
+      "Meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId"],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PageMeta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "nextCursor"],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nextCursor": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 256,
+                "pattern": "^[A-Za-z0-9_-]+$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VALIDATION_ERROR",
+              "AUTH_REQUIRED",
+              "INVALID_CREDENTIALS",
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID",
+              "ORIGIN_FORBIDDEN",
+              "NOT_FOUND",
+              "EMAIL_IN_USE",
+              "LAST_ADMIN_REQUIRED",
+              "SELF_PRIVILEGE_CHANGE_FORBIDDEN",
+              "GRANT_CEILING_EXCEEDED",
+              "ROLE_IN_USE",
+              "VERSION_CONFLICT",
+              "INVALID_STATE_TRANSITION",
+              "ALREADY_AUTHENTICATED",
+              "RATE_LIMITED",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "AUDIT_UNAVAILABLE",
+              "DEPENDENCY_UNAVAILABLE",
+              "INTERNAL_ERROR",
+              "CURRENT_PASSWORD_INVALID",
+              "IDENTITY_CONFLICT",
+              "SLUG_CONFLICT",
+              "CATEGORY_CYCLE",
+              "CATEGORY_INACTIVE_PARENT",
+              "ATTRIBUTE_NOT_APPLICABLE",
+              "PUBLICATION_NOT_READY",
+              "REFERENCE_IN_USE",
+              "FILE_NOT_ACCESSIBLE",
+              "FILE_TOO_LARGE",
+              "IDEMPOTENCY_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "UploadBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["file", "sourceKind", "sourceRef", "publicationRightsRef"],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "Exactly one original PDF, 1..20971520 bytes; multipart unknown/duplicate parts forbidden."
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": ["OWNED", "AUTHORIZED_THIRD_PARTY"]
+          },
+          "sourceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "publicationRightsRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          }
+        }
+      },
+      "UploadReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assetId", "status"],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "const": "QUARANTINED"
+          }
+        }
+      },
+      "StaffAsset": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assetId",
+          "status",
+          "sourceKind",
+          "sourceRef",
+          "publicationRightsRef",
+          "uploadedAt",
+          "revokedAt"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUARANTINED",
+              "ELIGIBLE",
+              "REJECTED",
+              "UNAVAILABLE",
+              "REVOKED"
+            ],
+            "description": "Exact-byte admission only, not publication or rights availability; ELIGIBLE does not confer public access."
+          },
+          "sourceKind": {
+            "type": "string",
+            "enum": ["OWNED", "AUTHORIZED_THIRD_PARTY"]
+          },
+          "sourceRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "publicationRightsRef": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+          },
+          "uploadedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revokedAt": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "DraftItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assetId", "kind", "displayName", "sortOrder"],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["PASSPORT", "SCHEME", "CERTIFICATE"]
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Plain text, canonical trim, no control, markup, script or URL auto-link; server validates Unicode scalar values."
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "RevisionItem": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "assetId",
+          "kind",
+          "displayName",
+          "sortOrder",
+          "publicDocumentId",
+          "status",
+          "publicationRightsStatus",
+          "rightsValidUntil"
+        ],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["PASSPORT", "SCHEME", "CERTIFICATE"]
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Plain text, canonical trim, no control, markup, script or URL auto-link; server validates Unicode scalar values."
+          },
+          "sortOrder": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 2147483647
+          },
+          "publicDocumentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "QUARANTINED",
+              "ELIGIBLE",
+              "REJECTED",
+              "UNAVAILABLE",
+              "REVOKED"
+            ]
+          },
+          "publicationRightsStatus": {
+            "type": "string",
+            "enum": [
+              "NOT_ATTESTED",
+              "VALID_FINITE",
+              "VALID_PERPETUAL",
+              "EXPIRED",
+              "REVOKED"
+            ]
+          },
+          "rightsValidUntil": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReplaceDraftBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["expectedVersion", "baseRevisionId", "items"],
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "baseRevisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "items": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/DraftItem"
+            }
+          }
+        }
+      },
+      "RightsAttestation": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "assetId",
+              "confirmRights",
+              "rightsRef",
+              "confirmationRef",
+              "rightsTerm",
+              "rightsValidUntil"
+            ],
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "confirmRights": {
+                "type": "boolean",
+                "const": true
+              },
+              "rightsRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "confirmationRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "rightsTerm": {
+                "type": "string",
+                "const": "FINITE"
+              },
+              "rightsValidUntil": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "assetId",
+              "confirmRights",
+              "rightsRef",
+              "confirmationRef",
+              "rightsTerm",
+              "rightsValidUntil"
+            ],
+            "properties": {
+              "assetId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "confirmRights": {
+                "type": "boolean",
+                "const": true
+              },
+              "rightsRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "confirmationRef": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 240,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]*$"
+              },
+              "rightsTerm": {
+                "type": "string",
+                "const": "PERPETUAL"
+              },
+              "rightsValidUntil": {
+                "type": "null"
+              }
+            }
+          }
+        ]
+      },
+      "PublishBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "expectedVersion",
+          "revisionId",
+          "decision",
+          "attestations"
+        ],
+        "properties": {
+          "expectedVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "revisionId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "decision": {
+            "type": "string",
+            "const": "PUBLISH"
+          },
+          "attestations": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/RightsAttestation"
+            }
+          }
+        }
+      },
+      "MutationData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "RevokeBody": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["reason"],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000,
+            "description": "Trim canonical plain text; private only, audit stores digest not raw."
+          }
+        }
+      },
+      "RevokeReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["assetId", "status", "revokedAt"],
+        "properties": {
+          "assetId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "const": "REVOKED"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PublicDocument": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "kind", "displayName", "downloadPath"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["PASSPORT", "SCHEME", "CERTIFICATE"]
+          },
+          "displayName": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240,
+            "description": "Plain text, canonical trim, no control, markup, script or URL auto-link; server validates Unicode scalar values."
+          },
+          "downloadPath": {
+            "type": "string",
+            "pattern": "^/v2/public/catalog/products/[a-z0-9]+(?:-[a-z0-9]+)*/documents/[0-9a-f-]{36}/content$"
+          }
+        }
+      },
+      "AuditEntry": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.uploaded"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": ["QUARANTINED"]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "assetId",
+                  "sizeBytes",
+                  "sha256",
+                  "sourceKind"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "sizeBytes": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20971520
+                  },
+                  "sha256": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "sourceKind": {
+                    "type": "string",
+                    "enum": ["OWNED", "AUTHORIZED_THIRD_PARTY"]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.uploaded"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["DENIED", "FAILURE"]
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "FORBIDDEN",
+                  "PASSWORD_CHANGE_REQUIRED",
+                  "ORIGIN_FORBIDDEN",
+                  "CSRF_INVALID",
+                  "NOT_FOUND",
+                  "VALIDATION_ERROR",
+                  "VERSION_CONFLICT",
+                  "PUBLICATION_NOT_READY",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "IDEMPOTENCY_CONFLICT",
+                  "INVALID_STATE_TRANSITION",
+                  "DEPENDENCY_UNAVAILABLE",
+                  "INTERNAL_ERROR",
+                  "AUDIT_UNAVAILABLE",
+                  "STALE_LEASE"
+                ]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "OPERATOR"
+              },
+              "actorId": {
+                "type": "null"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.eligibility_finalized"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "const": "ELIGIBLE"
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "assetId",
+                  "attempt",
+                  "generation",
+                  "profileVersion",
+                  "result",
+                  "validUntil",
+                  "signatureFingerprint"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "profileVersion": {
+                    "type": "string",
+                    "const": "PDF-PASSIVE-1"
+                  },
+                  "result": {
+                    "type": "string",
+                    "const": "ELIGIBLE"
+                  },
+                  "validUntil": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "signatureFingerprint": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "OPERATOR"
+              },
+              "actorId": {
+                "type": "null"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.eligibility_finalized"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "const": "REJECTED"
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "assetId",
+                  "attempt",
+                  "generation",
+                  "profileVersion",
+                  "result",
+                  "validUntil",
+                  "signatureFingerprint"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "profileVersion": {
+                    "type": "string",
+                    "const": "PDF-PASSIVE-1"
+                  },
+                  "result": {
+                    "type": "string",
+                    "const": "REJECTED"
+                  },
+                  "validUntil": {
+                    "type": "null"
+                  },
+                  "signatureFingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "OPERATOR"
+              },
+              "actorId": {
+                "type": "null"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.eligibility_finalized"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "const": "ERROR"
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "assetId",
+                  "attempt",
+                  "generation",
+                  "profileVersion",
+                  "result",
+                  "validUntil",
+                  "signatureFingerprint"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "attempt": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 5
+                  },
+                  "generation": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "profileVersion": {
+                    "type": "string",
+                    "const": "PDF-PASSIVE-1"
+                  },
+                  "result": {
+                    "type": "string",
+                    "const": "ERROR"
+                  },
+                  "validUntil": {
+                    "type": "null"
+                  },
+                  "signatureFingerprint": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "OPERATOR"
+              },
+              "actorId": {
+                "type": "null"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.eligibility_finalized"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["DENIED", "FAILURE"]
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "FORBIDDEN",
+                  "PASSWORD_CHANGE_REQUIRED",
+                  "ORIGIN_FORBIDDEN",
+                  "CSRF_INVALID",
+                  "NOT_FOUND",
+                  "VALIDATION_ERROR",
+                  "VERSION_CONFLICT",
+                  "PUBLICATION_NOT_READY",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "IDEMPOTENCY_CONFLICT",
+                  "INVALID_STATE_TRANSITION",
+                  "DEPENDENCY_UNAVAILABLE",
+                  "INTERNAL_ERROR",
+                  "AUDIT_UNAVAILABLE",
+                  "STALE_LEASE"
+                ]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogProduct"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.draft_bound"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": ["DRAFT_REPLACED"]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "previousRevisionId",
+                  "revisionId",
+                  "version",
+                  "bindingCount"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "previousRevisionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "bindingCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogProduct"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.draft_bound"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["DENIED", "FAILURE"]
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "FORBIDDEN",
+                  "PASSWORD_CHANGE_REQUIRED",
+                  "ORIGIN_FORBIDDEN",
+                  "CSRF_INVALID",
+                  "NOT_FOUND",
+                  "VALIDATION_ERROR",
+                  "VERSION_CONFLICT",
+                  "PUBLICATION_NOT_READY",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "IDEMPOTENCY_CONFLICT",
+                  "INVALID_STATE_TRANSITION",
+                  "DEPENDENCY_UNAVAILABLE",
+                  "INTERNAL_ERROR",
+                  "AUDIT_UNAVAILABLE",
+                  "STALE_LEASE"
+                ]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogProduct"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.publication_attested"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": ["PUBLISHED"]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "productId",
+                  "revisionId",
+                  "version",
+                  "bindingCount",
+                  "attestationCount"
+                ],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "revisionId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 2147483647
+                  },
+                  "bindingCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  },
+                  "attestationCount": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 100
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogProduct"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.publication_attested"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["DENIED", "FAILURE"]
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "FORBIDDEN",
+                  "PASSWORD_CHANGE_REQUIRED",
+                  "ORIGIN_FORBIDDEN",
+                  "CSRF_INVALID",
+                  "NOT_FOUND",
+                  "VALIDATION_ERROR",
+                  "VERSION_CONFLICT",
+                  "PUBLICATION_NOT_READY",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "IDEMPOTENCY_CONFLICT",
+                  "INVALID_STATE_TRANSITION",
+                  "DEPENDENCY_UNAVAILABLE",
+                  "INTERNAL_ERROR",
+                  "AUDIT_UNAVAILABLE",
+                  "STALE_LEASE"
+                ]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.revoked"
+              },
+              "outcome": {
+                "type": "string",
+                "const": "SUCCESS"
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": ["REVOKED"]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["productId", "assetId", "reasonHash", "revokedAt"],
+                "properties": {
+                  "productId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "assetId": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "reasonHash": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{64}$"
+                  },
+                  "revokedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "eventId",
+              "occurredAt",
+              "actorKind",
+              "actorId",
+              "requestId",
+              "entityType",
+              "entityId",
+              "action",
+              "outcome",
+              "reasonCode",
+              "changes"
+            ],
+            "properties": {
+              "eventId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "occurredAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "actorKind": {
+                "type": "string",
+                "const": "STAFF"
+              },
+              "actorId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "entityType": {
+                "type": "string",
+                "const": "CatalogDocumentAsset"
+              },
+              "entityId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "action": {
+                "type": "string",
+                "const": "catalog.document.revoked"
+              },
+              "outcome": {
+                "type": "string",
+                "enum": ["DENIED", "FAILURE"]
+              },
+              "reasonCode": {
+                "type": "string",
+                "enum": [
+                  "AUTH_REQUIRED",
+                  "FORBIDDEN",
+                  "PASSWORD_CHANGE_REQUIRED",
+                  "ORIGIN_FORBIDDEN",
+                  "CSRF_INVALID",
+                  "NOT_FOUND",
+                  "VALIDATION_ERROR",
+                  "VERSION_CONFLICT",
+                  "PUBLICATION_NOT_READY",
+                  "FILE_TOO_LARGE",
+                  "UNSUPPORTED_MEDIA_TYPE",
+                  "IDEMPOTENCY_CONFLICT",
+                  "INVALID_STATE_TRANSITION",
+                  "DEPENDENCY_UNAVAILABLE",
+                  "INTERNAL_ERROR",
+                  "AUDIT_UNAVAILABLE",
+                  "STALE_LEASE"
+                ]
+              },
+              "changes": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        ]
+      },
+      "UploadResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/UploadReceipt"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "AssetListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/StaffAsset"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "RevisionListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/RevisionItem"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "MutationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/MutationData"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "RevokeResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/RevokeReceipt"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "PublicListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/PublicDocument"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "AuditListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "minItems": 0,
+            "maxItems": 50,
+            "items": {
+              "$ref": "#/components/schemas/AuditEntry"
+            }
+          },
+          "meta": {
+            "$ref": "#/components/schemas/PageMeta"
+          }
+        }
+      },
+      "Error400": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["VALIDATION_ERROR"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error401": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["AUTH_REQUIRED"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error403": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID",
+              "ORIGIN_FORBIDDEN"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error404": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["NOT_FOUND"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error409": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VERSION_CONFLICT",
+              "INVALID_STATE_TRANSITION",
+              "PUBLICATION_NOT_READY",
+              "IDEMPOTENCY_CONFLICT"
+            ]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error413": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["FILE_TOO_LARGE"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error415": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["UNSUPPORTED_MEDIA_TYPE"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error500": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["INTERNAL_ERROR"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "Error503": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["DEPENDENCY_UNAVAILABLE", "AUDIT_UNAVAILABLE"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      },
+      "PublicError503": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["DEPENDENCY_UNAVAILABLE"]
+          },
+          "message": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 240
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 100
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

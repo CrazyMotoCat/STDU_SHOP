@@ -104,3 +104,14 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.rows {
+  max-height: min(65vh, 44rem);
+  overflow: auto;
+  padding: 0.2rem;
+}
+@media (max-width: 850px) {
+  .rows {
+    max-height: 14rem;
+  }
+}

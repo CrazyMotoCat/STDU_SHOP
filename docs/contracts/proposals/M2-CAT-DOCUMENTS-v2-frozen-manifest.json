@@ -1,0 +1,33 @@
+{
+  "status": "FROZEN",
+  "version": "0.2.0",
+  "approvedSourceHead": "9c64be2ea0405783ab16c7f5e5729af6a6e4e8c1",
+  "approvedSourceTree": "21b4141f87ee2a629076def92b5c6280805a582c",
+  "baseMain": "244b7fb404fa0434d19be5cd619c6640b6333cfe",
+  "ownerApprovalAt": "2026-12-27T12:46:21Z",
+  "ownerApproval": "Утвердить договор и реализовать",
+  "scope": "Isolated PASSPORT-first implementation and synthetic testing only; no real documents, rights grants, production migrations, deployment or publication",
+  "runtimeGate": "NOT_EXECUTED",
+  "algorithm": "SHA-256 raw bytes",
+  "approvedFiles": {
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-draft.1.md": "322f0389a207d329af9daaac1e49ad4bf52b11cc93cc6136171a6cfb1a11b52e",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-draft.2.md": "f13df2701db6985f4675c0b6cffe196414b75b9f6efe6e318445a80f8c8aa8f4",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-admission-profile.json": "f97a5f7e83a253f98a2f5a844ece646b983b24f6c9cc04d3c3596e49e8af52de",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-candidate-manifest.json": "d001aabedc781db79a0a9647ca481d86b1f796b213ff4742a15a2c66658bc5b9",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-data-model.json": "19e5d8c8fa93d056af45a2ebf791a55664f8384b455aace7b7be0c9a4c9ef9b0",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json": "6d270bd94528ac3a2297672f568dc7c810bf743019cf53f87d807514b9dddf6c",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-test-matrix.md": "2269a666cf9b09108c392c520ee92c1486855e6a2aac37107f67839534816941",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-trial.md": "d6b19c19f955954cc89c1c81e9dad526be7e85d385ee450774ce4144d221e6fc",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2.openapi.json": "279c2a6c6b57d3c4addb93c27d9c506a51146a307099d24d091b5313a1b7481e",
+    "docs/contracts/proposals/check-M2-CAT-DOCUMENTS-v2.mjs": "d2af54b64f08538786d7f026e3fd2ad05c5eb4275ae295f5f7334b6f99d24d65",
+    "docs/contracts/proposals/check-M2-CAT-DOCUMENTS-v2.test.mjs": "1ec99503d009daac04cbcd1b1fdcd94cdcbca8c7315d36cb21d916f91fe54a70"
+  },
+  "supplement": {
+    "file": "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-freeze.md",
+    "sha256": "efebe6bab0373cf4637fbbc42c1f2223fff5ae2f881a03b1b8cd935280f9f607",
+    "exploratoryProtocolOnly": true,
+    "tcpPositiveResultSha256": "20870218ace4bf6c4226f9dad43c93ea80cd0e452be38ef967478d2414286436",
+    "tcpNegativeResultSha256": "b3f0514c95b3cecc0ee94087ba16a60ecb4d1ba8a8f557a7c0c64af1345b30b8",
+    "fullWorkerGatePassed": false
+  }
+}

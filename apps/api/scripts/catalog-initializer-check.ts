@@ -11,6 +11,11 @@ import {
   CATALOG_PERMISSION_CODES,
   assertAdminInvariants,
 } from '../src/permissions/policy.js';
+import {
+  assertCat03PermissionRegistration,
+  cat03PermissionCodes,
+  cat03PermissionRows,
+} from './cat03-permission-migration-check.mjs';
 
 const apiRoot = process.cwd();
 const repoRoot = resolve(apiRoot, '../..');
@@ -144,6 +149,55 @@ async function main() {
       'VALIDATION_ERROR',
     );
 
+    // This harness runs only on the owned fresh migration database. Recognize
+    // exact applied A/B ledger entries, not a prefix or the presence of rows.
+    const phases = await db.$queryRaw<{ a: boolean; b: boolean }[]>`
+      SELECT EXISTS(SELECT 1 FROM _prisma_migrations WHERE migration_name='20261227160000_cat03_compat_floor' AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS a,
+             EXISTS(SELECT 1 FROM _prisma_migrations WHERE migration_name='20261227161000_cat03_document_domain' AND finished_at IS NOT NULL AND rolled_back_at IS NULL) AS b
+    `;
+    const phase = phases[0];
+    assert(
+      phase?.a,
+      'CAT-03 acceptance requires the exact applied Stage A migration.',
+    );
+    const v2Rows = () =>
+      db.permission.findMany({
+        where: { code: { in: [...cat03PermissionCodes] } },
+        select: { id: true, code: true, description: true },
+        orderBy: { code: 'asc' },
+      });
+    const v2Grants = () =>
+      db.rolePermission.findMany({
+        where: { permission: { code: { in: [...cat03PermissionCodes] } } },
+        select: { roleId: true, permissionId: true },
+        orderBy: [{ roleId: 'asc' }, { permissionId: 'asc' }],
+      });
+    if (phase.b) {
+      assertCat03PermissionRegistration(
+        await v2Rows(),
+        'CAT-03 B initializer fixture',
+      );
+    } else {
+      assert.deepEqual(
+        await v2Rows(),
+        [],
+        'Stage A must not register V2 permissions.',
+      );
+    }
+    assert.deepEqual(
+      await v2Grants(),
+      [],
+      'Migration must not grant V2 permissions.',
+    );
+
+    const initArgs = [
+      '--target-user-id',
+      targetId,
+      '--owner-approval-ref',
+      'R1-004B-TEST',
+      '--operator',
+      'r1-004b-test',
+    ];
     const futurePermissionId = randomUUID();
     await db.permission.create({
       data: {
@@ -162,6 +216,116 @@ async function main() {
       'DEPENDENCY_UNAVAILABLE',
     );
     await db.permission.delete({ where: { id: futurePermissionId } });
+
+    const unknownV2Id = randomUUID();
+    await db.permission.create({
+      data: {
+        id: unknownV2Id,
+        code: 'catalog.products.documents.v2.future',
+        description: 'Synthetic unexpected permission.',
+      },
+    });
+    try {
+      await expectFailure(initArgs, 'DEPENDENCY_UNAVAILABLE');
+    } finally {
+      await db.permission.delete({ where: { id: unknownV2Id } });
+    }
+
+    // Exact approved partition may be absent only at A; a partial set is
+    // never accepted. B also rejects incorrect physical registration pins.
+    const v2Pin = cat03PermissionRows[0];
+    assert(v2Pin);
+    if (phase.b) {
+      const row = await db.permission.findUniqueOrThrow({
+        where: { id: v2Pin.id },
+      });
+      await db.permission.delete({ where: { id: row.id } });
+      try {
+        await expectFailure(initArgs, 'DEPENDENCY_UNAVAILABLE');
+      } finally {
+        await db.permission.create({ data: row });
+      }
+      const wrongId = randomUUID();
+      await db.permission.update({
+        where: { id: row.id },
+        data: { id: wrongId },
+      });
+      try {
+        await expectFailure(initArgs, 'DEPENDENCY_UNAVAILABLE');
+      } finally {
+        await db.permission.update({
+          where: { id: wrongId },
+          data: { id: row.id },
+        });
+      }
+      await db.permission.update({
+        where: { id: row.id },
+        data: { description: 'Synthetic invalid description.' },
+      });
+      try {
+        await expectFailure(initArgs, 'DEPENDENCY_UNAVAILABLE');
+      } finally {
+        await db.permission.update({
+          where: { id: row.id },
+          data: { description: row.description },
+        });
+      }
+      assertCat03PermissionRegistration(
+        await v2Rows(),
+        'Restored CAT-03 B fixture',
+      );
+    } else {
+      await db.permission.create({ data: { ...v2Pin } });
+      try {
+        await expectFailure(initArgs, 'DEPENDENCY_UNAVAILABLE');
+      } finally {
+        await db.permission.delete({ where: { id: v2Pin.id } });
+      }
+      assert.deepEqual(await v2Rows(), []);
+    }
+    assert.deepEqual(
+      await v2Grants(),
+      [],
+      'Failed registry checks must not grant V2 permissions.',
+    );
+    assert.equal(
+      await db.role.count({
+        where: { code: { startsWith: 'catalog-bootstrap-' } },
+      }),
+      0,
+      'Failed registry checks must not create V1 roles.',
+    );
+
+    // A separate synthetic V2 role must not block V1 initialization or be
+    // inherited by the V1 target. Direct owner writes are fixture-only,
+    // never execution of the approved V2 initializer against real data.
+    const v2Role = phase.b
+      ? await db.role.create({
+          data: {
+            id: randomUUID(),
+            code: `cat03-test-v2-${emailTag}`,
+            name: 'Isolated V2 grant fixture',
+            state: 'ACTIVE',
+          },
+        })
+      : null;
+    if (v2Role) {
+      await db.rolePermission.createMany({
+        data: cat03PermissionRows.map(({ id }) => ({
+          roleId: v2Role.id,
+          permissionId: id,
+        })),
+      });
+      await db.userRole.create({
+        data: { roleId: v2Role.id, staffUserId: ineligibleId },
+      });
+    }
+    const v2GrantsBefore = await v2Grants();
+    assert.equal(v2GrantsBefore.length, phase.b ? 4 : 0);
+    const v2AssignmentsBefore = v2Role
+      ? await db.userRole.findMany({ where: { roleId: v2Role.id } })
+      : [];
+    if (v2Role) assert.equal(v2AssignmentsBefore.length, 1);
 
     await db.$executeRawUnsafe(`CREATE FUNCTION fail_catalog_initializer_audit() RETURNS trigger AS $$
       BEGIN
@@ -207,14 +371,6 @@ async function main() {
       'User assignment must roll back when success audit fails.',
     );
 
-    const initArgs = [
-      '--target-user-id',
-      targetId,
-      '--owner-approval-ref',
-      'R1-004B-TEST',
-      '--operator',
-      'r1-004b-test',
-    ];
     const concurrent = await Promise.all([cli(initArgs), cli(initArgs)]);
     assert(concurrent.every((result) => !result.timedOut));
     assert.deepEqual(
@@ -266,6 +422,31 @@ async function main() {
     const targetPermissions = rows.map(({ code }) => code);
     for (const code of CATALOG_PERMISSION_CODES)
       assert(targetPermissions.includes(code));
+    assert(
+      !targetPermissions.some((code) => cat03PermissionCodes.includes(code)),
+    );
+    assert.deepEqual(
+      await v2Grants(),
+      v2GrantsBefore,
+      'V1 initialization must preserve and never add or inherit V2 grants.',
+    );
+    if (v2Role) {
+      assert.deepEqual(
+        await db.userRole.findMany({ where: { roleId: v2Role.id } }),
+        v2AssignmentsBefore,
+      );
+      assert.deepEqual(
+        await db.role.findUnique({ where: { id: v2Role.id } }),
+        v2Role,
+      );
+      assertCat03PermissionRegistration(
+        await v2Rows(),
+        'Final CAT-03 B fixture',
+      );
+    }
+    console.log(
+      `PASS CAT-03 ${phase.b ? 'B exact four: unknown/partial/wrong pins rejected; separate V2 grants preserved' : 'A no V2 registration: unknown/partial rejected'}; V1 grants exactly 12 only.`,
+    );
     await assertAdminInvariants(db as never);
 
     const outcomes = await db.auditEvent.findMany({

@@ -1,0 +1,49 @@
+{
+  "status": "FROZEN",
+  "version": "1.0.0",
+  "extends": "R1-002 and additive registries without changing prior artifact bytes.",
+  "permissions": {
+    "content.pages.read": "Read page list/detail and exact saved draft preview. No mutation, no audit without audit.read.",
+    "content.pages.write": "Create and save an immutable draft; requires content.pages.read. No publication/withdrawal.",
+    "content.pages.publish": "Explicitly publish/withdraw; requires content.pages.read and exact version/pointer. No write permission implied."
+  },
+  "actionRequirements": {
+    "listPublicContent": [],
+    "getPublicContent": [],
+    "listContentPages": ["content.pages.read"],
+    "createContentPage": ["content.pages.read", "content.pages.write"],
+    "getContentPage": ["content.pages.read"],
+    "saveContentDraft": ["content.pages.read", "content.pages.write"],
+    "previewContentDraft": ["content.pages.read"],
+    "publishContentPage": ["content.pages.read", "content.pages.publish"],
+    "withdrawContentPage": ["content.pages.read", "content.pages.publish"]
+  },
+  "conditionalRequirements": {
+    "getContentPage?history=AUDIT": ["content.pages.read", "audit.read"]
+  },
+  "defaultDeny": true,
+  "automaticRoleGrants": false,
+  "changesFrozenProtectedAdminSet": false,
+  "roleNameAuthority": false,
+  "initialization": {
+    "method": "Explicit offline one-time owner-approved CLI only; never app startup/migration/HTTP.",
+    "targetRequiredPermissions": [
+      "staff.roles.read",
+      "staff.roles.write",
+      "staff.roles.permissions.write",
+      "staff.roles.assign"
+    ],
+    "grantExactly": [
+      "content.pages.read",
+      "content.pages.write",
+      "content.pages.publish"
+    ],
+    "target": "One explicitly approved eligible ACTIVE usable staff UUID and independently verified deployment ref + direct authenticated endpoint + database name + runtime role, fail closed if ambiguous or mismatched; no role-name/admin bypass.",
+    "successAudit": "content.permissions.initialized",
+    "authVersionInvalidation": true,
+    "revokeSessions": "ROLE_ASSIGNED",
+    "liveInvocationAuthorized": false,
+    "requiresReadCompatibilityFloor": true
+  },
+  "privateAudit": "Content audit via detail history=AUDIT only; legacy audit excludes only exact new action codes at SQL WHERE before pagination; no raw private refs in generic audit."
+}

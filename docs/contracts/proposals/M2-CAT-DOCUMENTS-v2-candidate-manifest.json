@@ -1,0 +1,23 @@
+{
+  "status": "PROPOSED",
+  "sourceHead": "76c654a5d3c990e209e2af4d6ecb809e3a441182",
+  "baseMain": "244b7fb404fa0434d19be5cd619c6640b6333cfe",
+  "ownerDecisions": [
+    "scope: separate PASSPORT, OWNED and AUTHORIZED_THIRD_PARTY with rights, 20 MiB, four distinct permissions",
+    "strict passive profile plus single-step V2 release, immutable bytes, 24-hour admission/recheck without automatic publication, unified CAT DOCUMENT purpose"
+  ],
+  "runtimeImplemented": false,
+  "admissionProtocolPassed": false,
+  "algorithm": "SHA-256 raw bytes",
+  "candidateFiles": {
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-draft.2.md": "f13df2701db6985f4675c0b6cffe196414b75b9f6efe6e318445a80f8c8aa8f4",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-admission-profile.json": "f97a5f7e83a253f98a2f5a844ece646b983b24f6c9cc04d3c3596e49e8af52de",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-data-model.json": "19e5d8c8fa93d056af45a2ebf791a55664f8384b455aace7b7be0c9a4c9ef9b0",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-rbac-audit.json": "6d270bd94528ac3a2297672f568dc7c810bf743019cf53f87d807514b9dddf6c",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-test-matrix.md": "2269a666cf9b09108c392c520ee92c1486855e6a2aac37107f67839534816941",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2-trial.md": "d6b19c19f955954cc89c1c81e9dad526be7e85d385ee450774ce4144d221e6fc",
+    "docs/contracts/proposals/M2-CAT-DOCUMENTS-v2.openapi.json": "279c2a6c6b57d3c4addb93c27d9c506a51146a307099d24d091b5313a1b7481e",
+    "docs/contracts/proposals/check-M2-CAT-DOCUMENTS-v2.mjs": "d2af54b64f08538786d7f026e3fd2ad05c5eb4275ae295f5f7334b6f99d24d65",
+    "docs/contracts/proposals/check-M2-CAT-DOCUMENTS-v2.test.mjs": "1ec99503d009daac04cbcd1b1fdcd94cdcbca8c7315d36cb21d916f91fe54a70"
+  }
+}

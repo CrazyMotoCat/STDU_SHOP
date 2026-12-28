@@ -1,3 +1,4 @@
+import { isCat03Upload } from '../catalog-document/ingress.js';
 import {
   CanActivate,
   ExecutionContext,
@@ -197,12 +198,16 @@ export class CsrfGuard implements CanActivate {
     const contentType = rawContentType?.split(';')[0]?.trim().toLowerCase();
     const catalogImportUpload =
       method === 'POST' && request.path === '/v1/staff/catalog/imports';
+    const cat03Upload = method === 'POST' && isCat03Upload(request.path);
     const permitsEmptyContentType =
       method === 'DELETE' || request.path === '/v1/staff/auth/logout';
     if (
       (!permitsEmptyContentType || rawContentType !== undefined) &&
       contentType !== 'application/json' &&
-      !(catalogImportUpload && contentType === 'multipart/form-data')
+      !(
+        (catalogImportUpload || cat03Upload) &&
+        contentType === 'multipart/form-data'
+      )
     )
       throw new StaffError('UNSUPPORTED_MEDIA_TYPE');
     if (isLogin) {

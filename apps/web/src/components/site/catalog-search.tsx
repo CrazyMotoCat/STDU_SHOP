@@ -1,6 +1,12 @@
 import { SearchInput } from '../ui/primitives';
 
-export function CatalogSearch({ label }: { label: string }) {
+export function CatalogSearch({
+  label,
+  placeholder = 'Поиск в каталоге',
+}: {
+  label: string;
+  placeholder?: string;
+}) {
   return (
     <form
       action="/catalog"
@@ -14,7 +20,7 @@ export function CatalogSearch({ label }: { label: string }) {
         label={label}
         maxLength={128}
         name="q"
-        placeholder="Поиск в каталоге"
+        placeholder={placeholder}
       />
       <button
         aria-label="Найти в каталоге"

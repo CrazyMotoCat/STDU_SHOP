@@ -1,0 +1,210 @@
+{
+  "status": "PROPOSED",
+  "version": "0.2.0",
+  "baseMain": "244b7fb404fa0434d19be5cd619c6640b6333cfe",
+  "approvedScopeProposal": "76c654a5d3c990e209e2af4d6ecb809e3a441182",
+  "sqlTypes": {
+    "id": "uuid NOT NULL",
+    "instant": "timestamptz(6); finite UTC instant",
+    "digest": "bytea CHECK octet_length=32",
+    "version": "integer CHECK 1..2147483647"
+  },
+  "compatibility": {
+    "FileObject.purpose": "text NOT NULL DEFAULT 'LEGACY' CHECK IN ('LEGACY','CATALOG_DOCUMENT'), immutable; legacy rows unchanged in behavior",
+    "FileVersion": "one version number 1 for each dedicated CAT DOC object, private, immutable, safetyState UNCHECKED, mime application/pdf, size 1..20971520",
+    "typedNamespace": "catalog-document-quarantine; exact immutable storage key internal only",
+    "legacyGuards": [
+      "staff/service getFileMetadata LEGACY filter before lookup/versions",
+      "catalog fileAccessible LEGACY predicate",
+      "SQL product_media, product_document_version, file_link, catalog_import_run purpose guards",
+      "legacy V1 publish veto only if nonempty V2 bindings",
+      "same-product next revision clone V2; new-product copy none",
+      "old staff enum/client reader floor before new registered codes",
+      "exact new audit action exclusion before legacy cursor and limit"
+    ],
+    "rolloutFloor": "All compatible readers/writers/clients/replicas/jobs/rollback candidates verified before new purpose rows, permissions, audit events or V2 bindings. Old frozen contracts not rewritten. No production authorization."
+  },
+  "entities": {
+    "CatalogDocumentAsset": {
+      "columns": {
+        "id": "uuid PK",
+        "productId": "uuid FK CatalogProduct RESTRICT",
+        "fileObjectId": "uuid FK FileObject RESTRICT, UNIQUE",
+        "fileVersionId": "uuid UNIQUE",
+        "sourceKind": "OWNED|AUTHORIZED_THIRD_PARTY",
+        "sourceRef": "opaque 1..240 ASCII",
+        "publicationRightsRef": "opaque 1..240 ASCII",
+        "uploadedBy": "uuid FK StaffUser RESTRICT",
+        "createdAt": "instant DB clock",
+        "revokedAt": "nullable instant",
+        "revokedBy": "nullable uuid FK StaffUser",
+        "revokeReason": "nullable text 1..1000",
+        "currentEligibilityId": "nullable uuid FK same asset result"
+      },
+      "constraints": [
+        "UNIQUE(id,productId), UNIQUE(id,fileVersionId)",
+        "composite FK(fileVersionId,fileObjectId) FileVersion unique(id,fileObjectId) RESTRICT, exact purpose PRIVATE CAT DOC only",
+        "revocation fields all null or all non-null, terminal null→non-null only",
+        "identity/source/proof/file/upload metadata immutable; no DELETE; no transfer between products",
+        "currentEligibilityId belongs to the same asset/file version; update only by authorized finalize",
+        "existing actor/user/session locks first per identity order, then domain root and asset; worker without staff actor starts root"
+      ]
+    },
+    "CatalogDocumentUploadCommand": {
+      "columns": {
+        "id": "uuid PK",
+        "actorId": "uuid FK StaffUser",
+        "key": "ASCII 16..128",
+        "operation": "UPLOAD_DOCUMENT",
+        "productId": "uuid",
+        "fingerprint": "digest",
+        "assetId": "uuid",
+        "createdAt": "instant"
+      },
+      "constraints": [
+        "UNIQUE(actorId,operation,key)",
+        "composite FK(assetId,productId) Asset",
+        "immutable successful idempotency receipt, no DELETE",
+        "fingerprint SHA256 canonical UTF8 JSON array [productId, sha256hex, sizeBytes, sourceKind, sourceRef, publicationRightsRef] exact normalized representation, omit multipart boundary/filename",
+        "same key+fingerprint replay; any product/bytes/metadata mismatch 409"
+      ]
+    },
+    "CatalogDocumentScanJob": {
+      "columns": {
+        "id": "uuid PK",
+        "assetId": "uuid UNIQUE FK",
+        "productId": "uuid",
+        "fileVersionId": "uuid",
+        "sourceSha256": "digest",
+        "sourceSizeBytes": "bigint 1..20971520",
+        "status": "PENDING|LEASED|RETRY_WAIT|COMPLETE|STOPPED",
+        "version": "version",
+        "attemptCount": "integer 0..5 for current generation",
+        "generation": "integer 1..2147483647",
+        "availableAt": "instant",
+        "leaseTokenHash": "nullable digest",
+        "leaseExpiresAt": "nullable instant",
+        "createdAt": "instant",
+        "updatedAt": "instant",
+        "lastEligibilityId": "nullable uuid"
+      },
+      "constraints": [
+        "exact immutable source descriptor matches FileVersion; composite asset/version and same product FKs",
+        "lease pair non-null iff LEASED; one active attempt per asset, CAS generation+version+leaseHash expiry DB clock",
+        "index(status,availableAt,id), index(status,leaseExpiresAt,id)",
+        "lease 240s, scan deadline 180s, no renewal; retry up to 5 at 1/5/15/30 minutes, STOPPED after exhaustion; no guest-triggered retry",
+        "security-only auto-renew only previous ELIGIBLE exact unchanged asset before TTL/new approved profile, never after STOPPED or REJECTED or revocation; no automatic retry beyond five per generation; explicit separate owner-authorized recovery or new asset required",
+        "revoked asset terminal STOPPED, no eligible finalize after revocation/expired stale lease",
+        "lastEligibilityId composite FK same job/asset/file/generation; reset NULL at new generation, previous asset.currentEligibilityId may remain only within previously confirmed validUntil/current policy/healthy readiness/no subsequent final negative"
+      ]
+    },
+    "CatalogDocumentEligibility": {
+      "columns": {
+        "id": "uuid PK",
+        "assetId": "uuid",
+        "productId": "uuid",
+        "fileVersionId": "uuid",
+        "jobId": "uuid",
+        "generation": "integer",
+        "attempt": "integer 1..5",
+        "sha256": "digest",
+        "sizeBytes": "bigint 1..20971520",
+        "profileVersion": "PDF-PASSIVE-1",
+        "verdict": "ELIGIBLE|REJECTED|ERROR",
+        "reason": "STRUCTURAL_AND_AV_OK|STRUCTURE_INVALID|UNSUPPORTED_FEATURE|ENCRYPTED|MALWARE_FOUND|PARSER_UNAVAILABLE|PARSER_RESOURCE_LIMIT|AV_UNAVAILABLE|AV_INCOMPLETE|SIGNATURE_STALE|BYTE_INTEGRITY_MISMATCH|POLICY_INACTIVE",
+        "parserVersion": "nullable text allowlist",
+        "qpdfVersion": "nullable text allowlist",
+        "avVersion": "nullable text allowlist",
+        "signatureSetFingerprint": "nullable digest",
+        "signatureDbDate": "nullable instant",
+        "checkedAt": "instant DB clock",
+        "validUntil": "nullable instant",
+        "requestId": "uuid"
+      },
+      "constraints": [
+        "UNIQUE(jobId,generation,attempt); UNIQUE(id,assetId,fileVersionId)",
+        "exact same asset/product/file/version and job FK",
+        "descriptor digest/size match immutable version",
+        "append-only, no UPDATE/DELETE",
+        "ELIGIBLE requires exact parser and AV version, all provenance present, validUntil > checkedAt and <= min(checkedAt+24h,signatureDbDate+24h), complete structural and AV result on same verified bytes, current active policy",
+        "REJECTED/ERROR validUntil NULL; no positive fallback",
+        "atomically insert result/audit and update job/pointer using lease CAS",
+        "verdict reason exact: ELIGIBLE only STRUCTURAL_AND_AV_OK; REJECTED only STRUCTURE_INVALID/UNSUPPORTED_FEATURE/ENCRYPTED/MALWARE_FOUND; ERROR remaining finite reasons. STALE_LEASE denial only; never persist eligibility result or change pointer from stale generation/lease."
+      ]
+    },
+    "CatalogRevisionDocument": {
+      "columns": {
+        "publicDocumentId": "uuid v4 PK random per revision",
+        "productId": "uuid",
+        "productRevisionId": "uuid",
+        "assetId": "uuid",
+        "kind": "PASSPORT|SCHEME|CERTIFICATE",
+        "displayName": "strict plain text 1..240",
+        "sortOrder": "integer 0..2147483647",
+        "createdBy": "uuid FK StaffUser",
+        "createdAt": "instant"
+      },
+      "constraints": [
+        "composite productRevisionId/productId same-product FK to CatalogProductRevision, assetId/productId FK to Asset",
+        "UNIQUE(productRevisionId,assetId), UNIQUE(productRevisionId,sortOrder), UNIQUE(publicDocumentId,productId,productRevisionId,assetId)",
+        "max100 enforced under root lock",
+        "immutable row; no UPDATE/DELETE; same-product clone creates new id; new product clone none; V1 set unchanged",
+        "only new editable revision insert, old snapshots retained"
+      ]
+    },
+    "CatalogDocumentPublicationAttestation": {
+      "columns": {
+        "id": "uuid PK",
+        "publicDocumentId": "uuid",
+        "productId": "uuid",
+        "productRevisionId": "uuid",
+        "assetId": "uuid",
+        "eligibilityId": "uuid",
+        "rightsRef": "opaque ASCII 1..240",
+        "confirmationRef": "opaque ASCII 1..240",
+        "rightsTerm": "FINITE|PERPETUAL",
+        "rightsValidUntil": "nullable instant",
+        "actorId": "uuid FK StaffUser",
+        "decidedAt": "instant",
+        "requestId": "uuid",
+        "productVersion": "version"
+      },
+      "constraints": [
+        "UNIQUE(publicDocumentId), same exact binding composite FK, same asset eligibility FK",
+        "FINITE requires future validUntil at decision, PERPETUAL requires NULL and explicit confirmationRef; source rightsRef matches immutable asset declared evidence",
+        "immutable attestation on exact successful V2 PUBLISH only",
+        "every bound document of current published revision has exact attestation; complete set checked with deferred constraint, new publish audit/root pointer/revision and attestations atomic",
+        "never transfer attestation to new revision/other product; old ID not served",
+        "audit match exact SUCCESS action catalog.document.publication_attested + catalog.product.reviewed, product/revision/version/actor/requestId, not requestId alone; one success per exact version and required attestation set"
+      ]
+    },
+    "CatalogDocumentPolicyReadiness": {
+      "columns": {
+        "profileVersion": "PDF-PASSIVE-1 PK",
+        "active": "boolean",
+        "engineVersion": "text allowlist",
+        "signatureSetFingerprint": "nullable digest",
+        "signatureDbDate": "nullable instant",
+        "observedAt": "instant",
+        "readyUntil": "nullable instant"
+      },
+      "constraints": [
+        "ready lease <= min(observedAt+5min,signatureDbDate+24h)",
+        "missing/expired/unknown/error readiness fail closed; no guest-triggered AV",
+        "separate privileged worker may only update readiness through exact procedures; activate policy via explicitly approved deployment config, no user route",
+        "policy change invalidates prior eligibility"
+      ]
+    }
+  },
+  "privileges": {
+    "runtime": "SELECT only necessary exact tables; typed INSERT/UPDATE for domain commands, no DELETE, no rewrite immutable snapshots; existing roles unchanged",
+    "scannerWorker": "dedicated DB identity procedures claim/finalize/readiness only; no generic business table writes/private storage volume; private lease API",
+    "initialization": "offline other existing admin invariants + exact one-time owner-approved target; no auto grants"
+  },
+  "concurrency": [
+    "existing staff actor/user/session locks first per identity order; domain roots sorted UUID then fresh read, active refs SHARE, assets sorted UUID, policy/job; final session revalidation after blocking operations using existing locked actor, no inverted new locks; worker no staff actor starts root",
+    "published current pointer and asset/revision match, no stale read; pre-header final authorization after exact verified buffer; no transaction held during response transfer",
+    "audit failure rollback root/revision/eligibility/attestation/revoke/idempotency and grants as applicable",
+    "all new times timestamptz(6), tests UTC and Asia/Vladivostok"
+  ]
+}

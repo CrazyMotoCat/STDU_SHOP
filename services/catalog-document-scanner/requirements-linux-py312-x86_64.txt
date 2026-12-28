@@ -1,0 +1,6 @@
+# Exact independently verified Linux CPython 3.12 x86-64 wheels.
+# No resolution or downloads occur inside the private scanner process.
+pikepdf==10.19.0 --hash=sha256:255f372991ae82952998fe2cd5ee75d3e23486018fa626bb288bf08145f2d064
+Pillow==13.0.0 --hash=sha256:42d63be3af4f9b951b199b0a9d23365d37ab14687e6d77b74940432c8515c4ca
+lxml==6.2.1 --hash=sha256:0871dd64bfd2e230a8ed6d05edcd94add024f8449f973a19dfec53708917ffc8
+packaging==26.4 --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2

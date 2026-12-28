@@ -1,7 +1,8 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
+import { latestTerminalRevisionIdSql } from '../catalog/draft-base.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import {
   AuditService,
@@ -715,13 +716,19 @@ function normalizedCandidate(value: Prisma.JsonValue): ImportCatalogCandidate {
       } as const
     )[valueType as 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM'];
     const value = attribute[valueKey];
-    if (value === undefined || value === null)
+    if (
+      value === undefined ||
+      value === null ||
+      (valueType === 'ENUM' && typeof value !== 'string')
+    )
       throw new StaffError('DEPENDENCY_UNAVAILABLE');
     return {
       attributeDefinitionId: definitionId,
       valueType:
         valueType as ImportCatalogCandidate['attributes'][number]['valueType'],
-      value,
+      // R1-006 preserves the normalized code as a string; only its internal
+      // R1-004 command adapter uses the closed ENUM input object.
+      value: valueType === 'ENUM' ? { code: value } : value,
     };
   });
   return {
@@ -753,6 +760,16 @@ type Tx = Prisma.TransactionClient;
 type ImportRun = Prisma.CatalogImportRunGetPayload<{
   include: { sourceFileVersion: true };
 }>;
+type UploadProof = {
+  requestHash: Buffer;
+  fileHash: Buffer;
+  size: number;
+  filename: string;
+  normalizedMime: string;
+  format: 'CSV' | 'XLSX';
+  options: { encoding: unknown; delimiter: string | null };
+};
+type UploadAttempt = { objectId: string; versionId: string; runId: string };
 
 class CrossOwnerAccessDenied extends Error {
   constructor(
@@ -848,27 +865,6 @@ export class CatalogImportService {
         }),
       );
 
-      const replay = await this.db.$transaction(async (tx) => {
-        await this.requirePermissions(tx, actor, [
-          'catalog.products.read',
-          'catalog.products.write',
-        ]);
-        return tx.catalogImportRun.findUnique({
-          where: {
-            uploaderStaffUserId_uploadIdempotencyKey: {
-              uploaderStaffUserId: actor.id,
-              uploadIdempotencyKey: key,
-            },
-          },
-          include: { sourceFileVersion: true },
-        });
-      });
-      if (replay) {
-        if (!Buffer.from(replay.uploadRequestHash).equals(requestHash))
-          throw new StaffError('IDEMPOTENCY_KEY_REUSED');
-        return this.runResponse(replay, request.requestId);
-      }
-
       return await this.createUploadedRun(
         request,
         actor,
@@ -909,33 +905,31 @@ export class CatalogImportService {
     options: { encoding: unknown; delimiter: string | null },
     content: Buffer,
   ) {
+    const attempt: UploadAttempt = {
+      objectId: randomUUID(),
+      versionId: randomUUID(),
+      runId: randomUUID(),
+    };
+    const proof: UploadProof = {
+      requestHash,
+      fileHash,
+      size,
+      filename,
+      normalizedMime:
+        format === 'CSV'
+          ? 'text/csv'
+          : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      format,
+      options,
+    };
     let write: OwnedStorageWrite | null = null;
     try {
       return await this.db.$transaction(
         async (tx) => {
-          await this.requirePermissions(tx, actor, [
-            'catalog.products.read',
-            'catalog.products.write',
-          ]);
-          await tx.$queryRaw<{ lockAcquired: string }[]>`
-            SELECT pg_advisory_xact_lock(
-              hashtextextended(${`${actor.id}:${idempotencyKey}`},0)
-            )::text AS "lockAcquired"
-          `;
-          const prior = await tx.catalogImportRun.findUnique({
-            where: {
-              uploaderStaffUserId_uploadIdempotencyKey: {
-                uploaderStaffUserId: actor.id,
-                uploadIdempotencyKey: idempotencyKey,
-              },
-            },
-            include: { sourceFileVersion: true },
-          });
-          if (prior) {
-            if (!Buffer.from(prior.uploadRequestHash).equals(requestHash))
-              throw new StaffError('IDEMPOTENCY_KEY_REUSED');
-            return this.runResponse(prior, request.requestId);
-          }
+          await this.lockUpload(tx, actor, idempotencyKey);
+          const prior = await this.findUpload(tx, actor.id, idempotencyKey);
+          if (prior)
+            return this.verifiedUploadReplay(tx, request, actor, prior, proof);
           await tx.$executeRawUnsafe(`
             CREATE TEMP TABLE catalog_import_parse_row_staging (
               sheet_index integer NOT NULL,
@@ -1007,19 +1001,21 @@ export class CatalogImportService {
               throw new StaffError('INGESTION_UNAVAILABLE');
             }
           }
-          const normalizedMime =
-            format === 'CSV'
-              ? 'text/csv'
-              : 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+          await this.requirePermissions(tx, actor, [
+            'catalog.products.read',
+            'catalog.products.write',
+          ]);
           write = await this.storage.writeOwned(Readable.from([content]));
           if (
             write.stored.size !== size ||
             write.stored.sha256 !== fileHash.toString('hex')
           )
             throw new StaffError('DEPENDENCY_UNAVAILABLE');
-          const objectId = randomUUID();
-          const versionId = randomUUID();
-          const runId = randomUUID();
+          await this.requirePermissions(tx, actor, [
+            'catalog.products.read',
+            'catalog.products.write',
+          ]);
+          const { objectId, versionId, runId } = attempt;
           const now = new Date();
           await tx.fileObject.create({
             data: {
@@ -1041,7 +1037,7 @@ export class CatalogImportService {
               storageKey: write.stored.key,
               sha256: Uint8Array.from(fileHash),
               sizeBytes: BigInt(size),
-              mimeType: normalizedMime,
+              mimeType: proof.normalizedMime,
               originalFilename: filename,
               safetyState: 'UNCHECKED',
               createdByUserId: actor.id,
@@ -1104,22 +1100,301 @@ export class CatalogImportService {
             include: { sourceFileVersion: true },
           });
           if (!completed) throw new StaffError('DEPENDENCY_UNAVAILABLE');
-          return this.runResponse(completed, request.requestId, tx);
+          const response = await this.runResponse(
+            completed,
+            request.requestId,
+            tx,
+          );
+          await this.requirePermissions(tx, actor, [
+            'catalog.products.read',
+            'catalog.products.write',
+          ]);
+          return response;
         },
         { isolationLevel: 'ReadCommitted', timeout: 30_000 },
       );
     } catch (error) {
-      if (write) {
-        try {
-          await this.storage.removeOwned(write);
-        } catch {
-          console.error(
-            `requestId=${request.requestId} code=PRIVATE_STORAGE_COMPENSATION_FAILED`,
-          );
-        }
-      }
-      throw this.mapError(error);
+      if (!write) throw this.mapError(error);
+      // A rejected transaction promise is not evidence that COMMIT failed.
+      // Resolve the exact attempted original under the same authoritative
+      // actor/key lock before any compensation or successful response.
+      return this.reconcileFailedUpload(
+        request,
+        actor,
+        idempotencyKey,
+        attempt,
+        proof,
+        write,
+        error,
+      );
     }
+  }
+
+  private async lockUpload(tx: Tx, actor: StaffPrincipal, key: string) {
+    // Preserve the established lock order: actor/session first, then key.
+    const permissions = ['catalog.products.read', 'catalog.products.write'];
+    await this.requirePermissions(tx, actor, permissions);
+    await tx.$queryRaw<{ lockAcquired: string }[]>`
+      SELECT pg_advisory_xact_lock(hashtextextended(${`${actor.id}:${key}`},0))::text AS "lockAcquired"
+    `;
+    await this.requirePermissions(tx, actor, permissions);
+  }
+
+  private findUpload(tx: Tx, actorId: string, key: string) {
+    return tx.catalogImportRun.findUnique({
+      where: {
+        uploaderStaffUserId_uploadIdempotencyKey: {
+          uploaderStaffUserId: actorId,
+          uploadIdempotencyKey: key,
+        },
+      },
+      include: { sourceFileVersion: true },
+    });
+  }
+
+  private async verifiedUploadReplay(
+    tx: Tx,
+    request: StaffRequest,
+    actor: StaffPrincipal,
+    run: ImportRun,
+    proof: UploadProof,
+    originalRequestId?: string,
+  ) {
+    if (!Buffer.from(run.uploadRequestHash).equals(proof.requestHash))
+      throw new StaffError('IDEMPOTENCY_KEY_REUSED');
+    const version = run.sourceFileVersion;
+    const object = await tx.fileObject.findUnique({
+      where: { id: run.sourceFileObjectId },
+      select: { ownerStaffUserId: true, visibility: true },
+    });
+    if (
+      run.uploaderStaffUserId !== actor.id ||
+      object?.ownerStaffUserId !== actor.id ||
+      object.visibility !== 'PRIVATE' ||
+      version.id !== run.sourceFileVersionId ||
+      version.fileObjectId !== run.sourceFileObjectId ||
+      version.createdByUserId !== actor.id ||
+      version.number !== 1 ||
+      version.safetyState !== 'UNCHECKED' ||
+      version.originalFilename !== proof.filename ||
+      version.mimeType !== proof.normalizedMime ||
+      version.sizeBytes !== BigInt(proof.size) ||
+      !Buffer.from(version.sha256).equals(proof.fileHash) ||
+      run.sourceFormat !== proof.format ||
+      run.sourceEncoding !== proof.options.encoding ||
+      run.sourceDelimiter !== proof.options.delimiter
+    )
+      throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    const audits = await tx.auditEvent.findMany({
+      where: {
+        action: 'catalog.import.created',
+        actorKind: 'STAFF',
+        actorUserId: actor.id,
+        entityType: 'CatalogImportRun',
+        entityId: run.id,
+        outcome: 'SUCCESS',
+      },
+      select: { requestId: true, sourceHash: true, changes: true },
+      take: 2,
+    });
+    const audit = audits[0];
+    const changes = audit?.changes as Record<string, unknown> | undefined;
+    if (
+      audits.length !== 1 ||
+      !audit?.sourceHash ||
+      !Buffer.from(audit.sourceHash).equals(proof.fileHash) ||
+      (originalRequestId !== undefined &&
+        audit.requestId !== originalRequestId) ||
+      !changes ||
+      changes.sourceSha256 !== proof.fileHash.toString('hex') ||
+      changes.sourceFormat !== proof.format ||
+      changes.sizeBytes !== proof.size
+    )
+      throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    // Authorize the internal storage read, then verify the exact bounded
+    // original; never reconstruct, overwrite, return or log these bytes.
+    const permissions = ['catalog.products.read', 'catalog.products.write'];
+    await this.requirePermissions(tx, actor, permissions);
+    await this.verifyStoredOriginal(
+      version.storageKey,
+      proof.size,
+      proof.fileHash,
+    );
+    const response = await this.runResponse(run, request.requestId, tx);
+    await this.requirePermissions(tx, actor, permissions);
+    return response;
+  }
+
+  private async verifyStoredOriginal(
+    key: string,
+    expectedSize: number,
+    expectedHash: Buffer,
+  ) {
+    if (
+      !/^[a-f0-9]{64}$/.test(key) ||
+      key.length !== 64 ||
+      !Number.isSafeInteger(expectedSize) ||
+      expectedSize < 1 ||
+      expectedSize > 10 * 1024 * 1024 ||
+      expectedHash.length !== 32
+    )
+      throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    let stream: Readable | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      stream = await this.storage.open(key);
+      timer = setTimeout(
+        () =>
+          stream?.destroy(new Error('PRIVATE_STORAGE_VERIFICATION_TIMEOUT')),
+        10_000,
+      );
+      timer.unref();
+      const digest = createHash('sha256');
+      let size = 0;
+      for await (const chunk of stream) {
+        if (!Buffer.isBuffer(chunk) || (size += chunk.length) > expectedSize)
+          throw new StaffError('DEPENDENCY_UNAVAILABLE');
+        digest.update(chunk);
+      }
+      if (size !== expectedSize || !digest.digest().equals(expectedHash))
+        throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    } catch {
+      throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    } finally {
+      if (timer) clearTimeout(timer);
+      stream?.destroy();
+    }
+  }
+
+  private async uploadAttemptOccupied(
+    tx: Tx,
+    attempt: UploadAttempt,
+    storageKey: string,
+  ) {
+    const rows = await tx.$queryRaw<{ occupied: boolean }[]>`
+      SELECT (
+        EXISTS(SELECT 1 FROM file_object WHERE id=${attempt.objectId}::uuid) OR
+        EXISTS(SELECT 1 FROM file_version WHERE id=${attempt.versionId}::uuid OR file_object_id=${attempt.objectId}::uuid OR storage_key=${storageKey}) OR
+        EXISTS(SELECT 1 FROM catalog_import_run WHERE id=${attempt.runId}::uuid OR source_file_object_id=${attempt.objectId}::uuid OR source_file_version_id=${attempt.versionId}::uuid) OR
+        EXISTS(SELECT 1 FROM audit_event WHERE action='catalog.import.created' AND outcome='SUCCESS' AND entity_type='CatalogImportRun' AND entity_id=${attempt.runId}::uuid)
+      ) AS occupied
+    `;
+    return rows.length !== 1 || rows[0]?.occupied !== false;
+  }
+
+  private async reconcileFailedUpload(
+    request: StaffRequest,
+    actor: StaffPrincipal,
+    key: string,
+    attempt: UploadAttempt,
+    proof: UploadProof,
+    write: OwnedStorageWrite,
+    initialError: unknown,
+  ) {
+    let resolved;
+    try {
+      resolved = await this.db.$transaction(
+        async (tx) => {
+          await this.lockUpload(tx, actor, key);
+          const prior = await this.findUpload(tx, actor.id, key);
+          if (
+            prior?.id === attempt.runId &&
+            prior.sourceFileObjectId === attempt.objectId &&
+            prior.sourceFileVersionId === attempt.versionId &&
+            prior.sourceFileVersion.storageKey === write.stored.key &&
+            Buffer.from(prior.uploadRequestHash).equals(proof.requestHash) &&
+            write.stored.size === proof.size &&
+            write.stored.sha256 === proof.fileHash.toString('hex')
+          ) {
+            // The exact committed object/version/run and its SUCCESS audit must
+            // exist and the actual original must still match. No compensation.
+            return {
+              kind: 'response' as const,
+              response: await this.verifiedUploadReplay(
+                tx,
+                request,
+                actor,
+                prior,
+                proof,
+                request.requestId,
+              ),
+            };
+          }
+          if (await this.uploadAttemptOccupied(tx, attempt, write.stored.key))
+            return { kind: 'uncertain' as const };
+          // Verify our receipt's original before removing it. Recheck absence
+          // after the storage I/O: a timed-out/failed transaction must not
+          // authorize compensation after losing the advisory lock.
+          try {
+            if (
+              !/^[a-f0-9]{64}$/.test(write.stored.sha256) ||
+              write.stored.sha256.length !== 64
+            )
+              throw new StaffError('DEPENDENCY_UNAVAILABLE');
+            await this.verifyStoredOriginal(
+              write.stored.key,
+              write.stored.size,
+              Buffer.from(write.stored.sha256, 'hex'),
+            );
+          } catch {
+            return { kind: 'uncertain' as const };
+          }
+          await this.requirePermissions(tx, actor, [
+            'catalog.products.read',
+            'catalog.products.write',
+          ]);
+          if (await this.uploadAttemptOccupied(tx, attempt, write.stored.key))
+            return { kind: 'uncertain' as const };
+          try {
+            await this.storage.removeOwned(write);
+          } catch {
+            console.error(
+              `requestId=${request.requestId} code=PRIVATE_STORAGE_COMPENSATION_FAILED`,
+            );
+            // The frozen failure contract keeps an unsuccessful compensation
+            // private and the command unsuccessful, even if a retry raced it.
+            return { kind: 'absent' as const };
+          }
+          // A concurrent retry may have legitimately committed its own original
+          // before we acquired the lock. Never touch that file; honor the same
+          // existing idempotency check and verify its original before returning.
+          if (prior)
+            return {
+              kind: 'response' as const,
+              response: await this.verifiedUploadReplay(
+                tx,
+                request,
+                actor,
+                prior,
+                proof,
+              ),
+            };
+          return { kind: 'absent' as const };
+        },
+        { isolationLevel: 'ReadCommitted', timeout: 30_000 },
+      );
+    } catch (error) {
+      if (
+        error instanceof StaffError &&
+        [
+          'AUTH_REQUIRED',
+          'FORBIDDEN',
+          'PASSWORD_CHANGE_REQUIRED',
+          'IDEMPOTENCY_KEY_REUSED',
+        ].includes(error.code)
+      )
+        throw error;
+      console.error(
+        `requestId=${request.requestId} code=PRIVATE_STORAGE_RECOVERY_UNCERTAIN`,
+      );
+      throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    }
+    if (resolved.kind === 'response') return resolved.response;
+    if (resolved.kind === 'absent') throw this.mapError(initialError);
+    console.error(
+      `requestId=${request.requestId} code=PRIVATE_STORAGE_RECOVERY_UNCERTAIN`,
+    );
+    throw new StaffError('DEPENDENCY_UNAVAILABLE');
   }
 
   async list(
@@ -1748,12 +2023,13 @@ export class CatalogImportService {
             )
               throw new StaffError('VERSION_CONFLICT');
           }
-          const candidate = normalizedCandidate(row.normalizedCandidate);
           let targetProductId: string | null = null;
           let resultRevisionId: string | null = null;
           let outcome: 'APPLIED' | 'REJECTED' | 'HELD';
           let nextState: string;
+          // HOLD and REJECT must also work for incomplete source rows (IMP-13).
           if (input.action === 'ACCEPT_CREATE') {
+            const candidate = normalizedCandidate(row.normalizedCandidate);
             const result = await this.products.createImportProductDraft(
               tx,
               actor,
@@ -1766,6 +2042,7 @@ export class CatalogImportService {
             outcome = 'APPLIED';
             nextState = 'APPLIED';
           } else if (input.action === 'ACCEPT_REVISION') {
+            const candidate = normalizedCandidate(row.normalizedCandidate);
             let result: Awaited<
               ReturnType<CatalogProductService['createImportProductRevision']>
             >;
@@ -1807,8 +2084,11 @@ export class CatalogImportService {
             sourceRowNumber: row.sourceRowNumber,
             action: input.action,
             outcome,
-            targetProductId,
-            resultRevisionId,
+            // The success audit trigger compares optional IDs with to_jsonb(uuid).
+            // Missing keys match SQL NULL for decisions without a product.
+            ...(outcome === 'APPLIED'
+              ? { targetProductId, resultRevisionId }
+              : {}),
             expectedRowVersion: input.expectedRowVersion,
             ...(input.expectedProductVersion !== undefined
               ? { expectedProductVersion: input.expectedProductVersion }
@@ -2304,7 +2584,7 @@ export class CatalogImportService {
                 currentDraftRevisionId: string | null;
                 publishedRevisionId: string | null;
                 pendingRevisionId: string | null;
-                rejectedRevisionId: string | null;
+                terminalRevisionId: string | null;
               }[]
             >`
             WITH candidate AS (
@@ -2315,8 +2595,10 @@ export class CatalogImportService {
               p.current_draft_revision_id::text AS "currentDraftRevisionId",
               p.published_revision_id::text AS "publishedRevisionId",
               p.pending_revision_id::text AS "pendingRevisionId",
-              (SELECT r.id::text FROM catalog_product_revision r WHERE r.product_id=p.id AND r.state='REJECTED'
-                ORDER BY r.revision_no DESC,r.id DESC LIMIT 1) AS "rejectedRevisionId"
+              ${latestTerminalRevisionIdSql(
+                Prisma.sql`p.id`,
+                Prisma.sql`p.published_revision_id`,
+              )}::text AS "terminalRevisionId"
             FROM candidate c JOIN catalog_product p
               ON p.brand_id=c."brandId"
               AND normalize(btrim(p.manufacturer_name,' '),NFC) COLLATE "C"=normalize(btrim(c."manufacturerName",' '),NFC) COLLATE "C"
@@ -2332,7 +2614,7 @@ export class CatalogImportService {
                 version: item.version,
                 revisionId:
                   item.currentDraftRevisionId ??
-                  item.rejectedRevisionId ??
+                  item.terminalRevisionId ??
                   item.publishedRevisionId ??
                   item.pendingRevisionId,
               });

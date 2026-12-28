@@ -1,8 +1,9 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { AuditService, createAuditEvent } from '../audit/audit.service.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
+import { latestTerminalRevisionIdSql } from './draft-base.js';
 import {
   assertCurrentActor,
   assertHasPermission,
@@ -10,6 +11,10 @@ import {
 } from '../permissions/policy.js';
 import { StaffError } from '../identity/errors.js';
 import type { StaffPrincipal, StaffRequest } from '../identity/request.js';
+import {
+  assertV2LegacySnapshotCurrent,
+  v2CatalogUuid,
+} from './catalog-document-snapshot.js';
 import {
   CatalogProductReviewDecisionDto,
   CatalogProductMediaInputDto,
@@ -32,8 +37,57 @@ const PUBLIC_CATEGORY_CURSOR_SORT =
   /^(0|[1-9][0-9]*):([a-z0-9]+(?:-[a-z0-9]+)*)$/;
 const STAFF_STATES = ['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'ARCHIVED'];
 
+export interface V2DocumentBinding {
+  assetId: string;
+  kind: 'PASSPORT' | 'SCHEME' | 'CERTIFICATE';
+  displayName: string;
+  sortOrder: number;
+}
+export interface V2DocumentRights {
+  assetId: string;
+  confirmRights: true;
+  rightsRef: string;
+  confirmationRef: string;
+  rightsTerm: 'FINITE' | 'PERPETUAL';
+  rightsValidUntil: string | null;
+}
+const DOC_READ = [
+  'catalog.products.read',
+  'catalog.products.documents.v2.read',
+] as const;
+const DOC_WRITE = [...DOC_READ, 'catalog.products.documents.v2.write'] as const;
+const DOC_APPROVE = [
+  ...DOC_READ,
+  'catalog.products.publish',
+  'catalog.products.documents.v2.approve',
+] as const;
+
 type ProductState = string;
 type AttrType = 'TEXT' | 'DECIMAL' | 'INTEGER' | 'BOOLEAN' | 'ENUM';
+type PublicDirectoryKind = 'brands' | 'filters';
+type PublicFilterOperator = 'eq' | 'contains' | 'gte' | 'lte';
+const PUBLIC_FILTER_OPERATORS: Record<
+  AttrType,
+  readonly PublicFilterOperator[]
+> = {
+  TEXT: ['eq', 'contains'],
+  DECIMAL: ['eq', 'gte', 'lte'],
+  INTEGER: ['eq', 'gte', 'lte'],
+  BOOLEAN: ['eq'],
+  ENUM: ['eq'],
+};
+type ParsedPublicSearch = {
+  categorySlug: string | undefined;
+  includeDescendants: boolean;
+  brandSlug: string | undefined;
+  searchText: string | undefined;
+  parsedFilters: { code: string; operator: string; value: string }[];
+  page: number;
+  pageSize: number;
+  sort: string;
+  cursorValue: unknown;
+};
+
 type RelationType = 'ACCESSORY' | 'COMPATIBLE_EQUIPMENT';
 type RelationTargetInput = {
   targetProductId: string;
@@ -288,6 +342,43 @@ function encodePublicCategoryCursor(row: { sortOrder: number; slug: string }) {
   );
 }
 
+function publicDirectoryScope(kind: PublicDirectoryKind, context: unknown) {
+  return createHash('sha256')
+    .update(JSON.stringify([kind, context]), 'utf8')
+    .digest('hex');
+}
+
+function decodePublicDirectoryCursor(
+  cursor: unknown,
+  scope: string,
+  keyPattern: RegExp,
+  keyMax: number,
+): string | undefined {
+  if (cursor === undefined) return undefined;
+  if (
+    typeof cursor !== 'string' ||
+    cursor.length < 1 ||
+    cursor.length > 256 ||
+    !/^[A-Za-z0-9_-]+$/.test(cursor)
+  )
+    throw validation('cursor', 'INVALID_CURSOR');
+  const decoded = Buffer.from(cursor, 'base64url').toString('utf8');
+  const prefix = `v1:${scope}:`;
+  const key = decoded.slice(prefix.length);
+  if (
+    Buffer.from(decoded, 'utf8').toString('base64url') !== cursor ||
+    !decoded.startsWith(prefix) ||
+    !keyPattern.test(key) ||
+    key.length > keyMax
+  )
+    throw validation('cursor', 'INVALID_CURSOR');
+  return key;
+}
+
+function encodePublicDirectoryCursor(scope: string, key: string) {
+  return Buffer.from(`v1:${scope}:${key}`, 'utf8').toString('base64url');
+}
+
 function allowedActionError(action: string, code: string) {
   const common = new Set([
     'AUTH_REQUIRED',
@@ -365,7 +456,9 @@ function toAttributeInput(row: AttributeValueRecord): InputAttribute {
       value = row.textValue;
       break;
     case 'DECIMAL':
-      value = row.numericValue?.toString();
+      // Decimal.js toString() selects exponent notation for extremes.
+      // With no precision argument, toFixed() emits every digit in base 10.
+      value = row.numericValue?.toFixed();
       break;
     case 'INTEGER':
       value = Number(row.numericValue?.toString());
@@ -872,7 +965,11 @@ export class CatalogProductService {
             base.id,
             base.state,
             base.createdAt,
-            await this.latestRejected(tx, productId, root.publishedRevisionId),
+            await this.latestReturnedOrRejected(
+              tx,
+              productId,
+              root.publishedRevisionId,
+            ),
           )
         )
           throw new StaffError('VERSION_CONFLICT');
@@ -1081,108 +1178,452 @@ export class CatalogProductService {
       'catalog.products.publish',
       'catalog.product.reviewed',
       'CatalogProductRevision',
-      async (tx) => {
-        const root = await this.lockProductAndPointerTargets(
+      (tx) =>
+        this.reviewProductLocked(
+          tx,
+          actor,
+          productId,
+          revisionId,
+          input,
+          reason,
+        ),
+    );
+    return this.mutation(request, result);
+  }
+
+  private async reviewProductLocked(
+    tx: Prisma.TransactionClient,
+    actor: StaffPrincipal,
+    productId: string,
+    revisionId: string,
+    input: Pick<
+      CatalogProductReviewDecisionDto,
+      'expectedVersion' | 'decision'
+    >,
+    reason: string | undefined | null,
+    prepareDocuments?: (version: number) => Promise<void>,
+    known?: () => void,
+  ) {
+    const root = await this.lockProductAndPointerTargets(
+      tx,
+      productId,
+      'pendingRevisionId',
+    );
+    if (!root) throw new StaffError('NOT_FOUND');
+    known?.();
+    if (root.version !== input.expectedVersion)
+      throw new StaffError('VERSION_CONFLICT');
+    if (
+      root.publicationState === 'ARCHIVED' ||
+      root.pendingRevisionId !== revisionId
+    )
+      throw new StaffError('INVALID_STATE_TRANSITION');
+    const revision = await tx.catalogProductRevision.findFirst({
+      where: { id: revisionId, productId, state: 'PENDING_REVIEW' },
+      include: {
+        attributeValues: true,
+        sourceRelations: true,
+        media: true,
+        documents: true,
+      },
+    });
+    if (!revision) throw new StaffError('INVALID_STATE_TRANSITION');
+    if (input.decision === 'PUBLISH') {
+      // V1 must never implicitly publish a nonempty V2 set. The V2 entry
+      // point alone supplies the exact attestation preparation callback.
+      if (!prepareDocuments) {
+        const set = await tx.$queryRaw<
+          { present: boolean }[]
+        >`SELECT EXISTS(SELECT 1 FROM catalog_revision_document WHERE product_revision_id=${revisionId}::uuid) AS present`;
+        if (set[0]?.present) throw new StaffError('PUBLICATION_NOT_READY');
+      }
+      const refs = await this.lockReferences(
+        tx,
+        revision.brandId,
+        revision.categoryId,
+        revision.attributeValues.map(
+          ({ attributeDefinitionId }) => attributeDefinitionId,
+        ),
+      );
+      if (
+        refs.category?.state !== 'ACTIVE' ||
+        (revision.brandId && refs.brand?.state !== 'ACTIVE')
+      )
+        throw new StaffError('PUBLICATION_NOT_READY');
+      this.validateSnapshotAttributes(
+        revision.attributeValues,
+        refs.attributes,
+        revision.categoryId,
+      );
+      if (
+        !(await this.validateRelationTargets(
           tx,
           productId,
-          'pendingRevisionId',
-        );
-        if (!root) throw new StaffError('NOT_FOUND');
-        if (root.version !== input.expectedVersion)
+          revision.sourceRelations,
+        ))
+      )
+        throw new StaffError('REFERENCE_IN_USE');
+    }
+    if (prepareDocuments) await prepareDocuments(root.version + 1);
+    const now = await this.now(tx);
+    const revisionState =
+      input.decision === 'PUBLISH'
+        ? 'PUBLISHED'
+        : input.decision === 'RETURN_FOR_CHANGES'
+          ? 'RETURNED'
+          : 'REJECTED';
+    if (prepareDocuments) {
+      await tx.$executeRaw`WITH t AS (SELECT clock_timestamp() AS n)
+        UPDATE catalog_product_revision r SET state='PUBLISHED',decided_by_user_id=${actor.id}::uuid,
+          decided_at=t.n,decision='PUBLISH',decision_reason=NULL,published_at=t.n FROM t WHERE r.id=${revisionId}::uuid`;
+    } else {
+      await tx.catalogProductRevision.update({
+        where: { id: revision.id },
+        data: {
+          state: revisionState,
+          decidedByUserId: actor.id,
+          decidedAt: now,
+          decision: input.decision,
+          decisionReason: reason ?? null,
+          publishedAt: input.decision === 'PUBLISH' ? now : null,
+        },
+      });
+    }
+    const publishedRevisionId =
+      input.decision === 'PUBLISH' ? revision.id : root.publishedRevisionId;
+    const nextState = publishedRevisionId ? 'PUBLISHED' : 'DRAFT';
+    if (prepareDocuments) {
+      await tx.$executeRaw`UPDATE catalog_product SET pending_revision_id=NULL,published_revision_id=${revisionId}::uuid,
+        publication_state='PUBLISHED',version=version+1,updated_at=clock_timestamp() WHERE id=${productId}::uuid`;
+    } else {
+      await tx.catalogProduct.update({
+        where: { id: productId },
+        data: {
+          pendingRevisionId: null,
+          publishedRevisionId,
+          publicationState: nextState,
+          version: { increment: 1 },
+          updatedAt: now,
+        },
+      });
+    }
+    return {
+      value: { id: productId, version: root.version + 1 },
+      entityId: revision.id,
+      changes: {
+        revisionId: revision.id,
+        decision: input.decision,
+        ...(reason ? { reasonCode: 'REVIEWER_PROVIDED' } : {}),
+        version: root.version + 1,
+        ...(input.decision === 'PUBLISH'
+          ? { publishedRevisionId: revision.id }
+          : {}),
+      },
+      outcome:
+        input.decision === 'PUBLISH'
+          ? ('PUBLISHED' as const)
+          : input.decision === 'RETURN_FOR_CHANGES'
+            ? ('RETURN_FOR_CHANGES' as const)
+            : ('REJECTED' as const),
+    } as const;
+  }
+
+  /** V2 command keeps actor/user/session first, existing sorted root/reference
+   * locks next and exact asset/policy locks thereafter. No permission implied
+   * by legacy role names or old catalog write/publish alone. */
+  private async documentCommand<T>(
+    request: StaffRequest,
+    required: readonly string[],
+    action:
+      'catalog.document.draft_bound' | 'catalog.document.publication_attested',
+    productId: string,
+    work: (
+      tx: Prisma.TransactionClient,
+      actor: StaffPrincipal,
+      markKnown: () => void,
+    ) => Promise<T>,
+  ) {
+    const actor = this.principal(request);
+    let targetKnown = false;
+    try {
+      return await this.db.$transaction(
+        async (tx) => {
+          const initial = await assertCurrentActor(tx, actor, null);
+          if (required.some((permission) => !initial.includes(permission)))
+            throw new StaffError('FORBIDDEN');
+          const value = await work(tx, actor, () => {
+            targetKnown = true;
+          });
+          // Execute co-commit invariants before final fresh DB session decision.
+          await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+          const current = await assertCurrentActor(
+            tx,
+            actor,
+            null,
+            false,
+            true,
+          );
+          if (required.some((permission) => !current.includes(permission)))
+            throw new StaffError('FORBIDDEN');
+          const live = await tx.$queryRaw<
+            { live: boolean }[]
+          >`SELECT EXISTS(SELECT 1 FROM staff_session s JOIN staff_user u ON u.id=s.staff_user_id WHERE s.id=${actor.sessionId}::uuid AND u.id=${actor.id}::uuid AND s.revoked_at IS NULL AND s.auth_version=u.auth_version AND u.auth_version=${actor.authVersion} AND u.state='ACTIVE' AND NOT u.password_change_required AND s.absolute_expires_at>clock_timestamp() AND s.last_seen_at+make_interval(secs=>s.idle_timeout_seconds)>clock_timestamp()) AS live`;
+          if (!live[0]?.live) throw new StaffError('AUTH_REQUIRED');
+          return value;
+        },
+        { isolationLevel: 'ReadCommitted' },
+      );
+    } catch (error) {
+      const mapped = this.mapError(error, action);
+      let code =
+        mapped instanceof StaffError ? mapped.code : 'DEPENDENCY_UNAVAILABLE';
+      if (code === 'REFERENCE_IN_USE' || code === 'ATTRIBUTE_NOT_APPLICABLE')
+        code = 'PUBLICATION_NOT_READY';
+      if (code === 'FILE_NOT_ACCESSIBLE') code = 'NOT_FOUND';
+      const allowed = [
+        'AUTH_REQUIRED',
+        'FORBIDDEN',
+        'PASSWORD_CHANGE_REQUIRED',
+        'ORIGIN_FORBIDDEN',
+        'CSRF_INVALID',
+        'NOT_FOUND',
+        'VALIDATION_ERROR',
+        'VERSION_CONFLICT',
+        'PUBLICATION_NOT_READY',
+        'INVALID_STATE_TRANSITION',
+        'DEPENDENCY_UNAVAILABLE',
+        'INTERNAL_ERROR',
+        'AUDIT_UNAVAILABLE',
+      ];
+      if (!allowed.includes(code)) code = 'DEPENDENCY_UNAVAILABLE';
+      if (code !== 'AUDIT_UNAVAILABLE')
+        await this.audit.writeDenied({
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action,
+          ...(targetKnown
+            ? { entityType: 'CatalogProduct', entityId: productId }
+            : {}),
+          outcome:
+            code === 'DEPENDENCY_UNAVAILABLE' || code === 'INTERNAL_ERROR'
+              ? 'FAILURE'
+              : 'DENIED',
+          reasonCode: code,
+          requestId: request.requestId,
+        });
+      throw new StaffError(code);
+    }
+  }
+
+  private async documentSuccess(
+    tx: Prisma.TransactionClient,
+    input: Parameters<typeof createAuditEvent>[1],
+  ) {
+    try {
+      await createAuditEvent(tx, input);
+    } catch {
+      throw new StaffError('AUDIT_UNAVAILABLE');
+    }
+  }
+
+  async replaceV2DraftDocuments(
+    request: StaffRequest,
+    productIdValue: string,
+    input: {
+      expectedVersion: number;
+      baseRevisionId: string;
+      items: V2DocumentBinding[];
+    },
+  ) {
+    const productId = v2CatalogUuid(productIdValue, 'productId');
+    const baseId = v2CatalogUuid(input.baseRevisionId, 'baseRevisionId');
+    const items = input.items.map((item) => ({
+      ...item,
+      assetId: v2CatalogUuid(item.assetId, 'items.assetId'),
+    }));
+    if (
+      items.length > 100 ||
+      new Set(items.map((item) => item.assetId)).size !== items.length ||
+      new Set(items.map((item) => item.sortOrder)).size !== items.length
+    )
+      throw validation('items', 'DUPLICATE_DOCUMENT');
+    const result = await this.documentCommand(
+      request,
+      DOC_WRITE,
+      'catalog.document.draft_bound',
+      productId,
+      async (tx, actor, markKnown) => {
+        const context = await this.lockProductAndDraftBase(tx, productId);
+        if (!context) throw new StaffError('NOT_FOUND');
+        markKnown();
+        const { root, revision } = context;
+        if (
+          root.version !== input.expectedVersion ||
+          root.currentDraftRevisionId !== baseId
+        )
           throw new StaffError('VERSION_CONFLICT');
         if (
           root.publicationState === 'ARCHIVED' ||
-          root.pendingRevisionId !== revisionId
+          root.pendingRevisionId ||
+          revision.id !== baseId ||
+          revision.state !== 'DRAFT'
         )
           throw new StaffError('INVALID_STATE_TRANSITION');
-        const revision = await tx.catalogProductRevision.findFirst({
-          where: { id: revisionId, productId, state: 'PENDING_REVIEW' },
-          include: {
-            attributeValues: true,
-            sourceRelations: true,
-            media: true,
-            documents: true,
-          },
-        });
-        if (!revision) throw new StaffError('INVALID_STATE_TRANSITION');
-        if (input.decision === 'PUBLISH') {
-          const refs = await this.lockReferences(
-            tx,
-            revision.brandId,
-            revision.categoryId,
-            revision.attributeValues.map(
-              ({ attributeDefinitionId }) => attributeDefinitionId,
-            ),
-          );
-          if (
-            refs.category?.state !== 'ACTIVE' ||
-            (revision.brandId && refs.brand?.state !== 'ACTIVE')
+        const previous = await tx.$queryRaw<
+          V2DocumentBinding[]
+        >`SELECT asset_id::text AS "assetId",kind,display_name AS "displayName",sort_order AS "sortOrder" FROM catalog_revision_document WHERE product_revision_id=${baseId}::uuid ORDER BY sort_order`;
+        const ordered = [...items].sort((a, b) => a.sortOrder - b.sortOrder);
+        if (
+          previous.length === ordered.length &&
+          previous.every(
+            (item, i) =>
+              item.assetId === ordered[i]?.assetId &&
+              item.kind === ordered[i]?.kind &&
+              item.displayName === ordered[i]?.displayName &&
+              item.sortOrder === ordered[i]?.sortOrder,
           )
-            throw new StaffError('PUBLICATION_NOT_READY');
-          this.validateSnapshotAttributes(
-            revision.attributeValues,
-            refs.attributes,
-            revision.categoryId,
-          );
-          if (
-            !(await this.validateRelationTargets(
-              tx,
-              productId,
-              revision.sourceRelations,
-            ))
-          )
-            throw new StaffError('REFERENCE_IN_USE');
-        }
-        const now = await this.now(tx);
-        const revisionState =
-          input.decision === 'PUBLISH'
-            ? 'PUBLISHED'
-            : input.decision === 'RETURN_FOR_CHANGES'
-              ? 'RETURNED'
-              : 'REJECTED';
-        await tx.catalogProductRevision.update({
-          where: { id: revision.id },
-          data: {
-            state: revisionState,
-            decidedByUserId: actor.id,
-            decidedAt: now,
-            decision: input.decision,
-            decisionReason: reason ?? null,
-            publishedAt: input.decision === 'PUBLISH' ? now : null,
-          },
+        )
+          return { id: productId, version: root.version };
+        const draft = await this.appendDraft(tx, root, revision, actor, {
+          replaceV2Documents: ordered,
         });
-        const publishedRevisionId =
-          input.decision === 'PUBLISH' ? revision.id : root.publishedRevisionId;
-        const nextState = publishedRevisionId ? 'PUBLISHED' : 'DRAFT';
-        await tx.catalogProduct.update({
-          where: { id: productId },
-          data: {
-            pendingRevisionId: null,
-            publishedRevisionId,
-            publicationState: nextState,
-            version: { increment: 1 },
-            updatedAt: now,
-          },
-        });
-        return {
-          value: { id: productId, version: root.version + 1 },
-          entityId: revision.id,
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.document.draft_bound',
+          entityType: 'CatalogProduct',
+          entityId: productId,
+          outcome: 'SUCCESS',
+          reasonCode: 'DRAFT_REPLACED',
+          requestId: request.requestId,
           changes: {
-            revisionId: revision.id,
-            decision: input.decision,
-            ...(reason ? { reasonCode: 'REVIEWER_PROVIDED' } : {}),
+            productId,
+            previousRevisionId: baseId,
+            revisionId: draft.revisionId,
             version: root.version + 1,
-            ...(input.decision === 'PUBLISH'
-              ? { publishedRevisionId: revision.id }
-              : {}),
+            bindingCount: items.length,
           },
-          outcome:
-            input.decision === 'PUBLISH'
-              ? 'PUBLISHED'
-              : input.decision === 'RETURN_FOR_CHANGES'
-                ? 'RETURN_FOR_CHANGES'
-                : 'REJECTED',
-        };
+        });
+        return { id: productId, version: root.version + 1 };
+      },
+    );
+    return this.mutation(request, result);
+  }
+
+  async publishV2Documents(
+    request: StaffRequest,
+    productIdValue: string,
+    input: {
+      expectedVersion: number;
+      revisionId: string;
+      decision: 'PUBLISH';
+      attestations: V2DocumentRights[];
+    },
+  ) {
+    const productId = v2CatalogUuid(productIdValue, 'productId');
+    const revisionId = v2CatalogUuid(input.revisionId, 'revisionId');
+    const attestations = input.attestations.map((item) => ({
+      ...item,
+      assetId: v2CatalogUuid(item.assetId, 'attestations.assetId'),
+    }));
+    if (
+      input.decision !== 'PUBLISH' ||
+      attestations.length < 1 ||
+      attestations.length > 100 ||
+      new Set(attestations.map((row) => row.assetId)).size !==
+        attestations.length ||
+      attestations.some((row) => row.confirmRights !== true)
+    )
+      throw validation('attestations', 'INVALID_SET');
+    const result = await this.documentCommand(
+      request,
+      DOC_APPROVE,
+      'catalog.document.publication_attested',
+      productId,
+      async (tx, actor, markKnown) => {
+        const reviewed = await this.reviewProductLocked(
+          tx,
+          actor,
+          productId,
+          revisionId,
+          input,
+          undefined,
+          async (version) => {
+            const bindings = await tx.$queryRaw<
+              { assetId: string; publicDocumentId: string }[]
+            >`SELECT asset_id::text AS "assetId",public_document_id::text AS "publicDocumentId" FROM catalog_revision_document WHERE product_revision_id=${revisionId}::uuid AND product_id=${productId}::uuid ORDER BY asset_id`;
+            const supplied = new Map(
+              attestations.map((row) => [row.assetId, row]),
+            );
+            if (
+              bindings.length !== attestations.length ||
+              bindings.some((row) => !supplied.has(row.assetId))
+            )
+              throw validation('attestations', 'INVALID_SET');
+            for (const row of bindings)
+              await tx.$queryRaw`SELECT id FROM catalog_document_asset WHERE id=${row.assetId}::uuid AND product_id=${productId}::uuid FOR UPDATE`;
+            await tx.$queryRaw`SELECT cat03_lock_policy_readiness()::text`;
+            for (const row of bindings) {
+              const rights = supplied.get(row.assetId)!;
+              const data = await tx.$queryRaw<
+                { eligibilityId: string; rightsRef: string; ready: boolean }[]
+              >`
+            SELECT e.id::text AS "eligibilityId",a.publication_rights_ref AS "rightsRef",
+              (a.revoked_at IS NULL AND e.verdict='ELIGIBLE' AND e.valid_until>clock_timestamp() AND p.active AND p.ready_until>clock_timestamp() AND NOT EXISTS(SELECT 1 FROM catalog_document_scan_job j WHERE j.asset_id=a.id AND j.status='LEASED' AND j.lease_expires_at<=clock_timestamp())) IS TRUE AS ready
+            FROM catalog_document_asset a JOIN catalog_document_eligibility e ON e.id=a.current_eligibility_id AND e.asset_id=a.id JOIN catalog_document_policy_readiness p ON p.profile_version=e.profile_version
+            WHERE a.id=${row.assetId}::uuid AND a.product_id=${productId}::uuid`;
+              if (data[0]?.rightsRef !== rights.rightsRef) {
+                // Match rights assertion independently of admission state, avoiding
+                // conflating a valid but unready asset with malformed evidence.
+                const evidence = await tx.$queryRaw<
+                  { ref: string }[]
+                >`SELECT publication_rights_ref AS ref FROM catalog_document_asset WHERE id=${row.assetId}::uuid AND product_id=${productId}::uuid`;
+                if (evidence[0]?.ref !== rights.rightsRef)
+                  throw validation('attestations.rightsRef', 'MISMATCH');
+              }
+              if (!data[0]?.ready)
+                throw new StaffError('PUBLICATION_NOT_READY');
+              const term = rights.rightsTerm;
+              const expiry = rights.rightsValidUntil;
+              const live = await tx.$queryRaw<
+                { live: boolean }[]
+              >`SELECT CASE WHEN ${term}='PERPETUAL' THEN ${expiry}::text IS NULL WHEN ${term}='FINITE' THEN (${expiry}::timestamptz IS NOT NULL AND isfinite(${expiry}::timestamptz) AND ${expiry}::timestamptz>clock_timestamp()) ELSE false END AS live`;
+              if (!live[0]?.live) throw new StaffError('PUBLICATION_NOT_READY');
+              await tx.$executeRaw`INSERT INTO catalog_document_publication_attestation(id,public_document_id,product_id,product_revision_id,asset_id,eligibility_id,rights_ref,confirmation_ref,rights_term,rights_valid_until,actor_id,decided_at,request_id,product_version)
+            VALUES(${randomUUID()}::uuid,${row.publicDocumentId}::uuid,${productId}::uuid,${revisionId}::uuid,${row.assetId}::uuid,${data[0].eligibilityId}::uuid,${rights.rightsRef},${rights.confirmationRef},${term},${expiry}::timestamptz,${actor.id}::uuid,clock_timestamp(),${request.requestId}::uuid,${version})`;
+            }
+          },
+          markKnown,
+        );
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.product.reviewed',
+          entityType: 'CatalogProductRevision',
+          entityId: revisionId,
+          outcome: 'SUCCESS',
+          reasonCode: 'PUBLISHED',
+          requestId: request.requestId,
+          changes: reviewed.changes,
+        });
+        await this.documentSuccess(tx, {
+          actorKind: 'STAFF',
+          actorUserId: actor.id,
+          action: 'catalog.document.publication_attested',
+          entityType: 'CatalogProduct',
+          entityId: productId,
+          outcome: 'SUCCESS',
+          reasonCode: 'PUBLISHED',
+          requestId: request.requestId,
+          changes: {
+            productId,
+            revisionId,
+            version: reviewed.value.version,
+            bindingCount: attestations.length,
+            attestationCount: attestations.length,
+          },
+        });
+        return reviewed.value;
       },
     );
     return this.mutation(request, result);
@@ -1730,7 +2171,11 @@ export class CatalogProductService {
     if (!before) return null;
     const latest = before.currentDraftRevisionId
       ? null
-      : await this.latestRejected(tx, productId, before.publishedRevisionId);
+      : await this.latestReturnedOrRejected(
+          tx,
+          productId,
+          before.publishedRevisionId,
+        );
     const candidateRevisionId =
       before.currentDraftRevisionId ?? latest?.id ?? before.publishedRevisionId;
     const targetIds = await this.relationTargetIdsForRevision(
@@ -2031,6 +2476,7 @@ export class CatalogProductService {
       brand: LockedReference | null;
       category: LockedReference | null;
       actorId: string;
+      replaceV2Documents?: V2DocumentBinding[];
     },
   ) {
     if (!input.category) throw new StaffError('REFERENCE_IN_USE');
@@ -2056,6 +2502,28 @@ export class CatalogProductService {
         createdByUserId: input.actorId,
       },
     });
+    if (!input.sourceRevisionId) return;
+    // All legacy same-product revision writers go through this exact point.
+    // No V2 permission is implied by blind immutable carry-forward.
+    if (input.replaceV2Documents !== undefined) {
+      const uniqueIds = [
+        ...new Set(input.replaceV2Documents.map((item) => item.assetId)),
+      ].sort();
+      for (const assetId of uniqueIds) {
+        const found = await tx.$queryRaw<
+          { id: string }[]
+        >`SELECT id::text AS id FROM catalog_document_asset WHERE id=${assetId}::uuid AND product_id=${input.productId}::uuid FOR UPDATE`;
+        if (!found.length) throw new StaffError('NOT_FOUND');
+      }
+      for (const item of input.replaceV2Documents)
+        await tx.$executeRaw`
+        INSERT INTO catalog_revision_document(public_document_id,product_id,product_revision_id,asset_id,kind,display_name,sort_order,created_by)
+        VALUES(${randomUUID()}::uuid,${input.productId}::uuid,${input.id}::uuid,${item.assetId}::uuid,${item.kind},${item.displayName},${item.sortOrder},${input.actorId}::uuid)`;
+    } else
+      await tx.$executeRaw`
+      INSERT INTO catalog_revision_document(public_document_id,product_id,product_revision_id,asset_id,kind,display_name,sort_order,created_by)
+      SELECT gen_random_uuid(),d.product_id,${input.id}::uuid,d.asset_id,d.kind,d.display_name,d.sort_order,${input.actorId}::uuid
+      FROM catalog_revision_document d WHERE d.product_revision_id=${input.sourceRevisionId}::uuid AND d.product_id=${input.productId}::uuid`;
   }
 
   private async insertAttributes(
@@ -2115,26 +2583,22 @@ export class CatalogProductService {
     return rows[0]?.revisionNo ?? 1;
   }
 
-  private async latestRejected(
+  private async latestReturnedOrRejected(
     tx: Prisma.TransactionClient,
     productId: string,
     publishedRevisionId: string | null,
   ) {
-    const published = publishedRevisionId
-      ? await tx.catalogProductRevision.findUnique({
-          where: { id: publishedRevisionId },
-          select: { createdAt: true },
-        })
-      : null;
-    return tx.catalogProductRevision.findFirst({
-      where: {
-        productId,
-        state: { in: ['RETURNED', 'REJECTED'] },
-        ...(published ? { createdAt: { gt: published.createdAt } } : {}),
-      },
-      orderBy: [{ createdAt: 'desc' }, { revisionNo: 'desc' }],
-      select: { id: true, state: true, createdAt: true },
-    });
+    const rows = await tx.$queryRaw<
+      { id: string; state: string; createdAt: Date }[]
+    >`
+      SELECT r.id::text AS id,r.state,r.created_at AS "createdAt"
+      FROM catalog_product_revision r
+      WHERE r.product_id=${productId}::uuid AND r.id=${latestTerminalRevisionIdSql(
+        Prisma.sql`${productId}::uuid`,
+        Prisma.sql`${publishedRevisionId}::uuid`,
+      )}
+    `;
+    return rows[0] ?? null;
   }
 
   private isAllowedBase(
@@ -2163,7 +2627,7 @@ export class CatalogProductService {
       throw new StaffError('INVALID_STATE_TRANSITION');
     let revisionId = root.currentDraftRevisionId;
     if (!revisionId) {
-      const latest = await this.latestRejected(
+      const latest = await this.latestReturnedOrRejected(
         tx,
         root.id,
         root.publishedRevisionId,
@@ -2479,6 +2943,7 @@ export class CatalogProductService {
       replaceRelations?: ReplaceCatalogProductRelationsDto['relations'];
       replaceMedia?: CatalogProductMediaInputDto[];
       replaceDocuments?: CatalogProductDocumentInputDto[];
+      replaceV2Documents?: V2DocumentBinding[];
       seedOverride?: RevisionSeed;
     },
   ) {
@@ -2496,11 +2961,22 @@ export class CatalogProductService {
       (seed.brandId && refs.brand?.state !== 'ACTIVE')
     )
       throw new StaffError('REFERENCE_IN_USE');
-    this.validateAttributeInputs(
-      seed.attributes,
-      refs.attributes,
-      seed.categoryId,
-    );
+    if (replacement.replaceV2Documents !== undefined) {
+      // All affected product roots (including relation targets) and active
+      // references are already locked. A V2-only changed-set command must
+      // not refresh V1 labels/characteristics or drop any stale relation.
+      assertV2LegacySnapshotCurrent(
+        base,
+        refs,
+        await this.validateRelationTargets(tx, root.id, base.sourceRelations),
+      );
+    } else {
+      this.validateAttributeInputs(
+        seed.attributes,
+        refs.attributes,
+        seed.categoryId,
+      );
+    }
     const previousRelationCount = base.sourceRelations.length;
     const previousMediaCount = base.media.length;
     const previousDocumentCount = base.documents.length;
@@ -2521,15 +2997,24 @@ export class CatalogProductService {
       brand: refs.brand,
       category: refs.category,
       actorId: actor.id,
+      replaceV2Documents: replacement.replaceV2Documents,
     });
-    await this.insertAttributes(
-      tx,
-      revisionId,
-      seed.categoryId,
-      seed.attributes,
-      refs.attributes,
-      actor.id,
-    );
+    if (replacement.replaceV2Documents !== undefined) {
+      // Copy immutable V1 technical value/snapshot columns exactly; references
+      // above were verified current, so the existing R1-004 INSERT guards
+      // enforce the same meaning without converting Decimal/text/enum values.
+      await tx.$executeRaw`INSERT INTO product_attribute_value(product_revision_id,category_id,attribute_definition_id,value_type,code_snapshot,label_snapshot,unit_code_snapshot,unit_label_snapshot,filterable_snapshot,searchable_snapshot,comparable_snapshot,text_value,numeric_value,boolean_value,enum_code_value,enum_label_snapshot)
+        SELECT ${revisionId}::uuid,category_id,attribute_definition_id,value_type,code_snapshot,label_snapshot,unit_code_snapshot,unit_label_snapshot,filterable_snapshot,searchable_snapshot,comparable_snapshot,text_value,numeric_value,boolean_value,enum_code_value,enum_label_snapshot FROM product_attribute_value WHERE product_revision_id=${base.id}::uuid`;
+    } else {
+      await this.insertAttributes(
+        tx,
+        revisionId,
+        seed.categoryId,
+        seed.attributes,
+        refs.attributes,
+        actor.id,
+      );
+    }
     if (replacement.replaceMedia) {
       await this.insertMedia(
         tx,
@@ -2537,6 +3022,9 @@ export class CatalogProductService {
         replacement.replaceMedia,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_media(product_revision_id,file_version_id,alt_text,caption,sort_order,is_primary,created_by_user_id)
+        SELECT ${revisionId}::uuid,file_version_id,alt_text,caption,sort_order,is_primary,${actor.id}::uuid FROM product_media WHERE product_revision_id=${base.id}::uuid`;
     } else {
       await this.copyMedia(tx, base.id, revisionId, actor);
     }
@@ -2547,6 +3035,9 @@ export class CatalogProductService {
         replacement.replaceDocuments,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_document_version(product_revision_id,file_version_id,document_kind,display_name,locale,sort_order,created_by_user_id)
+        SELECT ${revisionId}::uuid,file_version_id,document_kind,display_name,locale,sort_order,${actor.id}::uuid FROM product_document_version WHERE product_revision_id=${base.id}::uuid`;
     } else {
       await this.copyDocuments(tx, base.id, revisionId, actor);
     }
@@ -2557,6 +3048,9 @@ export class CatalogProductService {
         replacement.replaceRelations,
         actor.id,
       );
+    } else if (replacement.replaceV2Documents !== undefined) {
+      await tx.$executeRaw`INSERT INTO product_relation(source_revision_id,target_product_id,target_revision_id,relation_type,sort_order,created_by_user_id)
+        SELECT ${revisionId}::uuid,target_product_id,target_revision_id,relation_type,sort_order,${actor.id}::uuid FROM product_relation WHERE source_revision_id=${base.id}::uuid`;
     } else {
       await this.copyCurrentRelations(
         tx,
@@ -2671,7 +3165,7 @@ export class CatalogProductService {
         SELECT 1
         FROM file_version v
         JOIN file_object o ON o.id=v.file_object_id
-        WHERE v.id=${fileVersionId}::uuid AND o.state='ACTIVE'
+        WHERE v.id=${fileVersionId}::uuid AND o.state='ACTIVE' AND o.purpose='LEGACY'
           AND NOT EXISTS (
             SELECT 1 FROM catalog_import_run import_run
             WHERE import_run.source_file_version_id=v.id
@@ -2738,7 +3232,10 @@ export class CatalogProductService {
     };
   }
 
-  async searchPublicProducts(request: StaffRequest, queryValue: unknown) {
+  private parsePublicSearchQuery(
+    queryValue: unknown,
+    kind: 'products' | 'brands',
+  ): ParsedPublicSearch {
     const query =
       queryValue && typeof queryValue === 'object' && !Array.isArray(queryValue)
         ? (queryValue as Record<string, unknown>)
@@ -2746,12 +3243,10 @@ export class CatalogProductService {
     const allowed = new Set([
       'categorySlug',
       'includeDescendants',
-      'brandSlug',
       'q',
       'filter',
-      'page',
       'pageSize',
-      'sort',
+      ...(kind === 'products' ? ['brandSlug', 'page', 'sort'] : ['cursor']),
     ]);
     for (const key of Object.keys(query))
       if (!allowed.has(key)) throw validation(key, 'UNKNOWN_FIELD');
@@ -2823,6 +3318,46 @@ export class CatalogProductService {
       (!SLUG.test(brandSlug) || brandSlug.length > 120)
     )
       throw validation('brandSlug', 'INVALID_SLUG');
+    return {
+      categorySlug,
+      includeDescendants,
+      brandSlug,
+      searchText,
+      parsedFilters,
+      page,
+      pageSize,
+      sort,
+      cursorValue: query.cursor,
+    };
+  }
+
+  private publicProductFrom(conditions: Prisma.Sql[]) {
+    const where = Prisma.join(
+      [
+        Prisma.sql`p.publication_state<>'ARCHIVED' AND p.published_revision_id=r.id AND r.state='PUBLISHED'`,
+        Prisma.sql`c.state='ACTIVE'`,
+        Prisma.sql`(r.brand_id IS NULL OR b.state='ACTIVE')`,
+        ...conditions,
+      ],
+      ' AND ',
+    );
+    return Prisma.sql`
+      FROM catalog_product p
+      JOIN catalog_product_revision r ON r.id=p.published_revision_id AND r.product_id=p.id
+      JOIN category c ON c.id=r.category_id
+      LEFT JOIN brand b ON b.id=r.brand_id
+      WHERE ${where}
+    `;
+  }
+
+  private async publicSearchFrom(parsed: ParsedPublicSearch) {
+    const {
+      categorySlug,
+      brandSlug,
+      includeDescendants,
+      searchText,
+      parsedFilters,
+    } = parsed;
     let category: { id: string } | null = null;
     if (categorySlug !== undefined) {
       category = await this.db.category.findFirst({
@@ -2837,7 +3372,7 @@ export class CatalogProductService {
         where: { slug: brandSlug, state: 'ACTIVE' },
         select: { id: true },
       });
-      if (!brand) return this.emptyPublicPage(request, page, pageSize);
+      if (!brand) return null;
     }
     const definitions = parsedFilters.length
       ? await this.db.attributeDefinition.findMany({
@@ -2918,11 +3453,7 @@ export class CatalogProductService {
           AND v.category_id=${category!.id}::uuid AND ${predicate}
       )`);
     }
-    const conditions: Prisma.Sql[] = [
-      Prisma.sql`p.publication_state<>'ARCHIVED' AND p.published_revision_id=r.id AND r.state='PUBLISHED'`,
-      Prisma.sql`c.state='ACTIVE'`,
-      Prisma.sql`(r.brand_id IS NULL OR b.state='ACTIVE')`,
-    ];
+    const conditions: Prisma.Sql[] = [];
     if (brand) conditions.push(Prisma.sql`r.brand_id=${brand.id}::uuid`);
     if (category) {
       conditions.push(
@@ -2944,13 +3475,23 @@ export class CatalogProductService {
           r.original_part_number_snapshot,r.modification_snapshot)),lower(${searchText}))>0
         OR EXISTS (SELECT 1 FROM product_attribute_value sv
           WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
-            AND sv.value_type='TEXT' AND strpos(lower(coalesce(sv.text_value,'')),lower(${searchText}))>0)
-        OR EXISTS (SELECT 1 FROM product_attribute_value sv
-          WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
-            AND sv.value_type='ENUM' AND strpos(lower(coalesce(sv.enum_label_snapshot,'')),lower(${searchText}))>0)
+            AND strpos(lower(CASE sv.value_type
+              WHEN 'TEXT' THEN sv.text_value
+              WHEN 'ENUM' THEN sv.enum_label_snapshot
+              WHEN 'DECIMAL' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'INTEGER' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'BOOLEAN' THEN sv.boolean_value::text
+            END),lower(${searchText}))>0)
       )`);
     conditions.push(...filterConditions);
-    const where = Prisma.join(conditions, ' AND ');
+    return this.publicProductFrom(conditions);
+  }
+
+  async searchPublicProducts(request: StaffRequest, queryValue: unknown) {
+    const parsed = this.parsePublicSearchQuery(queryValue, 'products');
+    const { page, pageSize, sort } = parsed;
+    const from = await this.publicSearchFrom(parsed);
+    if (!from) return this.emptyPublicPage(request, page, pageSize);
     const order =
       sort === 'name_desc'
         ? Prisma.sql`r.display_name DESC,p.slug ASC,p.id ASC`
@@ -2959,13 +3500,6 @@ export class CatalogProductService {
           : sort === 'part_number_asc'
             ? Prisma.sql`r.original_part_number_snapshot ASC NULLS LAST,r.display_name ASC,p.slug ASC,p.id ASC`
             : Prisma.sql`r.display_name ASC,p.slug ASC,p.id ASC`;
-    const from = Prisma.sql`
-      FROM catalog_product p
-      JOIN catalog_product_revision r ON r.id=p.published_revision_id AND r.product_id=p.id
-      JOIN category c ON c.id=r.category_id
-      LEFT JOIN brand b ON b.id=r.brand_id
-      WHERE ${where}
-    `;
     const countRows = await this.db.$queryRaw<
       { total: bigint }[]
     >`SELECT count(*)::bigint AS total ${from}`;
@@ -2989,6 +3523,187 @@ export class CatalogProductService {
     };
   }
 
+  async listPublicBrands(request: StaffRequest, queryValue: unknown) {
+    const parsed = this.parsePublicSearchQuery(queryValue, 'brands');
+    const {
+      categorySlug,
+      includeDescendants,
+      searchText,
+      parsedFilters,
+      pageSize,
+      cursorValue,
+    } = parsed;
+    const sorted = [...parsedFilters].sort((a, b) => {
+      const left = `${a.code}:${a.operator}`;
+      const right = `${b.code}:${b.operator}`;
+      return left < right ? -1 : left > right ? 1 : 0;
+    });
+    const scope = publicDirectoryScope('brands', [
+      categorySlug ?? null,
+      includeDescendants,
+      searchText ?? null,
+      sorted.map(({ code, operator, value }) => [code, operator, value]),
+    ]);
+    const after = decodePublicDirectoryCursor(cursorValue, scope, SLUG, 120);
+    const from = await this.publicSearchFrom(parsed);
+    // Brand search never accepts a selected brand; hence the shared short-circuit cannot occur.
+    if (!from) throw new StaffError('INTERNAL_ERROR');
+    const afterCondition =
+      after === undefined
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`candidate.slug COLLATE "C" > ${after}`;
+    const rows = await this.db.$queryRaw<{ slug: string; name: string }[]>`
+      SELECT candidate.slug,candidate.name
+      FROM brand candidate
+      WHERE candidate.state='ACTIVE' AND ${afterCondition}
+        AND EXISTS (SELECT 1 ${from} AND r.brand_id=candidate.id)
+      ORDER BY candidate.slug COLLATE "C" ASC LIMIT ${pageSize + 1}
+    `;
+    const data = rows.slice(0, pageSize);
+    return {
+      data,
+      meta: {
+        requestId: request.requestId,
+        pageSize,
+        nextCursor:
+          rows.length > pageSize
+            ? encodePublicDirectoryCursor(scope, data.at(-1)!.slug)
+            : null,
+      },
+    };
+  }
+
+  async listPublicCategoryFilters(
+    request: StaffRequest,
+    slug: string,
+    queryValue: unknown,
+  ) {
+    if (typeof slug !== 'string' || !SLUG.test(slug) || slug.length > 120)
+      throw validation('slug', 'INVALID_SLUG');
+    const query =
+      queryValue && typeof queryValue === 'object' && !Array.isArray(queryValue)
+        ? (queryValue as Record<string, unknown>)
+        : {};
+    for (const key of Object.keys(query))
+      if (key !== 'cursor' && key !== 'pageSize')
+        throw validation(key, 'UNKNOWN_FIELD');
+    const pageSize = pageNumber(query.pageSize, 10, 10, 'pageSize');
+    const scope = publicDirectoryScope('filters', slug);
+    const after = decodePublicDirectoryCursor(
+      query.cursor,
+      scope,
+      ATTRIBUTE_CODE,
+      80,
+    );
+    const category = await this.db.category.findFirst({
+      where: { slug, state: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!category) throw new StaffError('NOT_FOUND');
+    const from = this.publicProductFrom([
+      Prisma.sql`r.category_id=${category.id}::uuid`,
+    ]);
+    const afterCondition =
+      after === undefined
+        ? Prisma.sql`TRUE`
+        : Prisma.sql`d.code COLLATE "C" > ${after}`;
+    // This query returns no product rows and no internal IDs. The key page is
+    // selected before fetching a snapshot / bounded ENUM options for each key.
+    // CTE inlining permits indexed restriction by definition and revision.
+    const rows = await this.db.$queryRaw<
+      {
+        code: string;
+        label: string;
+        valueType: AttrType;
+        unitCode: string | null;
+        unitLabel: string | null;
+        enumOptions: { code: string; label: string }[] | null;
+        hasMore: boolean;
+      }[]
+    >`
+      WITH public_values AS NOT MATERIALIZED (
+        SELECT v.attribute_definition_id,v.code_snapshot,v.label_snapshot,v.value_type,
+          v.unit_code_snapshot,v.unit_label_snapshot,v.enum_code_value,v.enum_label_snapshot,
+          eligible.published_at,eligible.product_slug
+        FROM product_attribute_value v
+        JOIN (SELECT r.id,r.published_at,p.slug AS product_slug ${from}) eligible
+          ON eligible.id=v.product_revision_id
+        WHERE v.category_id=${category.id}::uuid AND v.filterable_snapshot
+      ),
+      page_keys AS MATERIALIZED (
+        SELECT d.id,d.code,d.value_type,d.enum_options
+        FROM attribute_definition d
+        WHERE d.category_id=${category.id}::uuid AND d.state='ACTIVE' AND d.filterable
+          AND ${afterCondition}
+          AND EXISTS (SELECT 1 FROM public_values v WHERE v.attribute_definition_id=d.id)
+        ORDER BY d.code COLLATE "C" ASC LIMIT ${pageSize + 1}
+      ),
+      selected AS (
+        SELECT * FROM page_keys ORDER BY code COLLATE "C" ASC LIMIT ${pageSize}
+      )
+      SELECT snapshot.code_snapshot AS code,snapshot.label_snapshot AS label,
+        snapshot.value_type AS "valueType",snapshot.unit_code_snapshot AS "unitCode",
+        snapshot.unit_label_snapshot AS "unitLabel",enum_data.options AS "enumOptions",
+        EXISTS (SELECT 1 FROM page_keys OFFSET ${pageSize}) AS "hasMore"
+      FROM selected d
+      JOIN LATERAL (
+        SELECT v.code_snapshot,v.label_snapshot,v.value_type,v.unit_code_snapshot,v.unit_label_snapshot
+        FROM public_values v WHERE v.attribute_definition_id=d.id
+        ORDER BY v.published_at DESC NULLS LAST,v.product_slug COLLATE "C" ASC LIMIT 1
+      ) snapshot ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT jsonb_agg(jsonb_build_object('code', option.code,'label',option.label)
+          ORDER BY option.code COLLATE "C") AS options
+        FROM (
+          SELECT DISTINCT ON (v.enum_code_value COLLATE "C")
+            v.enum_code_value AS code,v.enum_label_snapshot AS label
+          FROM public_values v
+          WHERE d.value_type='ENUM' AND v.attribute_definition_id=d.id
+            AND v.enum_code_value IS NOT NULL AND v.enum_label_snapshot IS NOT NULL
+            AND EXISTS (
+              SELECT 1 FROM jsonb_array_elements(d.enum_options) allowed(value)
+              WHERE allowed.value->>'code'=v.enum_code_value
+            )
+          ORDER BY v.enum_code_value COLLATE "C",v.published_at DESC NULLS LAST,
+            v.product_slug COLLATE "C" ASC LIMIT 201
+        ) option
+      ) enum_data ON d.value_type='ENUM'
+      ORDER BY d.code COLLATE "C" ASC
+    `;
+    const data = rows.map(
+      ({ code, label, valueType, unitCode, unitLabel, enumOptions }) => {
+        const operators = PUBLIC_FILTER_OPERATORS[valueType];
+        if (
+          !operators ||
+          (valueType === 'ENUM' &&
+            (!Array.isArray(enumOptions) ||
+              enumOptions.length < 1 ||
+              enumOptions.length > 200))
+        )
+          throw new StaffError('INTERNAL_ERROR');
+        return {
+          code,
+          label,
+          valueType,
+          unitCode,
+          unitLabel,
+          operators,
+          ...(valueType === 'ENUM' ? { enumOptions } : {}),
+        };
+      },
+    );
+    return {
+      data,
+      meta: {
+        requestId: request.requestId,
+        pageSize,
+        nextCursor: rows[0]?.hasMore
+          ? encodePublicDirectoryCursor(scope, data.at(-1)!.code)
+          : null,
+      },
+    };
+  }
+
   async getPublicProduct(request: StaffRequest, slugValue: string) {
     const slug = slugValue;
     if (!SLUG.test(slug) || slug.length > 160)
@@ -3006,7 +3721,7 @@ export class CatalogProductService {
         if (!revisionId) throw new StaffError('NOT_FOUND');
         const values = await tx.$queryRaw<PublicAttributeRow[]>`
       SELECT code_snapshot AS "attributeCode",label_snapshot AS label,value_type AS "valueType",
-        text_value AS "textValue",numeric_value::text AS "numericValue",
+        text_value AS "textValue",trim_scale(numeric_value)::text AS "numericValue",
         boolean_value AS "booleanValue",enum_code_value AS "enumCodeValue",
         enum_label_snapshot AS "enumLabel",unit_code_snapshot AS "unitCode",
         unit_label_snapshot AS "unitLabel",comparable_snapshot AS comparable
@@ -3175,7 +3890,7 @@ export class CatalogProductService {
           label: value.labelSnapshot,
           valueType: value.valueType as AttrType,
           textValue: value.textValue,
-          numericValue: value.numericValue?.toString() ?? null,
+          numericValue: value.numericValue?.toFixed() ?? null,
           booleanValue: value.booleanValue,
           enumCodeValue: value.enumCodeValue,
           enumLabel: value.enumLabelSnapshot,
