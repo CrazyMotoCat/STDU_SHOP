@@ -102,4 +102,69 @@ describe('PrivateFileStorage inquiry quarantine', () => {
     ).rejects.toThrow('controlled stream interruption');
     expect(await readdir(directory)).toEqual([]);
   });
+
+  it('uses the exact immutable descriptor and aborts scan reads without altering the original', async () => {
+    previousRoot = process.env.FILE_STORAGE_ROOT;
+    root = await mkdtemp(resolve(tmpdir(), 'stdu-inquiry-storage-test-'));
+    process.env.FILE_STORAGE_ROOT = root;
+    const storage = new PrivateFileStorage();
+    const bytes = Buffer.alloc(256 * 1024, 0x41);
+    const { stored } = await storage.writeInquiryQuarantineOwned(
+      Readable.from([bytes]),
+    );
+    const hash = Buffer.from(stored.sha256, 'hex');
+    const size = BigInt(stored.size);
+    async function consume(stream: Readable): Promise<Buffer> {
+      const chunks: Buffer[] = [];
+      for await (const chunk of stream) chunks.push(Buffer.from(chunk));
+      return Buffer.concat(chunks);
+    }
+
+    const matched = await storage.openInquiryQuarantineForScan(
+      stored.key,
+      hash,
+      size,
+    );
+    expect(await consume(matched)).toEqual(bytes);
+    await expect(
+      storage.openInquiryQuarantineForScan(stored.key, hash, size + 1n),
+    ).rejects.toMatchObject({ name: 'PrivateStorageIntegrityError' });
+    const mismatched = await storage.openInquiryQuarantineForScan(
+      stored.key,
+      Buffer.alloc(32),
+      size,
+    );
+    await expect(consume(mismatched)).rejects.toMatchObject({
+      name: 'PrivateStorageIntegrityError',
+    });
+
+    const preAborted = new AbortController();
+    const reason = new Error('test cancellation before open');
+    preAborted.abort(reason);
+    await expect(
+      storage.openInquiryQuarantineForScan(
+        stored.key,
+        hash,
+        size,
+        preAborted.signal,
+      ),
+    ).rejects.toMatchObject({
+      name: 'PrivateStorageUnavailableError',
+      cause: reason,
+    });
+
+    const active = new AbortController();
+    const stream = await storage.openInquiryQuarantineForScan(
+      stored.key,
+      hash,
+      size,
+      active.signal,
+    );
+    active.abort(new Error('test cancellation during scan'));
+    await expect(consume(stream)).rejects.toThrow();
+    expect(stream.destroyed).toBe(true);
+    expect(
+      await readFile(join(root, 'inquiry-quarantine', stored.key)),
+    ).toEqual(bytes);
+  });
 });

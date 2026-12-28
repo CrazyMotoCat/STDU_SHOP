@@ -108,11 +108,15 @@ export class PrivateFileStorage implements StoragePort {
     key: string,
     expectedSha256: Uint8Array,
     expectedSizeBytes: bigint,
+    signal?: AbortSignal,
   ): Promise<Readable> {
     let handle;
     try {
+      signal?.throwIfAborted();
       handle = await openFile(this.filePath(key, 'inquiry-quarantine'), 'r');
+      signal?.throwIfAborted();
       const metadata = await handle.stat();
+      signal?.throwIfAborted();
       if (!metadata.isFile() || BigInt(metadata.size) !== expectedSizeBytes) {
         await handle.close();
         throw new PrivateStorageIntegrityError();
@@ -139,13 +143,15 @@ export class PrivateFileStorage implements StoragePort {
       });
       const output = new PassThrough({ highWaterMark: 64 * 1024 });
       const source = handle.createReadStream({ autoClose: true });
-      void pipeline(source, verifier, output).catch((error: unknown) => {
-        output.destroy(
-          error instanceof PrivateStorageIntegrityError
-            ? error
-            : new PrivateStorageUnavailableError(error),
-        );
-      });
+      void pipeline(source, verifier, output, { signal }).catch(
+        (error: unknown) => {
+          output.destroy(
+            error instanceof PrivateStorageIntegrityError
+              ? error
+              : new PrivateStorageUnavailableError(error),
+          );
+        },
+      );
       return output;
     } catch (error) {
       await handle?.close().catch(() => undefined);
