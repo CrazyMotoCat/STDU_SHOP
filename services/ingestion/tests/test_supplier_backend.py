@@ -191,3 +191,40 @@ def test_health_and_existing_catalog_parse_route_remain_available() -> None:
     with TestClient(create_app()) as client:
         assert client.get("/health/live").json() == {"status": "ok"}
         assert client.post("/internal/v1/catalog-import/parse", content=b"").status_code == 415
+
+
+@pytest.mark.parametrize(
+    "observed",
+    [
+        "20260101T120000Z",
+        "2026-01-01T12:00:00+0300",
+        "2026-01-01T12:00:00,123Z",
+        "2026-01-01T12:00:00+03:00:01",
+        "2026-01-01T12:00:00+00:60",
+        "2026-01-01T12:00:00+03",
+        "2026-02-29T12:00:00Z",
+    ],
+)
+def test_incompatible_timestamp_is_a_local_row_error(observed: str) -> None:
+    rows = [
+        {"offer_name": "A", "source_observed_at": "2024-02-29T12:01:02.123456+03:00"},
+        {"offer_name": "B", "source_observed_at": observed},
+        {"offer_name": "C", "source_observed_at": "2026-01-01T12:00Z"},
+        {"offer_name": "D"},
+    ]
+    raw = json.dumps(rows).encode()
+    snapshot = base64.b64encode(raw).decode()
+    payload = command(raw_snapshot=snapshot)
+    with TestClient(create_app()) as client:
+        response = client.post(PATH, json=payload, headers=HEADERS)
+        assert response.status_code == 200
+        result = response.json()
+        assert client.post(PATH, json=payload, headers=HEADERS).json() == result
+    assert result["raw_snapshot"] == snapshot
+    assert result["source_hash"] == digest(raw)
+    first, error, third, fourth = result["results"]
+    assert error == {"row_number": 2, "code": "ROW_INVALID"}
+    assert first["normalized"]["source_observed_at"] == rows[0]["source_observed_at"]
+    assert third["row_number"] == 3
+    assert third["normalized"]["source_observed_at"] == rows[2]["source_observed_at"]
+    assert fourth["normalized"]["source_observed_at"] is None
