@@ -24,9 +24,11 @@ import {
   assertHasPermission,
 } from '../permissions/policy.js';
 import {
+  configuredFreshnessDays,
   existingDecimal,
   retainPriceDeadline,
 } from '../suppliers/offer-freshness.js';
+import { nativeOfferUtcText } from '../suppliers/offer-read-projection.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import {
   ModificationEvidence,
@@ -267,6 +269,41 @@ export async function copyRevision(
     expiresAt: dates.expiresAt,
     sourceUrl: current.sourceUrl,
   };
+}
+
+// Legacy APPLY creates a new recorded_at even when only availability changed.
+// Carry the original price's fallback deadline, not the age of this new row.
+async function retainLegacyPriceDeadline(
+  tx: IngestionTx,
+  current: SupplierOfferRevision,
+  revision: ReviseSupplierOfferDto,
+) {
+  const days = configuredFreshnessDays();
+  if (
+    days === null ||
+    revision.expiresAt != null ||
+    revision.sourceObservedAt != null ||
+    current.purchaseCost === null ||
+    revision.purchaseCost == null ||
+    current.currency !== revision.currency ||
+    !current.purchaseCost.equals(revision.purchaseCost)
+  )
+    return;
+  // Match the native staff read predicate: elapsed 24h days at PG precision.
+  // Avoid JS Date's millisecond rounding and session-local calendar arithmetic.
+  const [stamp] = await tx.$queryRaw<{ deadline: string | null }[]>`
+    SELECT CASE WHEN due >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+      AND due < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+      THEN to_char(due AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS deadline
+    FROM (
+      SELECT recorded_at + make_interval(hours => ${days}::integer * 24) AS due
+      FROM supplier_offer_revision WHERE id=${current.id}::uuid
+        AND recorded_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+        AND recorded_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+    ) prior
+  `;
+  if (!stamp?.deadline) throw new StaffError('INVALID_STATE_TRANSITION');
+  revision.expiresAt = nativeOfferUtcText(stamp.deadline);
 }
 
 const freshnessDefaults = {
@@ -965,6 +1002,7 @@ export class SupplierApplyService {
           const value = normalized[sourceField];
           if (typeof value === 'string') revision[field] = value;
         }
+        await retainLegacyPriceDeadline(tx, current, revision);
         const result = await this.suppliers.reviseSupplierOfferInTransaction(
           tx,
           request,
