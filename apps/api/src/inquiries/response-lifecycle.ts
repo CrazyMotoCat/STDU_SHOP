@@ -1,4 +1,5 @@
 import type { ServerResponse } from 'node:http';
+import type { Readable } from 'node:stream';
 
 export async function waitWithAbort<T>(
   operation: Promise<T>,
@@ -26,6 +27,36 @@ export async function waitWithAbort<T>(
     ]);
   } finally {
     if (onAbort) signal.removeEventListener('abort', onAbort);
+  }
+}
+
+/** An open may outlive the request. Dispose a late handle rather than consuming it. */
+export async function openScanStreamWithAbort(
+  open: (signal: AbortSignal) => Promise<Readable>,
+  signal: AbortSignal,
+): Promise<Readable> {
+  signal.throwIfAborted();
+  let opened: Readable | undefined;
+  const opening = Promise.resolve()
+    .then(() => {
+      signal.throwIfAborted();
+      return open(signal);
+    })
+    .then((stream) => {
+      opened = stream;
+      if (signal.aborted) {
+        stream.destroy();
+        signal.throwIfAborted();
+      }
+      return stream;
+    });
+  try {
+    const stream = await waitWithAbort(opening, signal);
+    signal.throwIfAborted();
+    return stream;
+  } catch (error) {
+    opened?.destroy();
+    throw error;
   }
 }
 

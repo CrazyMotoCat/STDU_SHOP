@@ -20,6 +20,7 @@ import {
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import {
   endResponseBounded,
+  openScanStreamWithAbort,
   waitForResponseDrain,
   waitWithAbort,
 } from './response-lifecycle.js';
@@ -190,11 +191,21 @@ export class InquiryScanStreamServer
         return;
       }
 
-      stream = await this.storage.openInquiryQuarantineForScan(
-        source.sourceStorageKey,
-        source.sourceSha256,
-        source.sourceSizeBytes,
+      stream = await openScanStreamWithAbort(
+        (signal) =>
+          this.storage.openInquiryQuarantineForScan(
+            source.sourceStorageKey,
+            source.sourceSha256,
+            source.sourceSizeBytes,
+            signal,
+          ),
+        abortController.signal,
       );
+      // The response can close between the fulfilled open and this continuation.
+      if (abortController.signal.aborted) {
+        stream.destroy();
+        return;
+      }
       this.streams.add(stream);
       stream.once('close', () => this.streams.delete(stream!));
       response.writeHead(200, {
