@@ -6,10 +6,10 @@ CHECKPOINT_STATUS: SAFE_FOR_RESUME
 PHASE: M4.1 — private scan stream cancellation regression
 UPDATED_AT: 2026-12-28
 BRANCH: m4/autonomous
-BASE_MAIN: ebbdede6fed818448a1af7201237e4e61b089729 (includes PR #96, #98 and #95)
+BASE_MAIN: dbcab4320fa3d0d519893f2bfc4f121986428ec9 (includes PR #96, #98, #95 and #97)
 PREVIOUS_CHECKPOINT: 0c5787700d6d8813886dfda9b3f50d223192ffa1
-PRE_REFRESH_PR_HEAD: 787bae4f746200a6d3159406ee652e476da97a27
-LAST_SAFE_COMMIT: candidate containing this refreshed checkpoint, with merged source tree 01c6a0c2bc34ed89a1e9eaa83eb9260ac521c8ba before this checkpoint update
+PRE_REFRESH_PR_HEAD: 6e41b948ba76b15a681de1c49c81860b6052f6cf
+LAST_SAFE_COMMIT: candidate containing this refreshed checkpoint, with merged source tree 975f2e7410f11632444e6ac1c83801fe838ba74d before this checkpoint update
 PR: #99 (ordinary PR; existing branch only)
 DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review and required CI
 
@@ -32,6 +32,11 @@ DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review a
 - Main advanced to `ebbdede6fed818448a1af7201237e4e61b089729` via M3 PR #95. Its only four changed paths are supplier journal checkpoint, mock-extraction contract documentation, supplier_ingestion.py and its Python tests. Normal merge with `787bae4f746200a6d3159406ee652e476da97a27` succeeded without conflicts; no JS, inquiry, Prisma, shared contracts, dependency or CI changes. Git diff checks confirmed all four #95 paths preserved exactly from main and all prior M4 code/test paths unchanged. Independent source integration review GO; no new product changes.
 - Static FROZEN inquiry checks re-executed on this source candidate (Node 24.24.0): R1-010 checker and 33/33 test cases, R1-010D checker and 7/7 cases, SEC-API-02 checker all PASS; `git diff --check origin/main...HEAD` PASS.
 - The prior inquiry local Vitest/typecheck/OpenAPI evidence below remains applicable to the byte-identical JS/tests/configs but was **not rerun** after this unrelated M3 Python-only base delta. Do not claim fresh runtime acceptance; new exact-candidate FAST/FULL and merge gate required.
+
+## THIRD REFRESH after PR #97
+
+- Main advanced to `dbcab4320fa3d0d519893f2bfc4f121986428ec9` after M3 PR #97. The only four changed paths are its checkpoint, M3 roadmap, supplier_backend.py, and supplier backend tests. Normal merge with `6e41b948ba76b15a681de1c49c81860b6052f6cf` succeeded. All M4 code/test, JS/packages, lock/config, inquiry contracts and CI/scripts are byte-identical to prior candidate; all four #97 paths preserved exactly from main. No additional product changes.
+- `git diff --check origin/main...HEAD`, R1-010 checker and 33/33 tests, R1-010D checker and 7/7 tests, SEC-API-02 checker re-run locally: PASS (Node 24.24.0). Prior Vitest/typecheck/OpenAPI evidence applies to unchanged M4 implementation, was not re-run for unrelated Python-only base delta. Fresh hosted exact-candidate checks remain mandatory.
 
 ## VERIFIED on prior candidate tree 24c320224f954c781e2edf24ccd8c84e2b0f9e38
 

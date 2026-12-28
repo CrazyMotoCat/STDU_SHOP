@@ -6,6 +6,7 @@ import binascii
 import hmac
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -20,7 +21,7 @@ from ingestion.supplier_ingestion import (
     reject_constant,
     unique_keys,
 )
-from ingestion.supplier_models import MAX_BYTES, MAX_ROWS, Job, StrictModel
+from ingestion.supplier_models import MAX_BYTES, MAX_ROWS, Candidate, Job, RowError, StrictModel
 
 router = APIRouter()
 PROTOCOL = "r1-008b.mock.v1"
@@ -30,6 +31,22 @@ FIXTURES = {
     "offers-v1": Path(__file__).parent / "fixtures" / "supplier-offers.json",
     "mixed-v1": Path(__file__).parent / "fixtures" / "supplier-mixed.json",
 }
+
+
+# Restrict the HTTP profile to timestamps the Nest consumer can read.
+# OfferInput already checks calendar dates and requires a timezone.
+STAFF_TIMESTAMP = re.compile(
+    r"[0-9]{4}-[0-9]{2}-[0-9]{2}[Tt ][0-9]{2}:[0-9]{2}"
+    r"(?::[0-9]{2}(?:\.[0-9]+)?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])"
+)
+
+
+def staff_result(result: Candidate | RowError) -> Candidate | RowError:
+    if isinstance(result, Candidate):
+        observed = result.normalized.source_observed_at
+        if observed is not None and not STAFF_TIMESTAMP.fullmatch(observed):
+            return RowError(row_number=result.row_number)
+    return result
 
 
 class ExtractRequest(StrictModel):
@@ -103,9 +120,9 @@ async def extract_supplier(request: Request) -> JSONResponse:
         source_id="TEST-synthetic-offers",
     )
     results = [
-        normalize_row(job, source_hash, command.adapter_version, number, row).model_dump(
-            mode="json"
-        )
+        staff_result(
+            normalize_row(job, source_hash, command.adapter_version, number, row)
+        ).model_dump(mode="json")
         for number, row in enumerate(rows, 1)
     ]
     return JSONResponse(
