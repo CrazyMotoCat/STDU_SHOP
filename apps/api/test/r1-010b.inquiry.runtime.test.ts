@@ -26,7 +26,11 @@ import {
 } from 'vitest';
 import { createApiApp } from '../src/app.factory.js';
 import { IdentityCrypto } from '../src/identity/crypto.js';
-import { REDIS } from '../src/database/database.module.js';
+import {
+  DATABASE,
+  REDIS,
+  type PrismaDatabase,
+} from '../src/database/database.module.js';
 import { InquiriesService } from '../src/inquiries/inquiries.service.js';
 import {
   PrivateFileStorage,
@@ -2180,6 +2184,353 @@ describe.skipIf(!runtimeEnabled)(
         }),
       ).toBe(0);
     });
+
+    // A01 analogue: inject a lost acknowledgement only after the native
+    // transaction returned and the separate owner connection can see the exact
+    // committed document. The fault is in the test wrapper, not fake database
+    // rows/receipts or a modified application/storage implementation.
+    it.each(['lost-ack', 'readback-unavailable', 'rollback'] as const)(
+      'A01 RFQ upload: native transaction fault preserves referenced bytes and removes only a settled orphan (%s)',
+      async (mode) => {
+        const capability = randomBytes(32).toString('base64url');
+        const created = await createInquiry({
+          ...equipmentPayload('A01 RFQ synthetic upload'),
+          uploadCapability: capability,
+        });
+        expect(created.status).toBe(201);
+        const inquiry = await ownerDb!.inquiry.findUniqueOrThrow({
+          where: {
+            publicReference: data<{ publicReference: string }>(created)
+              .publicReference,
+          },
+        });
+        const bytes = Buffer.from('SKU,quantity\nA01-RFQ-SYNTHETIC,1\n');
+        const sha256 = createHash('sha256').update(bytes).digest('hex');
+        const intent = await publicRequest(
+          'POST',
+          '/v1/public/inquiry-attachments/upload-intents',
+          {
+            filename: 'a01-rfq-synthetic.csv',
+            declaredMimeType: 'text/csv',
+            sizeBytes: bytes.length,
+            expectedSha256: sha256,
+          },
+          {
+            'Idempotency-Key': randomUUID(),
+            'X-Inquiry-Upload-Capability': capability,
+          },
+        );
+        expect(intent.status).toBe(201);
+        const intentId = String(obj(intent.body.data).intentId);
+        const key = randomUUID();
+        const keyHash = new Uint8Array(
+          createHash('sha256').update(key).digest(),
+        );
+        const scope = `upload:${inquiry.id}:${intentId}`;
+        const path = `/v1/public/inquiry-attachments/upload-intents/${intentId}/content`;
+        // Independent, fixed lexicographic canonical object for this fixture.
+        const expectedRequestHash = createHash('sha256')
+          .update(
+            JSON.stringify({
+              method: 'PUT',
+              operationId: 'uploadInquirySourceDocument',
+              path,
+              payload: {
+                detectedMime: 'text/csv',
+                inquiryId: inquiry.id,
+                intentId,
+                sha256,
+                sizeBytes: bytes.length,
+              },
+            }),
+          )
+          .digest('hex');
+        const headers = {
+          'Content-Type': 'application/octet-stream',
+          'Idempotency-Key': key,
+          'X-Inquiry-Upload-Capability': capability,
+        };
+        const database = app!.get<PrismaDatabase>(DATABASE);
+        const originalTx = database.$transaction.bind(database);
+        const storage = app!.get(PrivateFileStorage);
+        const actualWrite = storage.writeInquiryQuarantineOwned.bind(storage);
+        const owned: Awaited<
+          ReturnType<PrivateFileStorage['writeInquiryQuarantineOwned']>
+        >[] = [];
+        const writeSpy = vi
+          .spyOn(storage, 'writeInquiryQuarantineOwned')
+          .mockImplementation(async (source, ready) => {
+            const receipt = await actualWrite(source, ready);
+            owned.push(receipt);
+            return receipt;
+          });
+        let injected = false;
+        let blocked = false;
+        let terminalReceipt: Json | null = null;
+        const isTerminal = (value: unknown) => {
+          const wrapped = obj(value);
+          const result = obj(wrapped.result);
+          const body = obj(result.body);
+          const receipt = obj(body.data);
+          return wrapped.replay === false &&
+            result.status === 201 &&
+            receipt.accepted === true &&
+            receipt.securityState === 'QUARANTINED' &&
+            receipt.sizeBytes === bytes.length
+            ? body
+            : null;
+        };
+        const originalAtKey = async (storageKey: string) => {
+          try {
+            const stream = await storage.openInquiryQuarantine(storageKey);
+            const chunks: Buffer[] = [];
+            for await (const chunk of stream)
+              chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
+            return Buffer.concat(chunks);
+          } catch (error) {
+            // Only confirmed ENOENT proves removal. Storage or readback faults
+            // must fail the witness instead of masquerading as absent bytes.
+            if (
+              error instanceof PrivateStorageUnavailableError &&
+              obj(error.cause).code === 'ENOENT'
+            )
+              return null;
+            throw error;
+          }
+        };
+        const replacement = async (...args: unknown[]) => {
+          if (mode === 'readback-unavailable' && injected && !blocked) {
+            blocked = true;
+            throw new Error(
+              'TEST authoritative recovery transaction unavailable',
+            );
+          }
+          if (
+            mode === 'rollback' &&
+            !injected &&
+            typeof args[0] === 'function'
+          ) {
+            const [callback, ...rest] = args;
+            const wrapped = async (tx: unknown) => {
+              const result: unknown = await Reflect.apply(
+                callback as (...args: unknown[]) => unknown,
+                undefined,
+                [tx],
+              );
+              const receipt = isTerminal(result);
+              if (receipt && !injected) {
+                expect(owned).toHaveLength(1);
+                expect(await originalAtKey(owned[0]!.stored.key)).toEqual(
+                  bytes,
+                );
+                terminalReceipt = receipt;
+                injected = true;
+                // This is INSIDE the real interactive native transaction, so
+                // PostgreSQL must roll back document, intent, audit and receipt.
+                throw new Error('TEST terminal transaction rollback');
+              }
+              return result;
+            };
+            return Reflect.apply(originalTx, database, [wrapped, ...rest]);
+          }
+          const result: unknown = await Reflect.apply(
+            originalTx,
+            database,
+            args,
+          );
+          const receipt = isTerminal(result);
+          if (receipt && !injected && mode !== 'rollback') {
+            // Native transaction already returned: prove actual committed
+            // rows and correlation before injecting an acknowledgement loss.
+            const document =
+              await ownerDb!.inquirySourceDocument.findUniqueOrThrow({
+                where: { uploadIntentId: intentId },
+              });
+            expect(document.inquiryId).toBe(inquiry.id);
+            expect(document.storageKey).toBe(owned[0]?.stored.key);
+            expect(Buffer.from(document.sha256).toString('hex')).toBe(sha256);
+            expect(document.sizeBytes).toBe(BigInt(bytes.length));
+            expect(document.safetyState).toBe('QUARANTINED');
+            const durable =
+              await ownerDb!.inquiryCommandIdempotency.findFirstOrThrow({
+                where: {
+                  actorKind: 'PUBLIC',
+                  actorStaffUserId: null,
+                  operationScope: scope,
+                  idempotencyKeyHash: keyHash,
+                },
+              });
+            expect(durable.httpStatus).toBe(201);
+            expect(Buffer.from(durable.requestHash).toString('hex')).toBe(
+              expectedRequestHash,
+            );
+            expect(await originalAtKey(document.storageKey)).toEqual(bytes);
+            expect(durable.responseReceipt).toEqual(receipt);
+            expect(
+              (
+                await ownerDb!.inquiryUploadIntent.findUniqueOrThrow({
+                  where: { id: intentId },
+                })
+              ).state,
+            ).toBe('CONSUMED');
+            expect(
+              await ownerDb!.auditEvent.count({
+                where: {
+                  action: 'inquiry.upload.completed',
+                  entityType: 'InquirySourceDocument',
+                  entityId: document.id,
+                  outcome: 'SUCCESS',
+                },
+              }),
+            ).toBe(1);
+            terminalReceipt = receipt;
+            injected = true;
+            throw new Error(
+              'TEST dropped native upload COMMIT acknowledgement',
+            );
+          }
+          return result;
+        };
+        const spy = vi
+          .spyOn(database, '$transaction')
+          .mockImplementation(replacement as typeof database.$transaction);
+        try {
+          let first: ApiResult;
+          try {
+            first = await publicRequest('PUT', path, bytes, headers);
+          } finally {
+            spy.mockRestore();
+          }
+          expect(injected).toBe(true);
+          if (mode === 'readback-unavailable') expect(blocked).toBe(true);
+          expect(terminalReceipt).not.toBeNull();
+          expect(owned).toHaveLength(1);
+          const firstBytes = await originalAtKey(owned[0]!.stored.key);
+          const intentState = (
+            await ownerDb!.inquiryUploadIntent.findUniqueOrThrow({
+              where: { id: intentId },
+            })
+          ).state;
+          const rows = await ownerDb!.inquirySourceDocument.findMany({
+            where: { uploadIntentId: intentId, inquiryId: inquiry.id },
+          });
+          const durable = await ownerDb!.inquiryCommandIdempotency.findMany({
+            where: {
+              actorKind: 'PUBLIC',
+              actorStaffUserId: null,
+              operationScope: scope,
+              idempotencyKeyHash: keyHash,
+            },
+          });
+          const proof = {
+            mode,
+            realTransactionFaultInjected: injected,
+            readbackFaultInjected: blocked,
+            firstStatus: first.status,
+            firstCode: first.body.code ?? null,
+            intentState,
+            durableReceiptCount: durable.length,
+            documentCount: rows.length,
+            originalHashBeforeReplay: firstBytes
+              ? createHash('sha256').update(firstBytes).digest('hex')
+              : null,
+          };
+          // Do not stop at HTTP status: observe the actual retained/dangling
+          // object and exact native durable replay on the old API too.
+          if (mode === 'rollback') {
+            console.info('A01 RFQ witness', JSON.stringify(proof));
+            expect(proof).toMatchObject({
+              firstStatus: 503,
+              firstCode: 'DEPENDENCY_UNAVAILABLE',
+              intentState: 'FAILED',
+              durableReceiptCount: 0,
+              documentCount: 0,
+              originalHashBeforeReplay: null,
+            });
+            expect(
+              await ownerDb!.auditEvent.count({
+                where: {
+                  action: 'inquiry.upload.rejected',
+                  entityId: intentId,
+                  outcome: 'FAILURE',
+                },
+              }),
+            ).toBe(1);
+            return;
+          }
+          expect(rows).toHaveLength(1);
+          const row = rows[0]!;
+          expect(row.storageKey).toBe(owned[0]!.stored.key);
+          expect(row.safetyState).toBe('QUARANTINED');
+          expect(Buffer.from(row.sha256).toString('hex')).toBe(sha256);
+          expect(row.sizeBytes).toBe(BigInt(bytes.length));
+          expect(durable).toHaveLength(1);
+          expect(durable[0]?.responseReceipt).toEqual(terminalReceipt);
+          expect(
+            await ownerDb!.auditEvent.count({
+              where: {
+                action: 'inquiry.upload.completed',
+                entityType: 'InquirySourceDocument',
+                entityId: row.id,
+                outcome: 'SUCCESS',
+              },
+            }),
+          ).toBe(1);
+          const replay = await publicRequest('PUT', path, bytes, headers);
+          expect(owned).toHaveLength(2);
+          expect(owned[1]!.stored.key).not.toBe(owned[0]!.stored.key);
+          const after = await originalAtKey(row.storageKey);
+          const replayTemp = await originalAtKey(owned[1]!.stored.key);
+          const exact = {
+            ...proof,
+            replayStatus: replay.status,
+            originalHashAfterReplay: after
+              ? createHash('sha256').update(after).digest('hex')
+              : null,
+            replayTemporaryRemoved: replayTemp === null,
+            documentCountAfterReplay:
+              await ownerDb!.inquirySourceDocument.count({
+                where: { uploadIntentId: intentId, inquiryId: inquiry.id },
+              }),
+            auditCountAfterReplay: await ownerDb!.auditEvent.count({
+              where: {
+                action: 'inquiry.upload.completed',
+                entityType: 'InquirySourceDocument',
+                entityId: row.id,
+                outcome: 'SUCCESS',
+              },
+            }),
+          };
+          // Receipt JSON object order is not semantically significant.
+          expect(replay.body).toEqual(terminalReceipt);
+          const witness = { ...exact, replayReceiptExact: true };
+          console.info('A01 RFQ witness', JSON.stringify(witness));
+          expect(witness).toMatchObject({
+            firstStatus: 503,
+            firstCode: 'DEPENDENCY_UNAVAILABLE',
+            intentState: 'CONSUMED',
+            durableReceiptCount: 1,
+            documentCount: 1,
+            originalHashBeforeReplay: sha256,
+            replayStatus: 201,
+            replayReceiptExact: true,
+            originalHashAfterReplay: sha256,
+            replayTemporaryRemoved: true,
+            documentCountAfterReplay: 1,
+            auditCountAfterReplay: 1,
+          });
+          expect(firstBytes).toEqual(bytes);
+          expect(after).toEqual(bytes);
+          expect(JSON.stringify(first.body)).not.toContain(
+            'TEST dropped native upload COMMIT',
+          );
+        } finally {
+          spy.mockRestore();
+          writeSpy.mockRestore();
+        }
+      },
+      60_000,
+    );
 
     it('REQB-17/18/19: concurrent identical upload requests with one key commit once and replay the exact receipt', async () => {
       const capability = randomBytes(32).toString('base64url');
