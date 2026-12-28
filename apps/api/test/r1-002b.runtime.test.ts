@@ -2258,19 +2258,17 @@ describe.skipIf(
     const absoluteSession = await ownerDb.staffSession.findFirstOrThrow({
       where: { staffUserId: absoluteFixture.id, revokedAt: null },
     });
-    const exactBoundary = new Date();
-    await ownerDb.staffSession.update({
-      where: { id: absoluteSession.id },
-      data: {
-        absoluteExpiresAt: exactBoundary,
-        lastSeenAt: new Date(exactBoundary.getTime() - 1),
-      },
-    });
+    // Set fixture instants on the PostgreSQL clock. Passing an unzoned
+    // wall time through the ORM shifts these deadlines on non-UTC sessions.
     const equality = await ownerPg.query(
-      'SELECT ($1::timestamptz > $1::timestamptz) AS live',
-      [exactBoundary],
+      `UPDATE staff_session SET absolute_expires_at = statement_timestamp(),
+         last_seen_at = GREATEST(created_at, statement_timestamp() - interval '1 millisecond')
+       WHERE id = $1::uuid
+       RETURNING absolute_expires_at = statement_timestamp() AS at_boundary,
+         absolute_expires_at > statement_timestamp() AS live`,
+      [absoluteSession.id],
     );
-    expect(equality.rows[0]?.live).toBe(false);
+    expect(equality.rows).toEqual([{ at_boundary: true, live: false }]);
     expect(
       (await absoluteAgent.request('GET', '/v1/staff/auth/me')).status,
     ).toBe(401);
@@ -2293,14 +2291,12 @@ describe.skipIf(
     const idleSession = await ownerDb.staffSession.findFirstOrThrow({
       where: { staffUserId: idleFixture.id, revokedAt: null },
     });
-    const idleCreated = new Date(Date.now() - 32 * 60_000);
-    await ownerDb.staffSession.update({
-      where: { id: idleSession.id },
-      data: {
-        createdAt: idleCreated,
-        lastSeenAt: new Date(idleCreated.getTime() + 60_000),
-      },
-    });
+    const idle = await ownerPg.query(
+      `UPDATE staff_session SET created_at = statement_timestamp() - interval '32 minutes',
+         last_seen_at = statement_timestamp() - interval '31 minutes' WHERE id = $1::uuid`,
+      [idleSession.id],
+    );
+    expect(idle.rowCount).toBe(1);
     expect((await idleAgent.request('GET', '/v1/staff/auth/me')).status).toBe(
       401,
     );
@@ -2324,44 +2320,52 @@ describe.skipIf(
     const activeSession = await ownerDb.staffSession.findFirstOrThrow({
       where: { staffUserId: activeFixture.id, revokedAt: null },
     });
-    const originalAbsolute = activeSession.absoluteExpiresAt;
-    const activeCreated = new Date(Date.now() - 10 * 60_000);
-    const oldActivity = new Date(Date.now() - 5 * 60_000);
-    await ownerDb.staffSession.update({
-      where: { id: activeSession.id },
-      data: { createdAt: activeCreated, lastSeenAt: oldActivity },
-    });
+    const activity = await ownerPg.query<{
+      original_absolute: string;
+      old_activity: string;
+    }>(
+      `UPDATE staff_session SET created_at = statement_timestamp() - interval '10 minutes',
+         last_seen_at = statement_timestamp() - interval '5 minutes' WHERE id = $1::uuid
+       RETURNING absolute_expires_at::text AS original_absolute, last_seen_at::text AS old_activity`,
+      [activeSession.id],
+    );
+    expect(activity.rows).toHaveLength(1);
+    const { original_absolute, old_activity } = activity.rows[0]!;
     expect((await activeAgent.request('GET', '/v1/staff/auth/me')).status).toBe(
       200,
     );
-    const refreshed = await ownerDb.staffSession.findUniqueOrThrow({
-      where: { id: activeSession.id },
-    });
-    expect(refreshed.absoluteExpiresAt).toEqual(originalAbsolute);
-    expect(refreshed.lastSeenAt.getTime()).toBeGreaterThan(
-      oldActivity.getTime(),
+    const refreshed = await ownerPg.query(
+      `SELECT absolute_expires_at = $2::timestamptz AS unchanged_deadline,
+         last_seen_at > $3::timestamptz AS activity_advanced,
+         last_seen_at <= statement_timestamp() AS not_in_future FROM staff_session WHERE id = $1::uuid`,
+      [activeSession.id, original_absolute, old_activity],
     );
-
-    const revokedAt = new Date();
-    await ownerDb.staffSession.update({
-      where: { id: activeSession.id },
-      data: {
-        revokedAt,
-        revocationReason: 'LOGOUT',
-        absoluteExpiresAt: new Date(Date.now() + 60 * 60_000),
-        lastSeenAt: new Date(),
+    expect(refreshed.rows).toEqual([
+      {
+        unchanged_deadline: true,
+        activity_advanced: true,
+        not_in_future: true,
       },
-    });
+    ]);
+
+    const revoked = await ownerPg.query<{ revoked_at: string }>(
+      `UPDATE staff_session SET revoked_at = statement_timestamp(), revocation_reason = 'LOGOUT',
+         absolute_expires_at = statement_timestamp() + interval '1 hour', last_seen_at = statement_timestamp()
+       WHERE id = $1::uuid AND revoked_at IS NULL RETURNING revoked_at::text`,
+      [activeSession.id],
+    );
+    expect(revoked.rows).toHaveLength(1);
     expect((await activeAgent.request('GET', '/v1/staff/auth/me')).status).toBe(
       401,
     );
-    expect(
-      (
-        await ownerDb.staffSession.findUniqueOrThrow({
-          where: { id: activeSession.id },
-        })
-      ).revokedAt,
-    ).toEqual(revokedAt);
+    const stillRevoked = await ownerPg.query(
+      `SELECT revoked_at = $2::timestamptz AS same_instant, revocation_reason
+       FROM staff_session WHERE id = $1::uuid`,
+      [activeSession.id, revoked.rows[0]!.revoked_at],
+    );
+    expect(stillRevoked.rows).toEqual([
+      { same_instant: true, revocation_reason: 'LOGOUT' },
+    ]);
   });
 
   it('T-12/T-35/T-36: access-admin cannot remove the final full-admin permission or block the sole full-admin', async () => {
@@ -3752,10 +3756,14 @@ describe.skipIf(
         waitEvent: string | null;
       }[] = [];
       while (Date.now() < waitDeadline) {
+        // pg_stat_activity caches backend identities/query text in this open
+        // transaction; refresh before observing a waiter that may be new.
+        await sessionLocker.query('SELECT pg_stat_clear_snapshot()');
         const waiting = await sessionLocker.query(`
           SELECT wait_event_type AS "waitEventType", wait_event AS "waitEvent"
           FROM pg_stat_activity WHERE datname=current_database() AND application_name='stdu-r1-002b-api'
             AND wait_event_type='Lock' AND wait_event='transactionid'
+            AND pg_blocking_pids(pid) @> ARRAY[pg_backend_pid()]
         `);
         loginWaits = waiting.rows;
         if (loginWaits.length > 0) break;
@@ -3821,12 +3829,16 @@ describe.skipIf(
         query: string;
       }[] = [];
       while (Date.now() < deadline) {
+        // pg_stat_activity caches backend identities/query text in this open
+        // transaction; refresh before observing a waiter that may be new.
+        await locker.query('SELECT pg_stat_clear_snapshot()');
         const activity = await locker.query(`
           SELECT application_name AS "applicationName", wait_event_type AS "waitEventType",
                  wait_event AS "waitEvent", left(query, 180) AS query
           FROM pg_stat_activity
           WHERE datname=current_database() AND application_name='stdu-r1-002b-api'
             AND wait_event_type='Lock' AND wait_event='transactionid'
+            AND pg_blocking_pids(pid) @> ARRAY[pg_backend_pid()]
         `);
         observed = activity.rows;
         if (observed.length > 0) break;
@@ -4197,12 +4209,16 @@ describe.skipIf(
           query: string;
         }[] = [];
         while (Date.now() < deadline) {
+          // pg_stat_activity caches its backend list/query text in this open
+          // transaction; refresh before observing a waiter that may be new.
+          await barrier.query('SELECT pg_stat_clear_snapshot()');
           const activity = await barrier.query(`
             SELECT application_name AS "applicationName", wait_event_type AS "waitEventType",
                    wait_event AS "waitEvent", left(query, 220) AS query
             FROM pg_stat_activity
             WHERE datname=current_database() AND application_name='stdu-r1-002b-api'
               AND wait_event_type='Lock' AND wait_event='advisory'
+              AND pg_blocking_pids(pid) @> ARRAY[pg_backend_pid()]
           `);
           observed = activity.rows;
           if (observed.length > 0) break;
