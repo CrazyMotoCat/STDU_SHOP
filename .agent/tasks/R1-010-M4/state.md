@@ -6,10 +6,10 @@ CHECKPOINT_STATUS: SAFE_FOR_RESUME
 PHASE: M4.1 — private scan stream cancellation regression
 UPDATED_AT: 2026-12-28
 BRANCH: m4/autonomous
-BASE_MAIN: edbf39f3ad06a094dfb3808c603607717272e690 (includes PR #96 and #98)
+BASE_MAIN: ebbdede6fed818448a1af7201237e4e61b089729 (includes PR #96, #98 and #95)
 PREVIOUS_CHECKPOINT: 0c5787700d6d8813886dfda9b3f50d223192ffa1
-PRE_REFRESH_PR_HEAD: 14dda9bbd8b3f87e70d7964adaf38dc896d2b29a
-LAST_SAFE_COMMIT: candidate containing this refreshed checkpoint, with merged source tree 8a319a73af6d7efceb8aa3c1f55f25900b2dd493 before this checkpoint update
+PRE_REFRESH_PR_HEAD: 787bae4f746200a6d3159406ee652e476da97a27
+LAST_SAFE_COMMIT: candidate containing this refreshed checkpoint, with merged source tree 01c6a0c2bc34ed89a1e9eaa83eb9260ac521c8ba before this checkpoint update
 PR: #99 (ordinary PR; existing branch only)
 DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review and required CI
 
@@ -27,7 +27,13 @@ DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review a
 - PR #98 changed only `apps/api/src/inquiries/inquiries.service.ts` and `apps/api/test/r1-010b.inquiry.runtime.test.ts` (616 insertions, 42 deletions). No same-path merge conflict with the seven M4 files. Its new owned-upload compensation verifier calls `openInquiryQuarantineForScan` with the original three arguments, compatible with the M4 optional cancellation signal. Independent source integration review: GO; existing private owned-original verification and L0 denial remain intact. No additional product changes in this refresh.
 - Previous PR #99 FAST result relates to its earlier HEAD/base; the previous FULL merge candidate is stale. No current hosted acceptance is claimed. Preserve current branch protections and exact-HEAD/merge-candidate requirements; refresh against any newer main before integration.
 
-## VERIFIED on the refreshed local candidate
+## SECOND REFRESH after PR #95
+
+- Main advanced to `ebbdede6fed818448a1af7201237e4e61b089729` via M3 PR #95. Its only four changed paths are supplier journal checkpoint, mock-extraction contract documentation, supplier_ingestion.py and its Python tests. Normal merge with `787bae4f746200a6d3159406ee652e476da97a27` succeeded without conflicts; no JS, inquiry, Prisma, shared contracts, dependency or CI changes. Git diff checks confirmed all four #95 paths preserved exactly from main and all prior M4 code/test paths unchanged. Independent source integration review GO; no new product changes.
+- Static FROZEN inquiry checks re-executed on this source candidate (Node 24.24.0): R1-010 checker and 33/33 test cases, R1-010D checker and 7/7 cases, SEC-API-02 checker all PASS; `git diff --check origin/main...HEAD` PASS.
+- The prior inquiry local Vitest/typecheck/OpenAPI evidence below remains applicable to the byte-identical JS/tests/configs but was **not rerun** after this unrelated M3 Python-only base delta. Do not claim fresh runtime acceptance; new exact-candidate FAST/FULL and merge gate required.
+
+## VERIFIED on prior candidate tree 24c320224f954c781e2edf24ccd8c84e2b0f9e38
 
 - `pnpm install --frozen-lockfile`; `pnpm toolchain:check`: PASS (fresh resumed checkout) on pinned Node 24.19.0, pnpm 11.25.0, Python 3.14.3 and uv 0.13.3. No lockfile change.
 - `pnpm exec vitest run apps/api/test/inquiry-scan-stream.test.ts apps/api/test/private-file-storage.inquiry.test.ts apps/api/test/sec-api-02.test.ts apps/api/test/sec-api-03.test.ts apps/api/test/inquiry-upload-meter.test.ts`: PASS 29/29, including real loopback transport with synthetic DB/storage. On the previous candidate, in two separate disposable **test-harness-only** variants, deliberately withholding each internal test notification produced its own expected timeout and cleanup assertions confirmed destroyed client/fixture stream, closed listener and restored environment. These intentionally failing variants are not committed and are not extra product test passes.
