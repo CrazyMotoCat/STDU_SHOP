@@ -154,6 +154,31 @@ export function categoryAncestorsFromSearchParams(params: PageSearchParams) {
   return valuesFor(params, 'ancestor');
 }
 
+// Carry only ancestry resolved successfully by the current server render into
+// subsequent links/forms for the same category. Never alter an explicit input,
+// the current URL, its product query, or the canonical metadata.
+export function categoryNavigationParams(
+  params: PageSearchParams,
+  targetSlug: string | undefined,
+  resolvedPath: readonly string[],
+): PageSearchParams {
+  if (
+    params.ancestor !== undefined ||
+    !targetSlug ||
+    resolvedPath.length < 2 ||
+    resolvedPath.at(-1) !== targetSlug ||
+    new Set(resolvedPath).size !== resolvedPath.length ||
+    resolvedPath.some(
+      (slug) =>
+        typeof slug !== 'string' ||
+        slug.length > 120 ||
+        !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug),
+    )
+  )
+    return params;
+  return { ...params, ancestor: resolvedPath.slice(0, -1) };
+}
+
 export function preserveQueryString(
   params: PageSearchParams,
   omit: string[] = [],

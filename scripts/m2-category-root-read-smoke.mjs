@@ -205,6 +205,7 @@ try {
               canonical: checkCanonical,
               pass: true,
             });
+            return html;
           };
           await check(
             'canonical nested category',
@@ -215,6 +216,89 @@ try {
             leaf.name,
             true,
           );
+          if (!baseline) {
+            // The first canonical nested read is still pathless; only the
+            // server-generated same-category actions now carry its resolved
+            // path. Follow one actual emitted href, not a constructed URL.
+            const pathless = await check(
+              'pathless listing with query keeps initial traversal',
+              canonicalPath + '?q=fixture-query',
+              200,
+              expectedRootPages,
+              [alpha.slug, beta.slug],
+              leaf.name,
+              true,
+            );
+            assert.match(
+              pathless,
+              /<meta[^>]*name="robots"[^>]*content="[^"]*noindex/,
+            );
+            const hidden = [...pathless.matchAll(/<input\b[^>]*>/g)].map(
+              (match) => match[0],
+            );
+            assert.ok(
+              hidden.some(
+                (tag) =>
+                  tag.includes('type="hidden"') &&
+                  tag.includes('name="ancestor"') &&
+                  tag.includes('value="' + beta.slug + '"'),
+              ),
+              'search form carries only resolved ancestor',
+            );
+            const links = [
+              ...pathless.matchAll(
+                /<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g,
+              ),
+            ].map((match) => ({
+              url: new URL(match[1].replace(/&amp;/g, '&'), base),
+              body: match[2],
+            }));
+            const reset = links.find((link) =>
+              link.body.includes('Сбросить параметры'),
+            );
+            assert.ok(reset, 'actual reset link emitted');
+            assert.equal(reset.url.pathname, canonicalPath);
+            assert.deepEqual(reset.url.searchParams.getAll('ancestor'), [
+              beta.slug,
+            ]);
+            assert.equal(reset.url.searchParams.has('q'), false);
+            const view = links.find(
+              (link) =>
+                link.url.pathname === canonicalPath &&
+                link.url.searchParams.has('view'),
+            );
+            assert.ok(view, 'actual view link emitted');
+            assert.deepEqual(view.url.searchParams.getAll('ancestor'), [
+              beta.slug,
+            ]);
+            assert.equal(view.url.searchParams.get('q'), 'fixture-query');
+            const followup = await check(
+              'generated same-category reset skips sibling traversal',
+              reset.url.pathname + reset.url.search,
+              200,
+              2,
+              [beta.slug],
+              leaf.name,
+              true,
+            );
+            assert.match(
+              followup,
+              /<meta[^>]*name="robots"[^>]*content="[^"]*noindex/,
+            );
+            const wrong = await check(
+              'explicit wrong ancestor is not repaired or broadened',
+              canonicalPath + '?ancestor=' + alpha.slug,
+              404,
+              1,
+              [alpha.slug],
+              'Страница не найдена',
+            );
+            assert.ok(!wrong.includes('href="' + canonical + '"'));
+            assert.match(
+              wrong,
+              /<meta[^>]*name="robots"[^>]*content="[^"]*noindex/,
+            );
+          }
           categoryName = 'Синтетическая категория, новая версия';
           await check(
             'fresh separate request observes rename',
@@ -279,6 +363,21 @@ try {
             [alpha.slug, beta.slug],
             'Страница не найдена',
           );
+          if (!baseline) {
+            const stale = await check(
+              'previous explicit ancestor cannot reveal archived category',
+              canonicalPath + '?ancestor=' + beta.slug,
+              404,
+              2,
+              [beta.slug],
+              'Страница не найдена',
+            );
+            assert.ok(!stale.includes('href="' + canonical + '"'));
+            assert.match(
+              stale,
+              /<meta[^>]*name="robots"[^>]*content="[^"]*noindex/,
+            );
+          }
           state = 'normal';
         } finally {
           await context.close();
