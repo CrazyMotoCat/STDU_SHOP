@@ -7,6 +7,7 @@ import type { PageSearchParams } from '../../lib/catalog/query';
 import {
   browseCategoryHref,
   categoryAncestorsFromSearchParams,
+  categoryNavigationParams,
   firstValue,
   hrefWithQuery,
   productFiltersFromSearchParams,
@@ -66,6 +67,11 @@ export async function CatalogListingPage({
 
   const path = categoryPath?.ok ? categoryPath.path : [];
   const currentCategory = path.at(-1);
+  const navigationSearchParams = categoryNavigationParams(
+    searchParams,
+    categorySlug,
+    path.map(({ slug }) => slug),
+  );
   const scopedCategorySlug =
     currentCategory?.slug ??
     (firstValue(searchParams, 'categorySlug') || undefined);
@@ -118,7 +124,7 @@ export async function CatalogListingPage({
     Number(Boolean(query.pageSize && query.pageSize !== 24));
   const resetHref = hrefWithQuery(
     pathname,
-    searchParams,
+    navigationSearchParams,
     {},
     {
       omit: [
@@ -175,7 +181,7 @@ export async function CatalogListingPage({
               path={path.map(({ slug }) => slug)}
               nextCursor={categories.data.meta.nextCursor}
               total={products.ok ? products.data.meta.total : undefined}
-              searchParams={searchParams}
+              searchParams={navigationSearchParams}
               heading={
                 currentCategory
                   ? `Разделы: ${currentCategory.name}`
@@ -202,7 +208,7 @@ export async function CatalogListingPage({
             <ProductSearchForm
               products={cards}
               action={pathname}
-              searchParams={searchParams}
+              searchParams={navigationSearchParams}
               query={query}
               brandDirectory={brandDirectory}
               brandContext={brandContext}
@@ -243,12 +249,13 @@ export async function CatalogListingPage({
                     pathLabel={categoryLabel}
                     initialFilters={filterValues}
                     preservedQuery={new URLSearchParams(
-                      Object.entries(searchParams).flatMap(([key, value]) =>
-                        value === undefined
-                          ? []
-                          : (Array.isArray(value) ? value : [value]).map(
-                              (item) => [key, item] as [string, string],
-                            ),
+                      Object.entries(navigationSearchParams).flatMap(
+                        ([key, value]) =>
+                          value === undefined
+                            ? []
+                            : (Array.isArray(value) ? value : [value]).map(
+                                (item) => [key, item] as [string, string],
+                              ),
                       ),
                     ).toString()}
                   />
@@ -268,7 +275,7 @@ export async function CatalogListingPage({
           </CatalogFilterPanel>
           <div>
             <ActiveFilters
-              params={searchParams}
+              params={navigationSearchParams}
               pathname={pathname}
               brands={brandLabels}
               definitions={filterDefinitions}
@@ -279,7 +286,7 @@ export async function CatalogListingPage({
                 products={products.data.data}
                 meta={products.data.meta}
                 pathname={pathname}
-                searchParams={searchParams}
+                searchParams={navigationSearchParams}
               />
             ) : (
               <CatalogError
