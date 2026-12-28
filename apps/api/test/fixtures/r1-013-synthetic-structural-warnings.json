@@ -1,0 +1,318 @@
+{
+  "orphan": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "984edef0829f4f36fa9d047e7ea11f120e28262e20a8be02d1bc910c8072fae1",
+      "size_bytes": 64,
+      "format": "CSV"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [
+      {
+        "ordinal": 1,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "SUBSECTION",
+        "hierarchy": [
+          {
+            "level": "SUBSECTION",
+            "label": "Orphan",
+            "coordinate": {
+              "row_start": 1,
+              "row_end": 1,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "Subsection: Orphan\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "Subsection: Orphan",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": ["SUBSECTION_WITHOUT_SECTION"]
+      },
+      {
+        "ordinal": 2,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [
+          {
+            "level": "SUBSECTION",
+            "label": "Orphan",
+            "coordinate": {
+              "row_start": 1,
+              "row_end": 1,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "name,sku,unit,quantity,notes\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "notes",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": []
+      },
+      {
+        "ordinal": 3,
+        "coordinate": {
+          "row_start": 3,
+          "row_end": 3,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [
+          {
+            "level": "SUBSECTION",
+            "label": "Orphan",
+            "coordinate": {
+              "row_start": 1,
+              "row_end": 1,
+              "sheet": null,
+              "page": null
+            }
+          }
+        ],
+        "original_text": "R,00017,pcs,1,x\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "R",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "x",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "R",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "x"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      }
+    ],
+    "warnings": ["ROW_WARNINGS_PRESENT"],
+    "csv_encoding": "UTF-8",
+    "csv_delimiter": ",",
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  },
+  "header": {
+    "contract_version": "R1-011-synthetic-candidates-draft.1",
+    "parser_version": "specification-extraction/0.1.0",
+    "original": {
+      "sha256": "e5ec94e833c74a325415f8afbc8f8e392cb5fffd13135db56c8dd9f405abd6de",
+      "size_bytes": 53,
+      "format": "CSV"
+    },
+    "status": "NEEDS_MANUAL_REVIEW",
+    "candidates": [
+      {
+        "ordinal": 1,
+        "coordinate": {
+          "row_start": 1,
+          "row_end": 1,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "HEADER",
+        "hierarchy": [],
+        "original_text": "name,sku,unit,quantity,notes,unknown\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "name",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "sku",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "unit",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "quantity",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "notes",
+            "kind": "TEXT"
+          },
+          {
+            "column": 6,
+            "coordinate": "field:6",
+            "value": "unknown",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": null,
+          "sku": null,
+          "unit": null,
+          "quantity_decimal": null,
+          "notes": null
+        },
+        "mapping_confidence": "NOT_DATA",
+        "warnings": ["UNMAPPED_HEADER_COLUMNS"]
+      },
+      {
+        "ordinal": 2,
+        "coordinate": {
+          "row_start": 2,
+          "row_end": 2,
+          "sheet": null,
+          "page": null
+        },
+        "row_kind": "DATA",
+        "hierarchy": [],
+        "original_text": "R,00017,pcs,1,x\n",
+        "original_cells": [
+          {
+            "column": 1,
+            "coordinate": "field:1",
+            "value": "R",
+            "kind": "TEXT"
+          },
+          {
+            "column": 2,
+            "coordinate": "field:2",
+            "value": "00017",
+            "kind": "TEXT"
+          },
+          {
+            "column": 3,
+            "coordinate": "field:3",
+            "value": "pcs",
+            "kind": "TEXT"
+          },
+          {
+            "column": 4,
+            "coordinate": "field:4",
+            "value": "1",
+            "kind": "TEXT"
+          },
+          {
+            "column": 5,
+            "coordinate": "field:5",
+            "value": "x",
+            "kind": "TEXT"
+          }
+        ],
+        "parsed_fields": {
+          "name": "R",
+          "sku": "00017",
+          "unit": "pcs",
+          "quantity_decimal": "1",
+          "notes": "x"
+        },
+        "mapping_confidence": "EXPLICIT_COLUMNS",
+        "warnings": []
+      }
+    ],
+    "warnings": ["ROW_WARNINGS_PRESENT"],
+    "csv_encoding": "UTF-8",
+    "csv_delimiter": ",",
+    "decimal_separator": ".",
+    "sheet_names": [],
+    "page_count": null
+  }
+}
