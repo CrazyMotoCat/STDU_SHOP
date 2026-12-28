@@ -208,6 +208,64 @@ async function runSource(sourceId: string) {
   throw new Error('TEST ingestion did not finish within its bounded wait.');
 }
 
+// Insert a new controlled snapshot and candidate for source values not present
+// in the two fixed fixtures. Never rewrite an existing row. The subsequent
+// preview, individual decision and APPLY all use the real staff HTTP routes.
+async function captureFixtureRow(
+  fixture: Awaited<ReturnType<typeof stage>>,
+  overrides: Json,
+) {
+  const originalRun = await owner.ingestionRun.findUniqueOrThrow({
+    where: { id: fixture.runId },
+  });
+  const first = fixture.rows[0]!;
+  const original = JSON.parse(
+    Buffer.from(originalRun.rawSnapshot!).toString('utf8'),
+  )[0] as Json;
+  const bytes = Buffer.from(JSON.stringify([{ ...original, ...overrides }]));
+  const sourceHash = createHash('sha256').update(bytes).digest('hex');
+  const runId = randomUUID();
+  const rowId = createHash('sha256')
+    .update(runId + ':' + sourceHash + ':fixture-json/1:1')
+    .digest('hex');
+  const normalized = {
+    ...(first.normalized as Json),
+    ...overrides,
+  } as Record<string, string | null>;
+  const warnings = [...(first.warnings as string[])];
+  if (normalized.purchase_cost === null && !warnings.includes('PRICE_UNKNOWN'))
+    warnings.push('PRICE_UNKNOWN');
+  await owner.ingestionRun.create({
+    data: {
+      id: runId,
+      sourceId: fixture.sourceId,
+      sourceVersion: originalRun.sourceVersion,
+      sourceSnapshot: originalRun.sourceSnapshot as object,
+      actorId: full.userId,
+      requestId: randomUUID(),
+      state: 'COMPLETE',
+      processed: 1,
+      candidateCount: 1,
+      attempts: 1,
+      rawSnapshot: bytes,
+      sourceHash,
+      finishedAt: new Date(),
+      rows: {
+        create: {
+          id: rowId,
+          rowNumber: 1,
+          sourceHash,
+          normalized,
+          warnings,
+          modificationEvidence: 'SPECIFIED',
+          reviewState: 'PENDING',
+        },
+      },
+    },
+  });
+  return { rowId, decision: await decide(rowId) };
+}
+
 async function decide(rowId: string, decision = 'ACCEPT') {
   const result = await full.write('POST', `${BASE}/rows/${rowId}/decision`, {
     expectedVersion: 1,
@@ -584,14 +642,7 @@ describe.skipIf(!enabled)(
 
     it('B05: native offset, fractional change and missing source instants are exact across immutable revisions', async () => {
       const fixture = await stage();
-      const originalRun = await owner.ingestionRun.findUniqueOrThrow({
-        where: { id: fixture.runId },
-      });
-      const firstRow = fixture.rows[0]!;
-      const normalized = firstRow.normalized as Json;
-      const original = JSON.parse(
-        Buffer.from(originalRun.rawSnapshot!).toString('utf8'),
-      )[0] as Json;
+      const normalized = fixture.rows[0]!.normalized as Json;
       const offer = await createOffer({
         purchaseCost: normalized.purchase_cost,
         currency: normalized.currency,
@@ -617,63 +668,14 @@ describe.skipIf(!enabled)(
         observed: '2026-11-07T00:00:00.000000Z',
         expiry: '2027-01-01T00:00:00.654321Z',
       });
-      // These additional synthetic source rows exercise values beyond the
-      // fixed real parser fixture. Insert new complete, immutable staged
-      // snapshots (like the existing R1-009B evidence fixtures); never edit
-      // any previously captured row. The individual decision and preview
-      // and the subsequent write still use the real HTTP endpoints.
-      async function capture(
+      const capture = (
         sourceObservedAt: string | null,
         availability = normalized.availability_text,
-      ) {
-        const bytes = Buffer.from(
-          JSON.stringify([
-            {
-              ...original,
-              source_observed_at: sourceObservedAt,
-              availability_text: availability,
-            },
-          ]),
-        );
-        const sourceHash = createHash('sha256').update(bytes).digest('hex');
-        const runId = randomUUID();
-        const rowId = createHash('sha256')
-          .update(runId + ':' + sourceHash + ':fixture-json/1:1')
-          .digest('hex');
-        await owner.ingestionRun.create({
-          data: {
-            id: runId,
-            sourceId: fixture.sourceId,
-            sourceVersion: originalRun.sourceVersion,
-            sourceSnapshot: originalRun.sourceSnapshot as object,
-            actorId: full.userId,
-            requestId: randomUUID(),
-            state: 'COMPLETE',
-            processed: 1,
-            candidateCount: 1,
-            attempts: 1,
-            rawSnapshot: bytes,
-            sourceHash,
-            finishedAt: new Date(),
-            rows: {
-              create: {
-                id: rowId,
-                rowNumber: 1,
-                sourceHash,
-                normalized: {
-                  ...normalized,
-                  source_observed_at: sourceObservedAt,
-                  availability_text: availability,
-                } as Record<string, string | null>,
-                warnings: firstRow.warnings as string[],
-                modificationEvidence: 'SPECIFIED',
-                reviewState: 'PENDING',
-              },
-            },
-          },
+      ) =>
+        captureFixtureRow(fixture, {
+          source_observed_at: sourceObservedAt,
+          availability_text: availability,
         });
-        return { rowId, decision: await decide(rowId) };
-      }
       for (const [sourceObservedAt, state] of [
         ['2026-11-07T00:00:00.000000Z', 'UNCHANGED'],
         ['2026-11-07T10:00:00.000000+10:00', 'UNCHANGED'],
@@ -1137,6 +1139,129 @@ describe.skipIf(!enabled)(
         expect(data(detail).freshness).toBe(expected);
       }
     });
+
+    it.each([
+      {
+        days: '1',
+        proposedCost: null,
+        before: 'STALE',
+        after: 'STALE',
+        retained: true,
+      },
+      {
+        days: '30',
+        proposedCost: '1000',
+        before: 'CURRENT',
+        after: 'CURRENT',
+        retained: true,
+      },
+      {
+        days: '',
+        proposedCost: null,
+        before: 'UNKNOWN',
+        after: 'UNKNOWN',
+        retained: false,
+      },
+      {
+        days: '1',
+        proposedCost: '1200',
+        before: 'STALE',
+        after: 'CURRENT',
+        retained: false,
+      },
+    ])(
+      'REV-13: legacy APPLY keeps the undated price deadline only for carried money ($days, $proposedCost)',
+      async ({ days, proposedCost, before, after, retained }) => {
+        vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', days);
+        try {
+          const fixture = await stage();
+          const item = fixture.rows[0]!.normalized as Record<string, string>;
+          // Seed an existing immutable TEST offer, two days old, with a known
+          // sub-millisecond instant. Do not edit historical records or clocks.
+          const id = randomUUID(),
+            revisionId = randomUUID();
+          await owner.$transaction(async (tx) => {
+            await tx.supplierOffer.create({
+              data: {
+                id,
+                supplierId,
+                state: 'ACTIVE',
+                currentRevisionId: revisionId,
+                createdByStaffUserId: full.userId,
+                updatedByStaffUserId: full.userId,
+              },
+            });
+            await tx.$executeRaw`
+            INSERT INTO supplier_offer_revision (
+              id,offer_id,revision_no,supplier_part_number,source_brand_text,manufacturer_name,
+              original_part_number,modification,modification_evidence,purchase_cost,currency,
+              availability_text,origin,recorded_by_staff_user_id,recorded_at
+            ) VALUES (${revisionId}::uuid,${id}::uuid,1,${item.supplier_part_number},
+              ${item.source_brand_text},${item.manufacturer_name},${item.original_part_number},
+              ${item.modification},'SPECIFIED',1000,'RUB','TEST old availability','MANUAL',
+              ${full.userId}::uuid,date_trunc('second',clock_timestamp()) - interval '48 hours'
+                + interval '0.123456 seconds')
+          `;
+          });
+          const status = async () => {
+            const result = await full.request(
+              'GET',
+              `/v1/staff/supplier-offers/${id}`,
+            );
+            expect(result.status).toBe(200);
+            return data(result).freshness;
+          };
+          expect(await status()).toBe(before);
+          const { rowId, decision } = await captureFixtureRow(fixture, {
+            source_observed_at: null,
+            purchase_cost: proposedCost,
+            currency: proposedCost === null ? null : 'RUB',
+            source_vat_text: null,
+            source_url: null,
+            availability_text: 'TEST new availability',
+          });
+          const plan = await preview(rowId, id);
+          expect(plan.eligible).toBe(true);
+          const result = await full.write(
+            'POST',
+            `${BASE}/rows/${rowId}/apply`,
+            applyInput({ id, revisionId, version: 1 }, decision),
+          );
+          expect(result.status, JSON.stringify(result.body)).toBe(200);
+          expect(await status()).toBe(after);
+          const [proof] = await owner.$queryRaw<
+            {
+              oldUntouched: boolean;
+              expiresAt: string | null;
+              deadline: string;
+              purchaseCost: string;
+              availability: string;
+              undated: boolean;
+            }[]
+          >`
+          SELECT old.expires_at IS NULL AND old.availability_text = 'TEST old availability' AS "oldUntouched",
+            to_char(cur.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "expiresAt",
+            to_char((old.recorded_at + make_interval(hours => ${Number(days)}::integer * 24)) AT TIME ZONE 'UTC',
+              'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline,
+            cur.purchase_cost::text AS "purchaseCost",cur.availability_text AS availability,
+            cur.source_observed_at IS NULL AS undated
+          FROM supplier_offer_revision old JOIN supplier_offer_revision cur
+            ON cur.offer_id=old.offer_id AND cur.revision_no=2
+          WHERE old.id=${revisionId}::uuid
+        `;
+          expect(proof).toMatchObject({
+            oldUntouched: true,
+            expiresAt: retained ? proof!.deadline : null,
+            purchaseCost: proposedCost ?? '1000',
+            availability: 'TEST new availability',
+            undated: true,
+          });
+          if (retained) expect(proof!.deadline).toMatch(/\.123456Z$/);
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      },
+    );
 
     it('REV-10: revoking offer write permission denies replay of an already committed application', async () => {
       const { rows } = await stage();
