@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../src/generated/prisma/client.js';
@@ -180,7 +180,10 @@ async function stage(fixtureKey = 'offers-v1', selectedSupplier = supplierId) {
     timeoutMs: 10000,
   });
   expect(created.status, JSON.stringify(created.body)).toBe(201);
-  const sourceId = String(data(created).id);
+  return runSource(String(data(created).id));
+}
+
+async function runSource(sourceId: string) {
   const requested = await full.write('POST', `${BASE}/runs`, {
     sourceId,
     expectedSourceVersion: 1,
@@ -406,6 +409,447 @@ describe.skipIf(!enabled)(
       await expect(
         owner.$executeRaw`DELETE FROM ingestion_application WHERE row_id = ${row.id}`,
       ).rejects.toThrow();
+    });
+
+    it('B05: distinct manual runs at the same observed instant do not append another offer revision', async () => {
+      const first = await stage();
+      const firstRow = first.rows[0]!;
+      const normalized = firstRow.normalized as Json;
+      expect(normalized.source_observed_at).toBe('2026-11-07T00:00:00Z');
+      const sameFacts = {
+        purchaseCost: normalized.purchase_cost,
+        currency: normalized.currency,
+        sourceVatText: normalized.source_vat_text,
+        availabilityText: normalized.availability_text,
+        sourceUrl: normalized.source_url,
+      };
+      // Only the observation instant is actually different. The first
+      // deliberate APPLY must still append exactly one revision.
+      const offer = await createOffer(sameFacts);
+      const firstDecision = await decide(firstRow.id);
+      const initial = await preview(firstRow.id, String(offer.id));
+      expect(initial.eligible).toBe(true);
+      expect(
+        (initial.fields as Json[])
+          .filter(({ state }) => state === 'CHANGED' || state === 'NEW')
+          .map(({ field }) => field),
+      ).toEqual(['sourceObservedAt']);
+      const applied = await full.write(
+        'POST',
+        `${BASE}/rows/${firstRow.id}/apply`,
+        applyInput(offer, firstDecision),
+      );
+      expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+      const before = await owner.supplierOffer.findUniqueOrThrow({
+        where: { id: String(offer.id) },
+        include: { currentRevision: true },
+      });
+      const base = await owner.supplierOfferRevision.findUniqueOrThrow({
+        where: { id: String(offer.revisionId) },
+      });
+      expect(before.version).toBe(2);
+      expect(before.currentRevision.sourceObservedAt?.toISOString()).toBe(
+        '2026-11-07T00:00:00.000Z',
+      );
+      expect(before.currentRevision.expiresAt).toEqual(base.expiresAt);
+      expect(before.currentRevision.leadTimeText).toBe(base.leadTimeText);
+      const second = await runSource(first.sourceId);
+      const secondRow = second.rows[0]!;
+      expect(second.runId).not.toBe(first.runId);
+      expect(secondRow.id).not.toBe(firstRow.id);
+      expect(secondRow.sourceHash).toBe(firstRow.sourceHash);
+      expect(secondRow.normalized).toEqual(firstRow.normalized);
+      const secondDecision = await decide(secondRow.id);
+      const unchanged = await preview(secondRow.id, String(offer.id));
+      expect(unchanged.fields).toEqual(
+        expect.arrayContaining([
+          {
+            field: 'sourceObservedAt',
+            current: '2026-11-07T00:00:00.000Z',
+            proposed: '2026-11-07T00:00:00Z',
+            state: 'UNCHANGED',
+          },
+          expect.objectContaining({ field: 'leadTimeText', state: 'MISSING' }),
+        ]),
+      );
+      expect(unchanged).toMatchObject({
+        eligible: false,
+        blockedReason: 'NO_CHANGED_FIELDS',
+      });
+      const revisedAuditCount = await owner.auditEvent.count({
+        where: { action: 'supplier_offer.revised', entityId: String(offer.id) },
+      });
+      const linkHistory = await owner.productMatchProposal.findMany({
+        where: { offerId: String(offer.id) },
+        orderBy: { id: 'asc' },
+      });
+      const input = applyInput(
+        {
+          id: before.id,
+          version: before.version,
+          revisionId: before.currentRevisionId,
+        },
+        secondDecision,
+      );
+      const key = randomUUID();
+      const rejected = await full.write(
+        'POST',
+        `${BASE}/rows/${secondRow.id}/apply`,
+        input,
+        key,
+      );
+      expect(rejected.status).toBe(409);
+      expect(rejected.body.code).toBe('INVALID_STATE_TRANSITION');
+      const replay = await full.write(
+        'POST',
+        `${BASE}/rows/${secondRow.id}/apply`,
+        input,
+        key,
+      );
+      expect(replay).toEqual(rejected);
+      expect(
+        await owner.supplierOffer.findUniqueOrThrow({
+          where: { id: before.id },
+          include: { currentRevision: true },
+        }),
+      ).toEqual(before);
+      expect(
+        await owner.supplierOfferRevision.count({
+          where: { offerId: before.id },
+        }),
+      ).toBe(2);
+      expect(
+        await owner.ingestionApplication.count({
+          where: { offerId: before.id },
+        }),
+      ).toBe(1);
+      expect(
+        await owner.ingestionApplication.count({
+          where: { rowId: secondRow.id },
+        }),
+      ).toBe(0);
+      expect(
+        await owner.auditEvent.count({
+          where: { action: 'supplier_offer.revised', entityId: before.id },
+        }),
+      ).toBe(revisedAuditCount);
+      expect(
+        await owner.productMatchProposal.findMany({
+          where: { offerId: before.id },
+          orderBy: { id: 'asc' },
+        }),
+      ).toEqual(linkHistory);
+      expect(
+        await owner.supplierOfferRevision.findUniqueOrThrow({
+          where: { id: base.id },
+        }),
+      ).toEqual(base);
+
+      // An offset spelling of the same instant is also a no-op, whereas a
+      // missing stored instant is genuinely NEW and may be applied manually.
+      const offsetOffer = await createOffer({
+        ...sameFacts,
+        sourceObservedAt: '2026-11-07T10:00:00.000000+10:00',
+      });
+      expect(await preview(secondRow.id, String(offsetOffer.id))).toMatchObject(
+        {
+          eligible: false,
+          blockedReason: 'NO_CHANGED_FIELDS',
+          fields: expect.arrayContaining([
+            expect.objectContaining({
+              field: 'sourceObservedAt',
+              state: 'UNCHANGED',
+            }),
+          ]),
+        },
+      );
+      const undatedOffer = await createOffer({
+        ...sameFacts,
+        sourceObservedAt: null,
+      });
+      expect(
+        await preview(secondRow.id, String(undatedOffer.id)),
+      ).toMatchObject({
+        eligible: true,
+        blockedReason: null,
+        fields: expect.arrayContaining([
+          expect.objectContaining({
+            field: 'sourceObservedAt',
+            current: null,
+            state: 'NEW',
+          }),
+        ]),
+      });
+    });
+
+    it('B05: native offset, fractional change and missing source instants are exact across immutable revisions', async () => {
+      const fixture = await stage();
+      const originalRun = await owner.ingestionRun.findUniqueOrThrow({
+        where: { id: fixture.runId },
+      });
+      const firstRow = fixture.rows[0]!;
+      const normalized = firstRow.normalized as Json;
+      const original = JSON.parse(
+        Buffer.from(originalRun.rawSnapshot!).toString('utf8'),
+      )[0] as Json;
+      const offer = await createOffer({
+        purchaseCost: normalized.purchase_cost,
+        currency: normalized.currency,
+        sourceVatText: normalized.source_vat_text,
+        availabilityText: normalized.availability_text,
+        sourceUrl: normalized.source_url,
+        sourceObservedAt: '2026-11-07T00:00:00.000Z',
+        expiresAt: '2027-01-01T10:00:00.654321+10:00',
+      });
+      async function exactDates(revisionId: string) {
+        const [dates] = await owner.$queryRaw<
+          { observed: string | null; expiry: string | null }[]
+        >`
+          SELECT to_char(source_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed,
+                 to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expiry
+          FROM supplier_offer_revision WHERE id = ${revisionId}::uuid
+        `;
+        expect(dates).toBeDefined();
+        return dates!;
+      }
+      const initialDates = await exactDates(String(offer.revisionId));
+      expect(initialDates).toEqual({
+        observed: '2026-11-07T00:00:00.000000Z',
+        expiry: '2027-01-01T00:00:00.654321Z',
+      });
+      // These additional synthetic source rows exercise values beyond the
+      // fixed real parser fixture. Insert new complete, immutable staged
+      // snapshots (like the existing R1-009B evidence fixtures); never edit
+      // any previously captured row. The individual decision and preview
+      // and the subsequent write still use the real HTTP endpoints.
+      async function capture(
+        sourceObservedAt: string | null,
+        availability = normalized.availability_text,
+      ) {
+        const bytes = Buffer.from(
+          JSON.stringify([
+            {
+              ...original,
+              source_observed_at: sourceObservedAt,
+              availability_text: availability,
+            },
+          ]),
+        );
+        const sourceHash = createHash('sha256').update(bytes).digest('hex');
+        const runId = randomUUID();
+        const rowId = createHash('sha256')
+          .update(runId + ':' + sourceHash + ':fixture-json/1:1')
+          .digest('hex');
+        await owner.ingestionRun.create({
+          data: {
+            id: runId,
+            sourceId: fixture.sourceId,
+            sourceVersion: originalRun.sourceVersion,
+            sourceSnapshot: originalRun.sourceSnapshot as object,
+            actorId: full.userId,
+            requestId: randomUUID(),
+            state: 'COMPLETE',
+            processed: 1,
+            candidateCount: 1,
+            attempts: 1,
+            rawSnapshot: bytes,
+            sourceHash,
+            finishedAt: new Date(),
+            rows: {
+              create: {
+                id: rowId,
+                rowNumber: 1,
+                sourceHash,
+                normalized: {
+                  ...normalized,
+                  source_observed_at: sourceObservedAt,
+                  availability_text: availability,
+                } as Record<string, string | null>,
+                warnings: firstRow.warnings as string[],
+                modificationEvidence: 'SPECIFIED',
+                reviewState: 'PENDING',
+              },
+            },
+          },
+        });
+        return { rowId, decision: await decide(rowId) };
+      }
+      for (const [sourceObservedAt, state] of [
+        ['2026-11-07T00:00:00.000000Z', 'UNCHANGED'],
+        ['2026-11-07T10:00:00.000000+10:00', 'UNCHANGED'],
+        [null, 'MISSING'],
+      ] as const) {
+        const { rowId } = await capture(sourceObservedAt);
+        expect(await preview(rowId, String(offer.id))).toMatchObject({
+          eligible: false,
+          blockedReason: 'NO_CHANGED_FIELDS',
+          fields: expect.arrayContaining([
+            {
+              field: 'sourceObservedAt',
+              current: '2026-11-07T00:00:00.000Z',
+              proposed: sourceObservedAt,
+              state,
+            },
+          ]),
+        });
+      }
+      // JavaScript accepts and normalizes some invalid calendar spellings;
+      // the native comparison must not throw, admit them, or rewrite their
+      // stored original evidence. This malformed historical fixture is
+      // blocked with the already-existing INVALID_CANDIDATE reason.
+      for (const invalidDate of [
+        '2026-02-30T00:00:00Z',
+        '0001-01-01T00:00:00+10:00',
+        '9999-12-31T23:59:59.9999999Z',
+      ]) {
+        const invalid = await capture(invalidDate);
+        const invalidRow = await owner.ingestionRow.findUniqueOrThrow({
+          where: { id: invalid.rowId },
+        });
+        const invalidRun = await owner.ingestionRun.findUniqueOrThrow({
+          where: { id: invalidRow.runId },
+        });
+        expect(await preview(invalid.rowId, String(offer.id))).toMatchObject({
+          eligible: false,
+          blockedReason: 'INVALID_CANDIDATE',
+        });
+        const invalidApply = await full.write(
+          'POST',
+          `${BASE}/rows/${invalid.rowId}/apply`,
+          applyInput(offer, invalid.decision),
+        );
+        expect(invalidApply.status).toBe(409);
+        expect(invalidApply.body.code).toBe('INVALID_STATE_TRANSITION');
+        expect(
+          await owner.ingestionRow.findUniqueOrThrow({
+            where: { id: invalid.rowId },
+          }),
+        ).toEqual(invalidRow);
+        expect(
+          await owner.ingestionRun.findUniqueOrThrow({
+            where: { id: invalidRow.runId },
+          }),
+        ).toEqual(invalidRun);
+        expect(
+          await owner.supplierOfferRevision.count({
+            where: { offerId: String(offer.id) },
+          }),
+        ).toBe(1);
+        expect(
+          await owner.ingestionApplication.count({
+            where: { rowId: invalid.rowId },
+          }),
+        ).toBe(0);
+      }
+      const micro = await capture('2026-11-07T10:00:00.000001+10:00');
+      expect(await preview(micro.rowId, String(offer.id))).toMatchObject({
+        eligible: true,
+        blockedReason: null,
+        fields: expect.arrayContaining([
+          {
+            field: 'sourceObservedAt',
+            current: '2026-11-07T00:00:00.000Z',
+            proposed: '2026-11-07T10:00:00.000001+10:00',
+            state: 'CHANGED',
+          },
+        ]),
+      });
+      const updated = await full.write(
+        'POST',
+        `${BASE}/rows/${micro.rowId}/apply`,
+        applyInput(offer, micro.decision),
+      );
+      expect(updated.status, JSON.stringify(updated.body)).toBe(200);
+      const revised = data(updated);
+      const nativeMicroDates = {
+        observed: '2026-11-07T00:00:00.000001Z',
+        expiry: '2027-01-01T00:00:00.654321Z',
+      };
+      expect(await exactDates(String(revised.revisionId))).toEqual(
+        nativeMicroDates,
+      );
+      expect(await exactDates(String(offer.revisionId))).toEqual(initialDates);
+      const equal = await capture('2026-11-07T00:00:00.000001Z');
+      expect(await preview(equal.rowId, String(offer.id))).toMatchObject({
+        eligible: false,
+        blockedReason: 'NO_CHANGED_FIELDS',
+        fields: expect.arrayContaining([
+          {
+            field: 'sourceObservedAt',
+            current: '2026-11-07T00:00:00.000001Z',
+            proposed: '2026-11-07T00:00:00.000001Z',
+            state: 'UNCHANGED',
+          },
+        ]),
+      });
+      const equalDenied = await full.write(
+        'POST',
+        `${BASE}/rows/${equal.rowId}/apply`,
+        applyInput(
+          {
+            id: offer.id,
+            version: revised.version,
+            revisionId: revised.revisionId,
+          },
+          equal.decision,
+        ),
+      );
+      expect(equalDenied.status).toBe(409);
+      expect(equalDenied.body.code).toBe('INVALID_STATE_TRANSITION');
+      // Change a different fact with no observed time; both precise existing
+      // timestamps must be carried forward, not rounded or erased.
+      const missing = await capture(null, 'TEST real availability change');
+      expect(await preview(missing.rowId, String(offer.id))).toMatchObject({
+        eligible: true,
+        blockedReason: null,
+        fields: expect.arrayContaining([
+          {
+            field: 'sourceObservedAt',
+            current: '2026-11-07T00:00:00.000001Z',
+            proposed: null,
+            state: 'MISSING',
+          },
+          expect.objectContaining({
+            field: 'availabilityText',
+            state: 'CHANGED',
+          }),
+        ]),
+      });
+      const next = await full.write(
+        'POST',
+        `${BASE}/rows/${missing.rowId}/apply`,
+        applyInput(
+          {
+            id: offer.id,
+            version: revised.version,
+            revisionId: revised.revisionId,
+          },
+          missing.decision,
+        ),
+      );
+      expect(next.status, JSON.stringify(next.body)).toBe(200);
+      expect(await exactDates(String(data(next).revisionId))).toEqual(
+        nativeMicroDates,
+      );
+      expect(await exactDates(String(revised.revisionId))).toEqual(
+        nativeMicroDates,
+      );
+      expect(await exactDates(String(offer.revisionId))).toEqual(initialDates);
+      expect(
+        await owner.supplierOfferRevision.count({
+          where: { offerId: String(offer.id) },
+        }),
+      ).toBe(3);
+      expect(
+        await owner.ingestionApplication.count({
+          where: { offerId: String(offer.id) },
+        }),
+      ).toBe(2);
+      expect(
+        await owner.ingestionApplication.count({
+          where: { rowId: equal.rowId },
+        }),
+      ).toBe(0);
     });
 
     it('REV-03: rejected and error rows cannot APPLY or create revisions', async () => {
