@@ -1,14 +1,16 @@
 # M4.1 — R1-010 continuation checkpoint
 
 TASK: R1-010-M4
-STATUS: IN_PROGRESS (cancellation slice locally verified; not yet integrated)
+STATUS: IN_PROGRESS (PR #99 open; refreshed integration candidate locally verified, not merged)
 CHECKPOINT_STATUS: SAFE_FOR_RESUME
 PHASE: M4.1 — private scan stream cancellation regression
 UPDATED_AT: 2026-12-28
 BRANCH: m4/autonomous
-BASE_MAIN: 8ce6487f1232ce251e4556562848d6a6bf19d6b8 (includes PR #96)
+BASE_MAIN: edbf39f3ad06a094dfb3808c603607717272e690 (includes PR #96 and #98)
 PREVIOUS_CHECKPOINT: 0c5787700d6d8813886dfda9b3f50d223192ffa1
-LAST_SAFE_COMMIT: candidate containing this checkpoint, based on the normal main integration 3eca953761a83fe12f252c9991d251e7a7670887
+PRE_REFRESH_PR_HEAD: 14dda9bbd8b3f87e70d7964adaf38dc896d2b29a
+LAST_SAFE_COMMIT: candidate containing this refreshed checkpoint, with merged source tree 8a319a73af6d7efceb8aa3c1f55f25900b2dd493 before this checkpoint update
+PR: #99 (ordinary PR; existing branch only)
 DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review and required CI
 
 ## COMPLETED
@@ -19,14 +21,20 @@ DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review a
 - Used the dependency graph (4,877 nodes / 14,649 links) to identify scan-server relationships to response lifecycle, private storage, the synthetic profile and database. Confirmed imports/calls in current sources. The graph predates the new loopback test; no graph files were added.
 - Prior checkpoint had independent read-only security review plus 29 focused tests. Fresh independent **source review**: GO, LOW closed, no BLOCKER/HIGH/MEDIUM. Fresh independent test execution was unavailable in the read-only checkout (Vite cache write: EROFS); the execution evidence below is from the implementation checkout, not from that reviewer.
 
-## VERIFIED on the current candidate
+## REFRESH after main advancement
 
-- `pnpm install --frozen-lockfile`; `pnpm toolchain:check`: PASS on pinned Node 24.19.0, pnpm 11.25.0, Python 3.14.3 and uv 0.13.3. No lockfile change.
-- `pnpm exec vitest run apps/api/test/inquiry-scan-stream.test.ts apps/api/test/private-file-storage.inquiry.test.ts apps/api/test/sec-api-02.test.ts apps/api/test/sec-api-03.test.ts apps/api/test/inquiry-upload-meter.test.ts`: PASS 29/29, including real loopback transport with synthetic DB/storage. In two separate disposable **test-harness-only** variants, deliberately withholding each internal test notification produced its own expected timeout and cleanup assertions confirmed destroyed client/fixture stream, closed listener and restored environment. These intentionally failing variants are not committed and are not extra product test passes.
-- `pnpm exec vitest run`: 443 passed, 189 skipped; 46 passed files, 12 skipped files. No claim for skipped runtime cases.
-- `pnpm --filter @stdu/api typecheck`: PASS (Prisma generation + TypeScript for source and tests). `pnpm exec eslint <five TS paths below> --max-warnings 0` and `pnpm exec prettier --check <same five paths>`: PASS.
+- Main advanced from `8ce6487f1232ce251e4556562848d6a6bf19d6b8` to `edbf39f3ad06a094dfb3808c603607717272e690` after PR #98 merged. Integrated normally with the prior PR HEAD `14dda9bbd8b3f87e70d7964adaf38dc896d2b29a`; no conflicts. Both remote refs were rechecked unchanged after the fresh local tests.
+- PR #98 changed only `apps/api/src/inquiries/inquiries.service.ts` and `apps/api/test/r1-010b.inquiry.runtime.test.ts` (616 insertions, 42 deletions). No same-path merge conflict with the seven M4 files. Its new owned-upload compensation verifier calls `openInquiryQuarantineForScan` with the original three arguments, compatible with the M4 optional cancellation signal. Independent source integration review: GO; existing private owned-original verification and L0 denial remain intact. No additional product changes in this refresh.
+- Previous PR #99 FAST result relates to its earlier HEAD/base; the previous FULL merge candidate is stale. No current hosted acceptance is claimed. Preserve current branch protections and exact-HEAD/merge-candidate requirements; refresh against any newer main before integration.
+
+## VERIFIED on the refreshed local candidate
+
+- `pnpm install --frozen-lockfile`; `pnpm toolchain:check`: PASS (fresh resumed checkout) on pinned Node 24.19.0, pnpm 11.25.0, Python 3.14.3 and uv 0.13.3. No lockfile change.
+- `pnpm exec vitest run apps/api/test/inquiry-scan-stream.test.ts apps/api/test/private-file-storage.inquiry.test.ts apps/api/test/sec-api-02.test.ts apps/api/test/sec-api-03.test.ts apps/api/test/inquiry-upload-meter.test.ts`: PASS 29/29, including real loopback transport with synthetic DB/storage. On the previous candidate, in two separate disposable **test-harness-only** variants, deliberately withholding each internal test notification produced its own expected timeout and cleanup assertions confirmed destroyed client/fixture stream, closed listener and restored environment. These intentionally failing variants are not committed and are not extra product test passes.
+- `pnpm exec vitest run`: 443 passed, 192 skipped; 46 passed files, 12 skipped files. No claim for skipped runtime cases, including three added by #98.
+- `pnpm --filter @stdu/api typecheck`: PASS (Prisma generation + TypeScript for source and tests). `pnpm exec eslint <five M4 TS paths and two PR #98 paths above> --max-warnings 0` and `pnpm exec prettier --check <same seven TS paths>`: PASS.
 - `node docs/contracts/check-R1-010.mjs`; `node --test docs/contracts/check-R1-010.test.mjs`: PASS (33/33). `node docs/contracts/check-R1-010D.mjs`; `node --test docs/contracts/check-R1-010D.test.mjs`: PASS (7/7). `node docs/contracts/check-R1-010D-sec-api-02.mjs`: PASS.
-- `pnpm inquiry:contract:check` could not start the tsx CLI's temporary IPC socket (`EPERM`). The same exporter ran without IPC from `apps/api`: `node --env-file=../../.env.local --import tsx scripts/export-inquiry-openapi.ts`. From the root, `node scripts/validate-openapi.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json` and `node scripts/inquiry-openapi-contract.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json`: both PASS, all 15 operations match FROZEN including L0. Only generated local development settings used.
+- The previous candidate's `pnpm inquiry:contract:check` could not start the tsx CLI's temporary IPC socket (`EPERM`). Re-ran the same exporter without IPC on the refreshed candidate from `apps/api`: `node --env-file=../../.env.local --import tsx scripts/export-inquiry-openapi.ts`. From the root, `node scripts/validate-openapi.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json` and `node scripts/inquiry-openapi-contract.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json`: both PASS, all 15 operations match FROZEN including L0. Only generated local development settings used.
 - `git diff --check` and `git diff --check origin/main`: PASS. DOCKER_RESOURCES: NOT_USED. No local Docker CLI/socket or PostgreSQL/Redis runtime; no real scanner, real documents or production actions. Hosted exact-candidate verification is a separate remaining gate.
 
 ## FILES_CHANGED
@@ -45,7 +53,7 @@ DELIVERY_MODE: AUTO_MERGE only under AGENTS.md; T3/security independent review a
 
 ## NEXT_ACTION
 
-Publish the single ordinary M4.1 PR for this verified cancellation slice and follow its exact HEAD / merge-candidate checks through normal protected integration and post-merge verification.
+Update the existing PR #99 with the verified refreshed candidate, then follow its current exact HEAD / merge-candidate checks through normal protected integration and post-merge verification.
 
 ## DO_NOT_REPEAT
 
