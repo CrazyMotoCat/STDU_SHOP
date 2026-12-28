@@ -289,16 +289,14 @@ def test_exclusive_lock_and_attempt_bound(tmp_path: Path) -> None:
     def interrupt(_: int) -> NoReturn:
         raise KeyboardInterrupt
 
-    # Two rows are insufficient for five resumptions: interrupt after the first
-    # checkpoint, then emulate repeated pre-processing storage failures separately.
-    with pytest.raises(KeyboardInterrupt):
-        execute(request, tmp_path, after_checkpoint=interrupt)
-    file = tmp_path / str(request.job_id) / "run.json"
-    state = json.loads(file.read_bytes())
-    state["attempts"] = 5
-    file.write_text(json.dumps(state))
+    source = fixture(tmp_path, json.dumps([{"offer_name": "TEST"}] * 6).encode())
+    for attempt in range(1, 6):
+        with pytest.raises(KeyboardInterrupt):
+            execute(request, tmp_path, (source,), after_checkpoint=interrupt)
+        state = json.loads((tmp_path / str(request.job_id) / "run.json").read_bytes())
+        assert state["attempts"] == state["processed"] == attempt
     with pytest.raises(IngestionError, match="ATTEMPT_LIMIT_EXCEEDED"):
-        execute(request, tmp_path)
+        execute(request, tmp_path, (source,))
 
 
 def test_corrupt_raw_or_checkpoint_never_overwrites_evidence(tmp_path: Path) -> None:
@@ -559,3 +557,44 @@ def test_existing_http_parser_surface_unchanged() -> None:
             client.post("/internal/v1/supplier-ingestion", json={"publish": True}).status_code
             == 404
         )
+
+
+@pytest.mark.parametrize("resume", [False, True])
+@pytest.mark.parametrize(
+    "change",
+    ["empty", "start", "time", "coordinate", "classification", "attempts", "timeout", "end"],
+)
+def test_inconsistent_journal_preserves_evidence(tmp_path: Path, resume: bool, change: str) -> None:
+    request = job()
+
+    def interrupt(_: int) -> NoReturn:
+        raise KeyboardInterrupt
+
+    if resume:
+        with pytest.raises(KeyboardInterrupt):
+            execute(request, tmp_path, after_checkpoint=interrupt)
+    else:
+        execute(request, tmp_path)
+    file = tmp_path / str(request.job_id) / "run.json"
+    state = json.loads(file.read_bytes())
+    events = state["events"]
+    if change == "empty":
+        events.clear()
+    elif change == "start":
+        events[0]["code"] = "RESUMED"
+    elif change == "time":
+        events[1]["at"] = "2026-01-01T10:00:00"
+    elif change == "coordinate":
+        events[1]["row_number"] = 2
+    elif change == "classification":
+        events[1]["code"] = "ROW_INVALID"
+    elif change == "attempts":
+        state["attempts"] = 2
+    elif change == "timeout":
+        events.insert(1, dict(events[0], code="TIME_LIMIT"))
+    elif resume:
+        events.append(dict(events[0], code="COMPLETE"))
+    else:
+        events.pop()
+    file.write_text(json.dumps(state))
+    assert_checkpoint_rejected(request, tmp_path)
