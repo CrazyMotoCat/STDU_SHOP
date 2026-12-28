@@ -12,6 +12,7 @@
   "dependencies": {
     "@stdu/catalog-client": "workspace:*",
     "@stdu/content-client": "workspace:*",
+    "@stdu/staff-client": "workspace:*",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1"
