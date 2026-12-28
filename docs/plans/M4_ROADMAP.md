@@ -1,13 +1,14 @@
 # M4 — Inquiry, Specification & Engineering flow
 
-Status: IN PROGRESS (initial baseline; no new functionality or acceptance claim). This plan is constrained by R1-010–013 in [09_ROADMAP_BACKLOG](../spec/09_ROADMAP_BACKLOG.md), [R1 release scope](../spec/02_RELEASE_SCOPE.md), decisions #1–108 and [acceptance](../spec/08_TESTS_AND_ACCEPTANCE.md). Do not implement M5, R2 or R3 here.
+Status: IN PROGRESS (M4.1 cancellation merged; deny-only extraction reference is PROPOSED, not a real processing admission or full acceptance claim). This plan is constrained by R1-010–013 in [09_ROADMAP_BACKLOG](../spec/09_ROADMAP_BACKLOG.md), [R1 release scope](../spec/02_RELEASE_SCOPE.md), decisions #1–108 and [acceptance](../spec/08_TESTS_AND_ACCEPTANCE.md). Do not implement M5, R2 or R3 here.
 
 ## Baseline and integration boundary
 
 - Baseline main: `1d415540b278456601f09220ff205f6528b0c0d0`. Re-fetch main and current PR state before implementing or integrating each milestone. Main is protected; do not push directly or bypass checks.
 - R1-010A–C and R1-010D L0 have historical implementation/evidence; this is not a new verification of their complete current behavior. R1-010D amendment SEC-API-02 is synthetic-only; its mock negative result cannot establish CLEAN or independently authorized eligibility. Do not equate CLEAN with eligibility.
 - R1-011 requires a security boundary for extractor access to an exact immutable original (identity, hash, byte size, policy and current authorization). No extraction of uploaded real data before this is implemented and independently verified; never weaken L0 or the staff download boundary as a shortcut. Synthetic fixtures may be used for parser development without broadening access.
-- PR #96 overlaps staff inquiry workspace; coordinate integration and preserve its changes. PR #95 touches supplier ingestion and tests; do not edit that path as part of the new specification extractor. Reassess both PRs on each baseline refresh.
+- Integrated PRs #96/#98 (staff inquiry workflow and original durability), #95/#97 (supplier ingestion), and #100 (mandatory frozen R1-006 CI check) must be preserved. Reassess new concurrent PRs on each baseline refresh; do not repurpose supplier/catalog ingestion for client specifications.
+- Cancellation slice [PR #99](https://github.com/CrazyMotoCat/STDU_SHOP/pull/99) merged at `7224dcb3d0bd6842573fabfd51fddb2af3a6aafc`, required FAST/FULL + gate and post-main FULL + gate succeeded. The next local base is `0f514f25c55a53585429297d37f0fc3b8df4cd83` (#100).
 - Existing frozen inquiry, staff, catalog, and supplier contracts remain intact unless changed by a separately versioned, reviewed, narrowly scoped amendment. No real production migrations, grants, deployment, external scan, public collection or documents in this milestone.
 
 ## Plan: large acceptance milestones
@@ -40,3 +41,9 @@ For each slice record baseline SHA, requirement IDs, frozen contracts, changed p
 - Delivery: AUTO_MERGE only within approved scope, REVIEW_REQUIRED for unapproved contracts, risky operations or scope changes under AGENTS.md.
 - Verified at baseline: GitHub default branch, SHA, tree, open PR overlap and relevant committed documentation inspected. Fresh local checkout and `git diff --check origin/main...HEAD` passed. `node docs/contracts/check-R1-010.mjs` passed; `node --test docs/contracts/check-R1-010.test.mjs` 33/33; `node docs/contracts/check-R1-010D.mjs` passed; `node --test docs/contracts/check-R1-010D.test.mjs` 7/7; `node docs/contracts/check-R1-010D-sec-api-02.mjs` passed. These are static contract tests on the initial M4 baseline, not a fresh runtime or independent acceptance. The baseline FULL CI was still running at inspection. The local runtime is Node 24.24.0, not the pinned 24.19.0; Docker is unavailable. DOCKER_RESOURCES: NOT_USED.
 - Next: refresh main and open PR state, audit current inquiry exact-original access/eligibility and write a versioned extraction-admission contract plus focused synthetic denial tests before any positive extraction path.
+
+## M4.1 extraction boundary continuation
+
+- [PROPOSED R1-011 extraction-admission reference draft.1](../contracts/proposals/R1-011-extraction-admission-draft.1.md) is a deny-only model with CI-discovered synthetic acceptance tests. It checks hypothetical necessary metadata/evidence/authorization conditions but has no success/allow result or original reader. This safe slice does not establish a real processing contract or satisfy runtime acceptance. Keep the actual scanner and separately approved processing path blocked under REVIEW_REQUIRED and maintain L0.
+- The already-approved M4.2 SPEC-01/02 extractor can proceed on **generated offline synthetic fixtures only**, separately from live inquiry/storage and supplier/catalog workflows. Persistence, schema, permission, approval and real-byte transport remain dependent on the actual reviewed and approved contract.
+- Current exact state, test counts, CI gates and next action: [R1-010-M4 checkpoint](../../.agent/tasks/R1-010-M4/state.md).
