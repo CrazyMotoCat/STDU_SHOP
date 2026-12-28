@@ -4379,6 +4379,143 @@ describe.skipIf(!runtimeEnabled)(
       ).toBeGreaterThan(0);
     });
 
+    // B07: keep the actual Redis Lua admission/rollback and public HTTP +
+    // durable Postgres replay. Only inject the application's Date.now sample,
+    // never the host/Redis/PG clock. Seed owned keys to exercise every bucket
+    // combination and boundary without real waiting or 20 dummy inquiries.
+    async function createRateBuckets(
+      now: number,
+      short: number,
+      daily: number,
+    ) {
+      const firstKey = randomUUID();
+      const payload = equipmentPayload('B07 previously accepted');
+      const first = await createInquiry(payload, firstKey);
+      expect(first.status).toBe(201);
+      const shortKeys = await runtimeRedis!.keys('stdu:inquiry:create-15m:*');
+      const dayKeys = await runtimeRedis!.keys('stdu:inquiry:create-day:*');
+      expect(shortKeys).toHaveLength(1);
+      expect(dayKeys).toHaveLength(1);
+      const shortKey = shortKeys[0]!;
+      const dayKey = dayKeys[0]!;
+      expect(shortKey.endsWith(`:${Math.floor(now / 900_000)}`)).toBe(true);
+      expect(
+        dayKey.endsWith(`:${new Date(now).toISOString().slice(0, 10)}`),
+      ).toBe(true);
+      expect(await runtimeRedis!.get(shortKey)).toBe('1');
+      expect(await runtimeRedis!.get(dayKey)).toBe('1');
+      await runtimeRedis!.set(shortKey, short, 'PX', 900_000);
+      await runtimeRedis!.set(dayKey, daily, 'PX', 86_400_000);
+      return { first, firstKey, payload, shortKey, dayKey };
+    }
+
+    it.each([
+      { name: 'short only', short: 5, daily: 5, retry: 450 },
+      { name: 'day only', short: 1, daily: 20, retry: 42_750 },
+      { name: 'both', short: 5, daily: 20, retry: 42_750 },
+    ])(
+      'B07: public create Retry-After uses only exhausted windows ($name)',
+      async ({ short, daily, retry }) => {
+        const now = Date.UTC(2026, 11, 28, 12, 7, 30);
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+          const buckets = await createRateBuckets(now, short, daily);
+          const before = await ownerDb!.inquiry.count();
+          const rejected = await createInquiry();
+          expect(rejected.status).toBe(429);
+          expect(rejected.body.code).toBe('RATE_LIMITED');
+          expect(rejected.headers.get('Retry-After')).toBe(String(retry));
+          expect(await runtimeRedis!.get(buckets.shortKey)).toBe(String(short));
+          expect(await runtimeRedis!.get(buckets.dayKey)).toBe(String(daily));
+          const replay = await createInquiry(buckets.payload, buckets.firstKey);
+          expect(replay.status).toBe(201);
+          expect(replay.body).toEqual(buckets.first.body);
+          expect(await runtimeRedis!.get(buckets.shortKey)).toBe(String(short));
+          expect(await runtimeRedis!.get(buckets.dayKey)).toBe(String(daily));
+          expect(await ownerDb!.inquiry.count()).toBe(before);
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
+
+    it('B07: a shorter real Redis expiry is honored before the fixed bucket boundary', async () => {
+      const now = Date.UTC(2026, 11, 28, 12, 7, 30);
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+      try {
+        const buckets = await createRateBuckets(now, 5, 5);
+        await runtimeRedis!.pexpire(buckets.shortKey, 30_000);
+        const rejected = await createInquiry();
+        expect(rejected.status).toBe(429);
+        const retry = Number(rejected.headers.get('Retry-After'));
+        // Allow real request/Redis latency while ensuring the unused day
+        // bucket and longer fixed short boundary cannot determine the header.
+        expect(retry).toBeGreaterThan(0);
+        expect(retry).toBeLessThanOrEqual(30);
+        expect(await runtimeRedis!.get(buckets.shortKey)).toBe('5');
+        expect(await runtimeRedis!.get(buckets.dayKey)).toBe('5');
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it.each([
+      {
+        name: '15-minute',
+        end: Date.UTC(2026, 11, 28, 12, 15),
+        day: 5,
+        nextDay: false,
+      },
+      { name: 'UTC day', end: Date.UTC(2026, 11, 29), day: 20, nextDay: true },
+    ])(
+      'B07: $name rollover opens only the next bucket and keeps durable replay free',
+      async ({ end, day, nextDay }) => {
+        const now = end - 500;
+        const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+        try {
+          const buckets = await createRateBuckets(now, 5, day);
+          const before = await ownerDb!.inquiry.count();
+          const blocked = await createInquiry();
+          expect(blocked.status).toBe(429);
+          expect(blocked.headers.get('Retry-After')).toBe('1');
+          expect(await runtimeRedis!.get(buckets.shortKey)).toBe('5');
+          expect(await runtimeRedis!.get(buckets.dayKey)).toBe(String(day));
+          clock.mockReturnValue(end);
+          // Old keys still exist: only the newly selected window permits input.
+          const replay = await createInquiry(buckets.payload, buckets.firstKey);
+          expect(replay.status).toBe(201);
+          expect(replay.body).toEqual(buckets.first.body);
+          expect(
+            await runtimeRedis!.keys('stdu:inquiry:create-15m:*'),
+          ).toHaveLength(1);
+          expect(
+            await runtimeRedis!.keys('stdu:inquiry:create-day:*'),
+          ).toHaveLength(1);
+          const next = await createInquiry();
+          expect(next.status).toBe(201);
+          const newShortKey = buckets.shortKey.replace(
+            /:\d+$/,
+            `:${Math.floor(end / 900_000)}`,
+          );
+          const newDayKey = buckets.dayKey.replace(
+            /:\d{4}-\d{2}-\d{2}$/,
+            `:${new Date(end).toISOString().slice(0, 10)}`,
+          );
+          expect(await runtimeRedis!.get(newShortKey)).toBe('1');
+          expect(await runtimeRedis!.get(newDayKey)).toBe(
+            nextDay ? '1' : String(day + 1),
+          );
+          expect(await runtimeRedis!.get(buckets.shortKey)).toBe('5');
+          expect(await runtimeRedis!.get(buckets.dayKey)).toBe(
+            nextDay ? String(day) : String(day + 1),
+          );
+          expect(await ownerDb!.inquiry.count()).toBe(before + 1);
+        } finally {
+          clock.mockRestore();
+        }
+      },
+    );
+
     it('REQB-05/06/20: create retries replay at the source limit and spoofed X-Forwarded-For cannot evade it', async () => {
       const payload = equipmentPayload('source rate boundary');
       const existingMatches = await ownerDb!.inquiry.count({

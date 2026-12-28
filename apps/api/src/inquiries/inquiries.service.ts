@@ -1125,17 +1125,36 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
   }
 
   private async consumePublicCreateLimit(source: string) {
+    // Both keys and their remaining fixed UTC windows use the same time sample.
+    // The existing TTLs are retention/fallback bounds; a new bucket key is
+    // selected at the window boundary even if the old key has not expired.
+    const now = Date.now();
+    const shortWindowMs = 900_000;
+    const dayWindowMs = 86_400_000;
     let result: [number, number];
     try {
       result = (await this.redis.eval(
         `
       local a=redis.call('INCR',KEYS[1]); if a==1 then redis.call('PEXPIRE',KEYS[1],900000) end
       local b=redis.call('INCR',KEYS[2]); if b==1 then redis.call('PEXPIRE',KEYS[2],86400000) end
-      if a>5 or b>20 then redis.call('DECR',KEYS[1]); redis.call('DECR',KEYS[2]); return {1,math.max(redis.call('PTTL',KEYS[1]),redis.call('PTTL',KEYS[2]))} end
+      if a>5 or b>20 then
+        redis.call('DECR',KEYS[1]); redis.call('DECR',KEYS[2])
+        local retry=0
+        local function remaining(key, bound)
+          local ttl=redis.call('PTTL',key)
+          if ttl>=0 then return math.min(ttl,bound) end
+          return bound
+        end
+        if a>5 then retry=remaining(KEYS[1],tonumber(ARGV[1])) end
+        if b>20 then retry=math.max(retry,remaining(KEYS[2],tonumber(ARGV[2]))) end
+        return {1,retry}
+      end
       return {0,0}`,
         2,
-        `stdu:inquiry:create-15m:${source}:${Math.floor(Date.now() / 900000)}`,
-        `stdu:inquiry:create-day:${source}:${new Date().toISOString().slice(0, 10)}`,
+        `stdu:inquiry:create-15m:${source}:${Math.floor(now / shortWindowMs)}`,
+        `stdu:inquiry:create-day:${source}:${new Date(now).toISOString().slice(0, 10)}`,
+        shortWindowMs - (now % shortWindowMs),
+        dayWindowMs - (now % dayWindowMs),
       )) as [number, number];
     } catch {
       throw new StaffError('DEPENDENCY_UNAVAILABLE');
