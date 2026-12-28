@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { PrismaClient } from '../src/generated/prisma/client.js';
@@ -758,6 +758,1030 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
       (await full.write('POST', path(fixture.row.id), body, key)).status,
     ).toBe(201);
   });
+
+  it('pins the undated price deadline when clearing availability', async () => {
+    const fixture = await accepted();
+    const created = await full.write('POST', '/v1/staff/supplier-offers', {
+      supplierId: fixture.selectedSupplier,
+      brandId,
+      sourceBrandText: 'TEST Instruments',
+      manufacturerName: 'TEST Instruments',
+      supplierPartNumber: 'TEST-0001',
+      originalPartNumber: 'TEST-CTRL-001',
+      modification: 'A',
+      modificationEvidence: 'SPECIFIED',
+      purchaseCost: '100',
+      currency: 'RUB',
+      availabilityText: 'TEST stock',
+    });
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const offer = await owner.supplierOffer.findUniqueOrThrow({
+      where: { id: String(data(created).id) },
+      include: { currentRevision: true },
+    });
+    const base = offer.currentRevision;
+    expect(base.sourceObservedAt).toBeNull();
+    expect(base.expiresAt).toBeNull();
+    const editor = await actor(
+      [...permissions, 'ingestion.applyEdits'],
+      'price-deadline',
+    );
+    const request = {
+      offerId: offer.id,
+      expectedRowVersion: fixture.previewInput.expectedRowVersion,
+      expectedOfferVersion: offer.version,
+      expectedOfferRevisionId: base.id,
+      decisionId: fixture.previewInput.decisionId,
+      edits: {
+        availabilityText: { op: 'CLEAR', reason: 'TEST stock withdrawn' },
+      },
+    };
+    vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', '30');
+    try {
+      const rowId = fixture.row.id;
+      const preview = await editor.write(
+        'POST',
+        path(rowId, 'edit-preview'),
+        request,
+      );
+      expect(data(preview).blockedReason).toBeNull();
+      const result = await editor.write('POST', path(rowId, 'apply-edits'), {
+        ...request,
+        previewToken: data(preview).previewToken,
+        confirmed: true,
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      const saved = await owner.supplierOfferRevision.findUniqueOrThrow({
+        where: { id: String(data(result).revisionId) },
+      });
+      expect(saved.availabilityText).toBeNull();
+      expect(saved.sourceObservedAt).toBeNull();
+      expect(saved.purchaseCost?.toString()).toBe('100');
+      expect(saved.expiresAt?.getTime()).toBe(
+        base.recordedAt.getTime() + 30 * 86400000,
+      );
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('applies explicit CLEAR once, preserves history and replays after restart', async () => {
+    const createdFrom = await accepted();
+    const created = await full.write(
+      'POST',
+      path(createdFrom.row.id),
+      await confirmed(createdFrom),
+    );
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const before = data(created);
+    const fixture = await stage('offers-v1', createdFrom.selectedSupplier);
+    const row = fixture.rows[0]!;
+    const decision = await decide(row.id);
+    const request = {
+      offerId: before.offerId,
+      expectedRowVersion: 2,
+      expectedOfferVersion: 1,
+      expectedOfferRevisionId: before.revisionId,
+      decisionId: decision.id,
+      edits: {
+        availabilityText: { op: 'CLEAR', reason: 'TEST explicit withdrawal' },
+      },
+    };
+    const editor = await actor(
+      [...permissions, 'ingestion.applyEdits'],
+      'clear-editor',
+    );
+    const previewPath = path(row.id, 'edit-preview');
+    const applyPath = path(row.id, 'apply-edits');
+    expect((await full.write('POST', previewPath, request)).status).toBe(403);
+    expect((await editor.request('POST', previewPath, request)).status).toBe(
+      403,
+    );
+    expect(
+      (
+        await editor.write('POST', previewPath, {
+          ...request,
+          edits: { availabilityText: null },
+        })
+      ).status,
+    ).toBe(400);
+    const cost = await editor.write('POST', previewPath, {
+      ...request,
+      edits: { purchaseCost: { op: 'CLEAR', reason: 'TEST cost only' } },
+    });
+    expect(data(cost).blockedReason).toBe('INCONSISTENT_PRICE_CURRENCY');
+    const preview = await editor.write('POST', previewPath, request);
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(data(preview).blockedReason).toBeNull();
+    const command = {
+      ...request,
+      previewToken: data(preview).previewToken,
+      confirmed: true,
+    };
+    const key = randomUUID();
+    const results = await Promise.all([
+      editor.write('POST', applyPath, command, key),
+      editor.write('POST', applyPath, command, key),
+    ]);
+    expect(results[0]).toEqual(results[1]);
+    expect(results[0]?.status).toBe(200);
+    expect((await editor.write('POST', applyPath, command)).status).toBe(409);
+    await app.close();
+    await startApp();
+    const replay = await editor.write('POST', applyPath, command, key);
+    expect(replay).toEqual(results[0]);
+    const revision = await owner.supplierOfferRevision.findUniqueOrThrow({
+      where: { id: String(data(replay).revisionId) },
+    });
+    expect(revision.availabilityText).toBeNull();
+    expect(revision.purchaseCost?.toString()).toBe('1250');
+    const previous = await owner.supplierOfferRevision.findUniqueOrThrow({
+      where: { id: String(before.revisionId) },
+    });
+    expect(previous.availabilityText).toBeTruthy();
+    const applicationId = String(data(replay).id);
+    const history = await owner.ingestionApplicationEdits.findUniqueOrThrow({
+      where: { applicationId },
+    });
+    expect(history.edits).toEqual(request.edits);
+    await expect(
+      owner.ingestionApplicationEdits.delete({ where: { applicationId } }),
+    ).rejects.toThrow();
+    const legacy = await full.request('GET', path(row.id, 'applications'));
+    expect(legacy.status).toBe(200);
+    expect(legacy.body.data).toEqual([
+      expect.objectContaining({
+        id: applicationId,
+        baseRevisionId: before.revisionId,
+      }),
+    ]);
+  });
+
+  it('requires verified dated source evidence and explicit paired CLEAR for money', async () => {
+    const initial = await accepted();
+    const created = await full.write(
+      'POST',
+      path(initial.row.id),
+      await confirmed(initial),
+    );
+    expect(created.status).toBe(201);
+    const original = data(created);
+    const editor = await actor(
+      [
+        ...permissions.filter((code) => code !== 'ingestion.createOffer'),
+        'ingestion.applyEdits',
+      ],
+      'money-clear',
+    );
+    const sourceRun = await owner.ingestionRun.findUniqueOrThrow({
+      where: { id: initial.runId },
+    });
+    const captured = JSON.parse(
+      Buffer.from(sourceRun.rawSnapshot!).toString('utf8'),
+    )[0] as Json;
+    async function capture(
+      observedAt: Date,
+      purchaseCost: string | null,
+      currency: string | null,
+    ) {
+      const observation = {
+        ...captured,
+        source_observed_at: observedAt.toISOString(),
+        purchase_cost: purchaseCost,
+        currency,
+      };
+      const bytes = Buffer.from(JSON.stringify([observation]));
+      const sourceHash = createHash('sha256').update(bytes).digest('hex');
+      const id = randomUUID();
+      const rowId = createHash('sha256').update(id).digest('hex');
+      await owner.ingestionRun.create({
+        data: {
+          id,
+          sourceId: initial.sourceId,
+          sourceVersion: sourceRun.sourceVersion,
+          sourceSnapshot: sourceRun.sourceSnapshot as object,
+          actorId: full.userId,
+          requestId: randomUUID(),
+          state: 'COMPLETE',
+          processed: 1,
+          candidateCount: 1,
+          attempts: 1,
+          rawSnapshot: bytes,
+          sourceHash,
+          finishedAt: new Date(),
+          rows: {
+            create: {
+              id: rowId,
+              rowNumber: 1,
+              sourceHash,
+              normalized: observation as Record<string, string | null>,
+              warnings: [],
+              modificationEvidence: 'SPECIFIED',
+              reviewState: 'PENDING',
+            },
+          },
+        },
+      });
+      return { rowId, sourceHash };
+    }
+    const moneyEdit = {
+      purchaseCost: { op: 'CLEAR', reason: 'TEST supplier withdrew quote' },
+      currency: { op: 'CLEAR', reason: 'TEST currency of withdrawn quote' },
+    };
+    const base = {
+      offerId: original.offerId,
+      expectedRowVersion: 2,
+      expectedOfferVersion: 1,
+      expectedOfferRevisionId: original.revisionId,
+    };
+    const today = new Date(Date.now() - 60000);
+    const usd = await capture(today, '25.00', 'USD');
+    const usdDecision = await decide(usd.rowId);
+    const currencyMismatch = await editor.write(
+      'POST',
+      path(usd.rowId, 'edit-preview'),
+      {
+        ...base,
+        decisionId: usdDecision.id,
+        edits: { purchaseCost: { op: 'SET', value: '25.00' } },
+      },
+    );
+    expect(data(currencyMismatch).blockedReason).toBe('CURRENCY_MISMATCH');
+    const stale = await capture(
+      new Date(Date.now() - 31 * 86400000),
+      null,
+      null,
+    );
+    const staleDecision = await decide(stale.rowId);
+    const stalePreview = await editor.write(
+      'POST',
+      path(stale.rowId, 'edit-preview'),
+      {
+        ...base,
+        decisionId: staleDecision.id,
+        edits: moneyEdit,
+        evidenceHash: stale.sourceHash,
+      },
+    );
+    expect(data(stalePreview).blockedReason).toBe(
+      'PRICE_CLEAR_EVIDENCE_REQUIRED',
+    );
+
+    const current = await capture(today, null, null);
+    const inspection = await editor.request(
+      'GET',
+      path(current.rowId, 'edit-inspection') + '?offerId=' + original.offerId,
+    );
+    expect(data(inspection)).toEqual({ rowVersion: 1, decisionEligible: true });
+    const decision = await decide(current.rowId);
+    const input = {
+      ...base,
+      decisionId: decision.id,
+      edits: moneyEdit,
+      evidenceHash: current.sourceHash,
+    };
+    const preview = await editor.write(
+      'POST',
+      path(current.rowId, 'edit-preview'),
+      input,
+    );
+    expect(preview.status, JSON.stringify(preview.body)).toBe(200);
+    expect(
+      data(preview).blockedReason,
+      JSON.stringify(preview.body),
+    ).toBeNull();
+    const body = {
+      ...input,
+      previewToken: data(preview).previewToken,
+      confirmed: true,
+    };
+    const applyPath = path(current.rowId, 'apply-edits');
+    const key = randomUUID();
+    await owner.$executeRawUnsafe(`CREATE FUNCTION pg_temp_unused_clear_test() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action='supplier_offer.revised' THEN RAISE EXCEPTION 'TEST CLEAR audit unavailable'; END IF; RETURN NEW; END; $$`);
+    await owner.$executeRawUnsafe(
+      'CREATE TRIGGER clear_test_fail_audit BEFORE INSERT ON public.audit_event FOR EACH ROW EXECUTE FUNCTION pg_temp_unused_clear_test()',
+    );
+    try {
+      expect((await editor.write('POST', applyPath, body, key)).status).toBe(
+        500,
+      );
+      expect(
+        await owner.ingestionApplication.findUnique({
+          where: { rowId: current.rowId },
+        }),
+      ).toBeNull();
+      expect(
+        await owner.ingestionCommand.count({
+          where: { actorId: editor.userId, key },
+        }),
+      ).toBe(0);
+      expect(
+        (
+          await owner.supplierOffer.findUniqueOrThrow({
+            where: { id: String(original.offerId) },
+          })
+        ).currentRevisionId,
+      ).toBe(original.revisionId);
+    } finally {
+      await owner.$executeRawUnsafe(
+        'DROP TRIGGER clear_test_fail_audit ON public.audit_event',
+      );
+      await owner.$executeRawUnsafe(
+        'DROP FUNCTION pg_temp_unused_clear_test()',
+      );
+    }
+    const commit = database.$transaction.bind(database);
+    const afterCommit = async (...args: unknown[]) => {
+      const result: unknown = await Reflect.apply(commit, database, args);
+      if (
+        await owner.ingestionApplication.findUnique({
+          where: { rowId: current.rowId },
+        })
+      )
+        throw new Error('TEST lost response after committed CLEAR');
+      return result;
+    };
+    const spy = vi
+      .spyOn(database, '$transaction')
+      .mockImplementation(afterCommit as typeof database.$transaction);
+    try {
+      expect((await editor.write('POST', applyPath, body, key)).status).toBe(
+        500,
+      );
+    } finally {
+      spy.mockRestore();
+    }
+    await app.close();
+    await startApp();
+    const replay = await editor.write('POST', applyPath, body, key);
+    expect(replay.status, JSON.stringify(replay.body)).toBe(200);
+    const revision = await owner.supplierOfferRevision.findUniqueOrThrow({
+      where: { id: String(data(replay).revisionId) },
+    });
+    expect(revision.purchaseCost).toBeNull();
+    expect(revision.currency).toBeNull();
+    const history = await editor.request(
+      'GET',
+      path(current.rowId, 'edit-history'),
+    );
+    expect(data(history)).toMatchObject({
+      edits: moneyEdit,
+      evidence: { priceEvidence: { sourceHash: current.sourceHash } },
+    });
+    const different = await editor.write(
+      'POST',
+      applyPath,
+      {
+        ...body,
+        edits: {
+          ...moneyEdit,
+          currency: { op: 'CLEAR', reason: 'TEST changed payload' },
+        },
+      },
+      key,
+    );
+    expect(different.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    const browserOffer = await full.write('POST', '/v1/staff/supplier-offers', {
+      supplierId: initial.selectedSupplier,
+      brandId,
+      supplierPartNumber: 'TEST-0001',
+      sourceBrandText: 'TEST Instruments',
+      manufacturerName: 'TEST Instruments',
+      originalPartNumber: 'TEST-CTRL-001',
+      modificationEvidence: 'SPECIFIED',
+      modification: 'A',
+      purchaseCost: '321',
+      currency: 'RUB',
+    });
+    expect(browserOffer.status, JSON.stringify(browserOffer.body)).toBe(201);
+    const browserRow = await capture(today, null, null);
+    const browserRun = await owner.ingestionRow.findUniqueOrThrow({
+      where: { id: browserRow.rowId },
+    });
+    const { reviewUiAcceptance } =
+      await import('../../../scripts/r1-009a-ui-acceptance.mjs');
+    await reviewUiAcceptance({
+      api,
+      cookies: [...editor.cookies],
+      runId: browserRun.runId,
+      rowId: browserRow.rowId,
+      offerId: String(data(browserOffer).id),
+      clear: true,
+    });
+
+    const previousClear = process.env.SUPPLIER_INGESTION_CLEAR_ENABLED;
+    process.env.SUPPLIER_INGESTION_CLEAR_ENABLED = 'false';
+    await app.close();
+    await startApp();
+    try {
+      expect((await editor.write('POST', applyPath, body, key)).status).toBe(
+        404,
+      );
+      expect(
+        (await editor.request('GET', path(current.rowId, 'edit-history')))
+          .status,
+      ).toBe(200);
+    } finally {
+      process.env.SUPPLIER_INGESTION_CLEAR_ENABLED = previousClear;
+      await app.close();
+      await startApp();
+    }
+
+    const userRole = await owner.userRole.findFirstOrThrow({
+      where: { staffUserId: editor.userId },
+    });
+    const permission = await owner.permission.findUniqueOrThrow({
+      where: { code: 'ingestion.applyEdits' },
+    });
+    await owner.rolePermission.deleteMany({
+      where: { roleId: userRole.roleId, permissionId: permission.id },
+    });
+    expect((await editor.write('POST', applyPath, body, key)).status).toBe(403);
+  }, 60_000);
+
+  it('binds reconciled UPDATE to independently confirmed evidence and current target', async () => {
+    const fixture = await staged('offers-v1');
+    const baseline = await owner.ingestionRun.findUniqueOrThrow({
+      where: { id: fixture.runId },
+    });
+    const snapshot = [
+      {
+        manufacturer_name: 'TEST Instruments',
+        original_part_number: 'TEST-CTRL-001',
+        supplier_part_number: 'TEST-0001',
+        source_vat_text: 'TEST verified new VAT text',
+      },
+    ];
+    const raw = Buffer.from(JSON.stringify(snapshot));
+    const sourceHash = createHash('sha256').update(raw).digest('hex');
+    const runId = randomUUID();
+    const rowId = createHash('sha256').update(runId).digest('hex');
+    await owner.ingestionRun.create({
+      data: {
+        id: runId,
+        sourceId: fixture.sourceId,
+        sourceVersion: baseline.sourceVersion,
+        sourceSnapshot: baseline.sourceSnapshot as object,
+        actorId: full.userId,
+        requestId: randomUUID(),
+        state: 'COMPLETE',
+        processed: 1,
+        candidateCount: 1,
+        attempts: 1,
+        rawSnapshot: raw,
+        sourceHash,
+        finishedAt: new Date(),
+        rows: {
+          create: {
+            id: rowId,
+            rowNumber: 1,
+            sourceHash,
+            normalized: snapshot[0]!,
+            warnings: [],
+            modificationEvidence: 'UNKNOWN',
+            reviewState: 'PENDING',
+          },
+        },
+      },
+    });
+    const target = await full.write('POST', '/v1/staff/supplier-offers', {
+      supplierId: fixture.selectedSupplier,
+      brandId,
+      supplierPartNumber: 'TEST-0001',
+      manufacturerName: 'TEST Instruments',
+      originalPartNumber: 'TEST-CTRL-001',
+      modificationEvidence: 'SPECIFIED',
+      modification: 'A',
+      sourceVatText: 'TEST older value',
+    });
+    expect(target.status, JSON.stringify(target.body)).toBe(201);
+    const decision = await decide(rowId);
+    const evidenceId = randomUUID();
+    const oldEvidenceId = randomUUID();
+    const testDigest = createHash('sha256')
+      .update('TEST independently verified data')
+      .digest('hex');
+    for (const [id, date] of [
+      [evidenceId, new Date(Date.now() - 60_000)],
+      [oldEvidenceId, new Date(Date.now() - 366 * 86400000)],
+    ] as const) {
+      await owner.$executeRaw`
+        INSERT INTO public.ingestion_identity_evidence
+          (id,source_id,source_version,kind,reference,artifact_version,artifact_digest,attested_at,brand_id,manufacturer_name,part_number,modification_evidence,modification)
+        VALUES (${id}::uuid,${fixture.sourceId}::uuid,1,'MANUFACTURER_DOCUMENT','TEST controlled manufacturer document','TEST 1',
+          ${testDigest},${date},${brandId}::uuid,'TEST Instruments','TEST-CTRL-001','SPECIFIED','A')
+      `;
+    }
+    const reviewer = await actor(
+      [...permissions, 'ingestion.reconcile.approve'],
+      'reconcile-reviewer',
+    );
+    const executor = await actor(
+      [
+        ...permissions,
+        'ingestion.reconcile.submit',
+        'ingestion.reconcile.approve',
+        'ingestion.reconcile.execute',
+      ],
+      'reconcile-executor',
+    );
+    const endpoint = path(rowId, 'identity-reconciliations');
+    const dbOffer = data(target);
+    const body = {
+      offerId: dbOffer.id,
+      expectedOfferVersion: dbOffer.version,
+      expectedOfferRevisionId: dbOffer.revisionId,
+      expectedRowVersion: 2,
+      decisionId: decision.id,
+      reason: 'TEST reconcile known part with documented variant',
+      evidenceId,
+    };
+    expect((await full.write('POST', endpoint, body)).status).toBe(403);
+    expect(
+      (
+        await executor.write('POST', endpoint, {
+          ...body,
+          evidenceId: oldEvidenceId,
+        })
+      ).status,
+    ).toBe(409);
+    const revokedEvidence = randomUUID();
+    await owner.$executeRaw`
+      INSERT INTO public.ingestion_identity_evidence
+       (id,source_id,source_version,kind,reference,artifact_version,artifact_digest,attested_at,brand_id,manufacturer_name,part_number,modification_evidence,modification)
+      SELECT ${revokedEvidence}::uuid,source_id,source_version,kind,reference,artifact_version,artifact_digest,
+       attested_at,brand_id,manufacturer_name,part_number,modification_evidence,modification
+      FROM public.ingestion_identity_evidence WHERE id=${evidenceId}::uuid
+    `;
+    const revoked = await executor.write('POST', endpoint, {
+      ...body,
+      evidenceId: revokedEvidence,
+    });
+    expect(revoked.status).toBe(201);
+    await owner.$executeRaw`INSERT INTO public.ingestion_identity_evidence_revocation(evidence_id,reference)
+      VALUES (${revokedEvidence}::uuid,'TEST issuer withdrawal')`;
+    const revokedData = data(revoked);
+    expect(
+      (
+        await reviewer.write(
+          'POST',
+          endpoint + '/' + revokedData.id + '/confirm',
+          {
+            digest: revokedData.digest,
+            reason: 'TEST revoke',
+            acknowledgedDuplicateIds: [],
+          },
+        )
+      ).status,
+    ).toBe(409);
+    const submitted = await executor.write('POST', endpoint, body);
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+    const entry = data(submitted);
+    expect((await executor.write('POST', endpoint, body)).status).toBe(409);
+    const confirmation = endpoint + '/' + entry.id + '/confirm';
+    const application = endpoint + '/' + entry.id + '/apply';
+    const confirmedInput = {
+      digest: entry.digest,
+      reason: 'TEST compare exact reference and target',
+      acknowledgedDuplicateIds: [],
+    };
+    expect(
+      (await executor.write('POST', confirmation, confirmedInput)).status,
+    ).toBe(403);
+    expect(
+      (
+        await reviewer.write('POST', confirmation, {
+          ...confirmedInput,
+          digest: 'f'.repeat(64),
+        })
+      ).status,
+    ).toBe(409);
+    const approved = await Promise.all([
+      reviewer.write('POST', confirmation, confirmedInput),
+      reviewer.write('POST', confirmation, confirmedInput),
+    ]);
+    expect(approved.map((value) => value.status).sort()).toEqual([200, 409]);
+    expect(
+      (
+        await reviewer.write('POST', application, {
+          digest: entry.digest,
+          confirmed: true,
+          acknowledgedDuplicateIds: [],
+        })
+      ).status,
+    ).toBe(403);
+    const key = randomUUID();
+    const executeInput = {
+      digest: entry.digest,
+      confirmed: true,
+      acknowledgedDuplicateIds: [],
+    };
+    await owner.$executeRawUnsafe(`CREATE FUNCTION public.update_identity_fail_audit() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN IF NEW.action='ingestion.identity.executed' THEN RAISE EXCEPTION 'TEST UPDATE identity audit failure'; END IF; RETURN NEW; END; $$`);
+    await owner.$executeRawUnsafe(
+      'CREATE TRIGGER update_identity_fail_audit BEFORE INSERT ON public.audit_event FOR EACH ROW EXECUTE FUNCTION public.update_identity_fail_audit()',
+    );
+    try {
+      expect(
+        (await executor.write('POST', application, executeInput, key)).status,
+      ).toBe(500);
+      expect(
+        await owner.ingestionApplication.findUnique({ where: { rowId } }),
+      ).toBeNull();
+      expect(
+        await owner.ingestionCommand.count({
+          where: { actorId: executor.userId, key },
+        }),
+      ).toBe(0);
+    } finally {
+      await owner.$executeRawUnsafe(
+        'DROP TRIGGER update_identity_fail_audit ON public.audit_event',
+      );
+      await owner.$executeRawUnsafe(
+        'DROP FUNCTION public.update_identity_fail_audit()',
+      );
+    }
+
+    const transaction = database.$transaction.bind(database);
+    const lost = vi.spyOn(database, '$transaction').mockImplementation((async (
+      ...args: unknown[]
+    ) => {
+      const result = await Reflect.apply(transaction, database, args);
+      if (await owner.ingestionApplication.findUnique({ where: { rowId } }))
+        throw new Error('TEST lost UPDATE identity response after COMMIT');
+      return result;
+    }) as typeof database.$transaction);
+    try {
+      expect(
+        (await executor.write('POST', application, executeInput, key)).status,
+      ).toBe(500);
+    } finally {
+      lost.mockRestore();
+    }
+    await app.close();
+    await startApp();
+    const applied = await executor.write(
+      'POST',
+      application,
+      executeInput,
+      key,
+    );
+    expect(applied.status, JSON.stringify(applied.body)).toBe(200);
+    expect(
+      (
+        await executor.write(
+          'POST',
+          application,
+          {
+            digest: entry.digest,
+            confirmed: true,
+            acknowledgedDuplicateIds: [],
+          },
+          key,
+        )
+      ).body,
+    ).toEqual(applied.body);
+    expect(
+      (
+        await executor.write('POST', application, {
+          digest: entry.digest,
+          confirmed: true,
+          acknowledgedDuplicateIds: [],
+        })
+      ).status,
+    ).toBe(409);
+    const revised = await owner.supplierOfferRevision.findUniqueOrThrow({
+      where: { id: String(data(applied).revisionId) },
+    });
+    expect(revised).toMatchObject({
+      sourceVatText: snapshot[0]!.source_vat_text,
+      brandId,
+      originalPartNumber: 'TEST-CTRL-001',
+      modification: 'A',
+    });
+    const legacy = await full.request('GET', path(rowId, 'applications'));
+    expect(legacy.body.data).toEqual([
+      expect.objectContaining({
+        id: data(applied).id,
+        baseRevisionId: dbOffer.revisionId,
+      }),
+    ]);
+    const relatedAudit = await owner.auditEvent.findMany({
+      where: {
+        changes: { path: ['submissionId'], equals: String(entry.id) },
+      },
+      select: { action: true },
+      orderBy: { occurredAt: 'asc' },
+    });
+    expect(relatedAudit.map((item) => item.action)).toEqual([
+      'ingestion.identity.submitted',
+      'ingestion.identity.confirmed',
+      'ingestion.identity.executed',
+    ]);
+    const { reviewUiAcceptance } =
+      await import('../../../scripts/r1-009a-ui-acceptance.mjs');
+    const browserSnapshot = [
+      { ...snapshot[0]!, source_vat_text: 'TEST browser applied evidence' },
+    ];
+    const browserRaw = Buffer.from(JSON.stringify(browserSnapshot));
+    const browserHash = createHash('sha256').update(browserRaw).digest('hex');
+    const browserRun = randomUUID();
+    const browserRow = createHash('sha256').update(browserRun).digest('hex');
+    await owner.ingestionRun.create({
+      data: {
+        id: browserRun,
+        sourceId: fixture.sourceId,
+        sourceVersion: baseline.sourceVersion,
+        sourceSnapshot: baseline.sourceSnapshot as object,
+        actorId: full.userId,
+        requestId: randomUUID(),
+        state: 'COMPLETE',
+        processed: 1,
+        candidateCount: 1,
+        attempts: 1,
+        rawSnapshot: browserRaw,
+        sourceHash: browserHash,
+        finishedAt: new Date(),
+        rows: {
+          create: {
+            id: browserRow,
+            rowNumber: 1,
+            sourceHash: browserHash,
+            normalized: browserSnapshot[0]!,
+            warnings: [],
+            modificationEvidence: 'UNKNOWN',
+            reviewState: 'PENDING',
+          },
+        },
+      },
+    });
+    await reviewUiAcceptance({
+      api,
+      cookies: [...executor.cookies],
+      runId: browserRun,
+      rowId: browserRow,
+      offerId: String(dbOffer.id),
+      identityJourney: {
+        evidenceId,
+        approverCookies: [...reviewer.cookies],
+        executorCookies: [...executor.cookies],
+      },
+    });
+    expect(
+      await owner.ingestionApplication.findUnique({
+        where: { rowId: browserRow },
+      }),
+    ).toMatchObject({ operation: 'UPDATE', offerId: dbOffer.id });
+    await expect(
+      owner.$executeRaw`UPDATE public.ingestion_identity_submission SET reason='changed' WHERE id=${String(entry.id)}::uuid`,
+    ).rejects.toThrow();
+    const role = await owner.userRole.findFirstOrThrow({
+      where: { staffUserId: executor.userId },
+    });
+    const executionPermission = await owner.permission.findFirstOrThrow({
+      where: { code: 'ingestion.reconcile.execute' },
+    });
+    await owner.rolePermission.deleteMany({
+      where: { roleId: role.roleId, permissionId: executionPermission.id },
+    });
+    expect(
+      (await executor.write('POST', application, executeInput, key)).status,
+    ).toBe(403);
+  }, 120_000);
+
+  it('creates a reconciled identity only after separate approval and archived-match acknowledgement', async () => {
+    const fixture = await accepted('offers-v1', 1);
+    const rowId = fixture.row.id;
+    const pathTo = path(rowId, 'identity-reconciliations');
+    const evidence = randomUUID();
+    const hash = createHash('sha256')
+      .update('TEST verified manufacturer document')
+      .digest('hex');
+    await owner.$executeRaw`
+      INSERT INTO public.ingestion_identity_evidence
+        (id,source_id,source_version,kind,reference,artifact_version,artifact_digest,attested_at,brand_id,
+         manufacturer_name,part_number,modification_evidence,modification)
+      VALUES (${evidence}::uuid,${fixture.sourceId}::uuid,1,'MANUFACTURER_DOCUMENT','TEST approved document','TEST 1',
+        ${hash},clock_timestamp(),${brandId}::uuid,'TEST Instruments','TEST-IF-002','CONFIRMED_NONE',NULL)
+    `;
+    const old = await full.write('POST', '/v1/staff/supplier-offers', {
+      supplierId: fixture.selectedSupplier,
+      brandId,
+      supplierPartNumber: 'TEST-0002',
+      manufacturerName: 'TEST Instruments',
+      originalPartNumber: 'TEST-IF-002',
+      modificationEvidence: 'CONFIRMED_NONE',
+      modification: null,
+    });
+    expect(old.status, JSON.stringify(old.body)).toBe(201);
+    const oldId = String(data(old).id);
+    const requester = await actor(
+      [
+        ...permissions,
+        'ingestion.reconcile.submit',
+        'ingestion.reconcile.execute',
+      ],
+      'reconcile-create-requester',
+    );
+    const approver = await actor(
+      [
+        ...permissions,
+        'ingestion.reconcile.approve',
+        'ingestion.reconcile.execute',
+      ],
+      'reconcile-create-approver',
+    );
+    const createInput = {
+      expectedRowVersion: 2,
+      decisionId: fixture.previewInput.decisionId,
+      evidenceId: evidence,
+      reason:
+        'TEST verified manufacturer evidence and archived offer replacement',
+    };
+    expect(
+      (await requester.write('POST', pathTo + '/create', createInput)).status,
+    ).toBe(409);
+    const archive = await full.write(
+      'POST',
+      '/v1/staff/supplier-offers/' + oldId + '/archive',
+      {
+        expectedVersion: 1,
+        reasonCode: 'TEST_ARCHIVE',
+      },
+    );
+    expect(archive.status, JSON.stringify(archive.body)).toBe(200);
+    const submitted = await requester.write(
+      'POST',
+      pathTo + '/create',
+      createInput,
+    );
+    expect(submitted.status, JSON.stringify(submitted.body)).toBe(201);
+    const entry = data(submitted);
+    expect(entry.archivedDuplicateIds).toEqual([oldId]);
+    const approval = pathTo + '/' + entry.id + '/confirm-create';
+    const execute = pathTo + '/' + entry.id + '/create-offer';
+    const command = {
+      digest: entry.digest,
+      confirmed: true,
+      acknowledgedDuplicateIds: [oldId],
+    };
+    expect((await requester.write('POST', execute, command)).status).toBe(409);
+    expect(
+      (
+        await approver.write('POST', approval, {
+          digest: entry.digest,
+          reason: 'TEST independently checked archive',
+          acknowledgedDuplicateIds: [],
+        })
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await approver.write('POST', approval, {
+          digest: entry.digest,
+          reason: 'TEST independently checked archive',
+          acknowledgedDuplicateIds: [oldId],
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      await owner.ingestionApplication.findUnique({ where: { rowId } }),
+    ).toBeNull();
+    expect((await approver.write('POST', execute, command)).status).toBe(403);
+    const other = await stage('offers-v1', fixture.selectedSupplier);
+    const otherRow = other.rows[1]!;
+    const otherDecision = await decide(otherRow.id);
+    const otherEvidence = randomUUID();
+    await owner.$executeRaw`
+      INSERT INTO public.ingestion_identity_evidence
+        (id,source_id,source_version,kind,reference,artifact_version,artifact_digest,attested_at,brand_id,
+         manufacturer_name,part_number,modification_evidence,modification)
+      SELECT ${otherEvidence}::uuid,${other.sourceId}::uuid,source_version,kind,reference,artifact_version,artifact_digest,attested_at,
+        brand_id,manufacturer_name,part_number,modification_evidence,modification
+      FROM public.ingestion_identity_evidence WHERE id=${evidence}::uuid
+    `;
+    const otherPath = path(otherRow.id, 'identity-reconciliations');
+    const otherSubmission = await requester.write(
+      'POST',
+      otherPath + '/create',
+      {
+        ...createInput,
+        evidenceId: otherEvidence,
+        decisionId: otherDecision.id,
+      },
+    );
+    expect(otherSubmission.status, JSON.stringify(otherSubmission.body)).toBe(
+      201,
+    );
+    const competing = data(otherSubmission);
+    expect(
+      (
+        await approver.write(
+          'POST',
+          otherPath + '/' + competing.id + '/confirm-create',
+          {
+            digest: competing.digest,
+            reason: 'TEST independent archived duplicate review',
+            acknowledgedDuplicateIds: [oldId],
+          },
+        )
+      ).status,
+    ).toBe(200);
+
+    const key = randomUUID();
+    const otherKey = randomUUID();
+    const otherExecute = otherPath + '/' + competing.id + '/create-offer';
+    const otherCommand = { ...command, digest: competing.digest };
+    const [first, second] = await Promise.all([
+      requester.write('POST', execute, command, key),
+      requester.write('POST', otherExecute, otherCommand, otherKey),
+    ]);
+    expect([first.status, second.status].sort()).toEqual([201, 409]);
+    const firstWon = first.status === 201;
+    const done = firstWon ? first : second;
+    const winnerRow = firstWon ? rowId : otherRow.id;
+    const winnerPath = firstWon ? pathTo : otherPath;
+    const loser = firstWon ? second : first;
+    expect(loser.body.fields).toEqual([
+      { field: 'duplicate', code: 'ACTIVE_DUPLICATE' },
+    ]);
+    const saved = data(done);
+    expect(saved).toMatchObject({
+      operation: 'CREATE',
+      baseRevisionId: null,
+      version: 1,
+    });
+    await app.close();
+    await startApp();
+    expect(
+      (
+        await requester.write(
+          'POST',
+          firstWon ? execute : otherExecute,
+          firstWon ? command : otherCommand,
+          firstWon ? key : otherKey,
+        )
+      ).body,
+    ).toEqual(done.body);
+    const revision = await owner.supplierOfferRevision.findUniqueOrThrow({
+      where: { id: String(saved.revisionId) },
+    });
+    expect(revision).toMatchObject({
+      revisionNo: 1,
+      brandId,
+      modificationEvidence: 'CONFIRMED_NONE',
+      modification: null,
+      originalPartNumber: 'TEST-IF-002',
+    });
+    const history = await requester.request('GET', winnerPath);
+    expect(history.status).toBe(200);
+    expect(history.body.data).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          execution: { application_id: saved.id },
+        }),
+      ]),
+    );
+    expect(
+      (await requester.request('GET', path(winnerRow, 'applications'))).body
+        .data,
+    ).toEqual([]);
+    const browserFixture = await staged('offers-v1', 1);
+    const browserEvidence = randomUUID();
+    await owner.$executeRaw`
+      INSERT INTO public.ingestion_identity_evidence
+       (id,source_id,source_version,kind,reference,artifact_version,artifact_digest,attested_at,brand_id,
+        manufacturer_name,part_number,modification_evidence,modification)
+      SELECT ${browserEvidence}::uuid,${browserFixture.sourceId}::uuid,source_version,
+        kind,reference,artifact_version,artifact_digest,attested_at,brand_id,manufacturer_name,part_number,modification_evidence,modification
+      FROM public.ingestion_identity_evidence WHERE id=${evidence}::uuid
+    `;
+    const { reviewUiAcceptance } =
+      await import('../../../scripts/r1-009a-ui-acceptance.mjs');
+    await reviewUiAcceptance({
+      api,
+      cookies: [...requester.cookies],
+      runId: browserFixture.runId,
+      rowId: browserFixture.row.id,
+      offerId: '',
+      identityJourney: {
+        operation: 'CREATE',
+        evidenceId: browserEvidence,
+        approverCookies: [...approver.cookies],
+        executorCookies: [...requester.cookies],
+      },
+    });
+    expect(
+      await owner.ingestionApplication.findUnique({
+        where: { rowId: browserFixture.row.id },
+      }),
+    ).toMatchObject({
+      operation: 'CREATE',
+      baseRevisionId: null,
+      version: 1,
+    });
+  }, 120_000);
 
   it('lost reply after an actual COMMIT replays after restart, and revocation then denies replay', async () => {
     const fixture = await accepted();

@@ -1,8 +1,20 @@
+import { SupplierReconciliationService } from './supplier-reconciliation.service.js';
+import {
+  IngestionSubmitIdentityInput,
+  IngestionSubmitCreateIdentityInput,
+  IngestionIdentityConfirmationInput,
+  IngestionIdentityExecutionInput,
+} from './supplier-reconciliation.dto.js';
+import {
+  IngestionEditsPreviewInput,
+  IngestionApplyEditsInput,
+} from './supplier-edits.dto.js';
 import { SupplierCreateService } from './supplier-create.service.js';
 import { SupplierApplyService } from './supplier-apply.service.js';
 import {
   ingestionApplyResponses,
   ingestionCreateResponses,
+  ingestionIdentityResponses,
   ingestionResponses,
   ingestionErrorSchema,
 } from './supplier-ingestion.openapi.js';
@@ -146,6 +158,8 @@ export class SupplierIngestionController {
   constructor(
     @Inject(SupplierIngestionService)
     private readonly service: SupplierIngestionService,
+    @Inject(SupplierReconciliationService)
+    private readonly reconciliation: SupplierReconciliationService,
     @Inject(SupplierApplyService)
     private readonly applyService: SupplierApplyService,
     @Inject(SupplierCreateService)
@@ -553,6 +567,112 @@ export class SupplierIngestionController {
     );
   }
 
+  @Get('rows/:id/edit-history')
+  @ApiOperation({ operationId: 'ingestion_editHistory' })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Immutable explicit edit details and bounded before/after values',
+  })
+  @StaffOperation({ permission: 'ingestion.read', csrf: 'NONE', audit: 'none' })
+  editHistory(@Req() request: StaffRequest, @Param('id', rowId) id: string) {
+    return this.applyService.editHistory(request, id);
+  }
+
+  @Get('rows/:id/edit-inspection')
+  @ApiOperation({ operationId: 'ingestion_inspectEdits' })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiQuery({
+    name: 'offerId',
+    required: true,
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Decision eligibility for a pending row with an exact existing offer',
+  })
+  @StaffOperation({
+    permission: 'ingestion.applyEdits',
+    csrf: 'NONE',
+    audit: 'none',
+  })
+  editInspection(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Query() query: IngestionPreviewQuery,
+  ) {
+    return this.applyService.editInspection(request, id, query.offerId);
+  }
+
+  @Post('rows/:id/edit-preview')
+  @ApiOperation({ operationId: 'ingestion_previewEdits' })
+  @ApiBody({ type: IngestionEditsPreviewInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      'Explicit edit preview with source freshness and signed intent',
+  })
+  @StaffOperation({
+    permission: 'ingestion.applyEdits',
+    csrf: 'STAFF_BOUND',
+    audit: 'none',
+  })
+  editPreview(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Body() input: IngestionEditsPreviewInput,
+    @Res({ passthrough: true }) response: Response,
+  ) {
+    response.status(200);
+    return this.applyService.editPreview(request, id, input);
+  }
+
+  @Post('rows/:id/apply-edits')
+  @ApiOperation({ operationId: 'ingestion_applyEdits' })
+  @ApiBody({ type: IngestionApplyEditsInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Committed economic edit and immutable application receipt',
+  })
+  @StaffOperation({
+    permission: 'ingestion.applyEdits',
+    csrf: 'STAFF_BOUND',
+    audit: 'supplier_offer.revised',
+  })
+  applyEdits(
+    @Req() request: StaffRequest,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Param('id', rowId) id: string,
+    @Body() input: IngestionApplyEditsInput,
+  ) {
+    return this.respond(
+      response,
+      this.applyService.applyEdits(request, key, id, input),
+    );
+  }
+
   @Get('rows/:id/application-provenance')
   @ApiOperation({ operationId: 'ingestion_applicationProvenance' })
   @ApiParam({
@@ -570,5 +690,271 @@ export class SupplierIngestionController {
     @Param('id', rowId) id: string,
   ) {
     return this.createService.provenance(request, id);
+  }
+
+  @Get('rows/:id/identity-inspection')
+  @ApiOperation({ operationId: 'ingestion_inspectIdentity' })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Pending row review eligibility without granting execution',
+  })
+  @StaffOperation({ permission: 'ingestion.read', csrf: 'NONE', audit: 'none' })
+  ingestion_inspectIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+  ) {
+    return this.reconciliation.inspect(request, id);
+  }
+
+  @Get('rows/:id/identity-reconciliations')
+  @ApiOperation({ operationId: 'ingestion_identityHistory' })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Bounded protected identity reconciliation history',
+  })
+  @StaffOperation({ permission: 'ingestion.read', csrf: 'NONE', audit: 'none' })
+  ingestion_identityHistory(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+  ) {
+    return this.reconciliation.history(request, id);
+  }
+
+  @Post('rows/:id/identity-reconciliations')
+  @ApiOperation({ operationId: 'ingestion_submitIdentity' })
+  @ApiBody({ type: IngestionSubmitIdentityInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Append-only target-bound identity submission',
+    schema: ingestionIdentityResponses.submission,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.submit',
+    csrf: 'STAFF_BOUND',
+    audit: 'ingestion.identity.submitted',
+  })
+  ingestion_submitIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: IngestionSubmitIdentityInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.submit(request, key, id, body),
+    );
+  }
+
+  @Post('rows/:id/identity-reconciliations/:submissionId/confirm')
+  @ApiOperation({ operationId: 'ingestion_approveIdentity' })
+  @ApiBody({ type: IngestionIdentityConfirmationInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiParam({
+    name: 'submissionId',
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Independent immutable identity confirmation',
+    schema: ingestionIdentityResponses.approval,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.approve',
+    csrf: 'STAFF_BOUND',
+    audit: 'ingestion.identity.confirmed',
+  })
+  ingestion_approveIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Param('submissionId', uuid) submissionId: string,
+    @Body() body: IngestionIdentityConfirmationInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.approve(request, key, id, submissionId, body),
+    );
+  }
+
+  @Post('rows/:id/identity-reconciliations/:submissionId/apply')
+  @ApiOperation({ operationId: 'ingestion_applyIdentity' })
+  @ApiBody({ type: IngestionIdentityExecutionInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiParam({
+    name: 'submissionId',
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Explicit reconciled supplier update',
+    schema: ingestionIdentityResponses.receipt,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.execute',
+    csrf: 'STAFF_BOUND',
+    audit: 'supplier_offer.revised; ingestion.identity.executed',
+  })
+  ingestion_applyIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Param('submissionId', uuid) submissionId: string,
+    @Body() body: IngestionIdentityExecutionInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.executeUpdate(request, key, id, submissionId, body),
+    );
+  }
+
+  @Post('rows/:id/identity-reconciliations/create')
+  @ApiOperation({ operationId: 'ingestion_submitCreateIdentity' })
+  @ApiBody({ type: IngestionSubmitCreateIdentityInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Explicit staff reconciled CREATE step',
+    schema: ingestionIdentityResponses.submission,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.submit',
+    csrf: 'STAFF_BOUND',
+    audit: 'ingestion.identity.submitted',
+  })
+  ingestion_submitCreateIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Body() body: IngestionSubmitCreateIdentityInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.submitCreate(request, key, id, body),
+    );
+  }
+
+  @Post('rows/:id/identity-reconciliations/:submissionId/confirm-create')
+  @ApiOperation({ operationId: 'ingestion_approveCreateIdentity' })
+  @ApiBody({ type: IngestionIdentityConfirmationInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiParam({
+    name: 'submissionId',
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Explicit staff reconciled CREATE step',
+    schema: ingestionIdentityResponses.approval,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.approve',
+    csrf: 'STAFF_BOUND',
+    audit: 'ingestion.identity.confirmed',
+  })
+  ingestion_approveCreateIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Param('submissionId', uuid) submissionId: string,
+    @Body() body: IngestionIdentityConfirmationInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.approveCreate(request, key, id, submissionId, body),
+    );
+  }
+
+  @Post('rows/:id/identity-reconciliations/:submissionId/create-offer')
+  @ApiOperation({ operationId: 'ingestion_executeCreateIdentity' })
+  @ApiBody({ type: IngestionIdentityExecutionInput })
+  @ApiParam({
+    name: 'id',
+    schema: { type: 'string', pattern: '^[a-f0-9]{64}$' },
+  })
+  @ApiParam({
+    name: 'submissionId',
+    schema: { type: 'string', format: 'uuid' },
+  })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: true,
+    schema: { type: 'string', minLength: 8, maxLength: 128 },
+  })
+  @ApiResponse({
+    status: 201,
+    description: 'Explicit staff reconciled CREATE step',
+    schema: ingestionIdentityResponses.receipt,
+  })
+  @StaffOperation({
+    permission: 'ingestion.reconcile.execute',
+    csrf: 'STAFF_BOUND',
+    audit: 'supplier_offer.created; ingestion.identity.executed',
+  })
+  ingestion_executeCreateIdentity(
+    @Req() request: StaffRequest,
+    @Param('id', rowId) id: string,
+    @Headers('idempotency-key') key: string | undefined,
+    @Res({ passthrough: true }) response: Response,
+    @Param('submissionId', uuid) submissionId: string,
+    @Body() body: IngestionIdentityExecutionInput,
+  ) {
+    return this.respond(
+      response,
+      this.reconciliation.executeCreate(request, key, id, submissionId, body),
+    );
   }
 }

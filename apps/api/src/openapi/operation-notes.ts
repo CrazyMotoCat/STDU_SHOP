@@ -773,6 +773,134 @@ export const STAFF_OPERATION_CONTRACT_NOTES = {
       'CSRF_INVALID',
     ],
   },
+  ingestion_submitCreateIdentity: {
+    invariants: [
+      'Binds verified missing brand or modification to one accepted row and its duplicate set.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_approveCreateIdentity: {
+    invariants: [
+      'A different eligible employee independently approves the bound CREATE identity and archived matches.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_executeCreateIdentity: {
+    invariants: [
+      'Separate authorized CREATE with refreshed evidence and duplicate set; revision, audit, provenance and receipt commit together.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_inspectIdentity: {
+    invariants: [
+      'Reviews a pending row without changing an offer or granting execution.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+    ],
+  },
+  ingestion_identityHistory: {
+    invariants: [
+      'Bounded Staff-only evidence, decision and execution history.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+    ],
+  },
+  ingestion_submitIdentity: {
+    invariants: [
+      'An authorized employee binds verified evidence and the exact current target to an immutable digest.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_approveIdentity: {
+    invariants: [
+      'A different employee confirms the exact bound digest after revalidation.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_applyIdentity: {
+    invariants: [
+      'An explicit grant, separate executor, refreshed evidence, OCC and one transaction protect SupplierOffer revision and history.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_editHistory: {
+    invariants: [
+      'Current ingestion and supplier read authorization gates a bounded immutable revision comparison.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+    ],
+  },
+  ingestion_inspectEdits: {
+    invariants: [
+      'Evidence-bound pending row can be inspected against an exact target by a currently authorized editor. Does not issue an execution token.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+    ],
+  },
+  ingestion_previewEdits: {
+    invariants: [
+      'Current edit permissions and staff CSRF. Binds a source and exact accepted target to one explicit edit plan.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
+  ingestion_applyEdits: {
+    invariants: [
+      'Requires explicit preview confirmation and current permissions. Writes the revision, audit, immutable edit provenance and receipt in one transaction.',
+    ],
+    errorsBeforeObjectLookup: [
+      'AUTH_REQUIRED',
+      'PASSWORD_CHANGE_REQUIRED',
+      'FORBIDDEN',
+      'CSRF_INVALID',
+    ],
+  },
   ingestion_applicationProvenance: {
     invariants: [
       'Current staff read permissions protect immutable CREATE and UPDATE provenance.',
