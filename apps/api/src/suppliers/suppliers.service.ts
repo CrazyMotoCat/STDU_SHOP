@@ -10,7 +10,14 @@ import {
   assertCurrentActor,
   assertHasPermission,
 } from '../permissions/policy.js';
-import { configuredFreshnessDays, freshness } from './offer-freshness.js';
+import {
+  type NativeOfferRevision,
+  type OfferReadContext,
+  offerFreshnessSql,
+  projectOfferRevisions,
+  readOfferContext,
+  requireOfferProjection,
+} from './offer-read-projection.js';
 import { isIso3166Alpha2, isIso4217Currency } from './iso-codes.js';
 import type {
   ArchiveSupplierDto,
@@ -292,7 +299,11 @@ function supplierRevision(row: Record<string, unknown>) {
   };
 }
 
-function offerRevision(row: Record<string, unknown>) {
+function offerRevision(
+  row: Record<string, unknown>,
+  native: NativeOfferRevision,
+) {
+  if (row.id !== native.id) throw new StaffError('DEPENDENCY_UNAVAILABLE');
   return {
     id: row.id,
     revisionNo: row.revisionNo,
@@ -311,11 +322,11 @@ function offerRevision(row: Record<string, unknown>) {
     sourceVatText: row.sourceVatText,
     availabilityText: row.availabilityText,
     leadTimeText: row.leadTimeText,
-    sourceObservedAt: row.sourceObservedAt,
-    expiresAt: row.expiresAt,
+    sourceObservedAt: native.sourceObservedAt,
+    expiresAt: native.expiresAt,
     sourceUrl: row.sourceUrl,
     origin: row.origin,
-    recordedAt: row.recordedAt,
+    recordedAt: native.recordedAt,
     recordedByStaffUserId: row.recordedByStaffUserId,
   };
 }
@@ -431,31 +442,35 @@ function effectiveMatchStatus(
   return 'CURRENT';
 }
 
-function offerView(row: {
-  id: string;
-  supplierId: string;
-  state: string;
-  version: number;
-  currentMatchProposalId: string | null;
-  supplier: { legalName: string; state: string };
-  currentRevision: Record<string, unknown>;
-  currentMatchProposal?: {
+function offerView(
+  row: {
     id: string;
+    supplierId: string;
     state: string;
-    offerRevisionId: string;
-    proposedProductId: string;
-    offerIdentitySnapshot: Prisma.JsonValue;
-    productIdentitySnapshot: Prisma.JsonValue;
-    proposedProduct: {
-      brandId: string | null;
-      manufacturerName: string | null;
-      originalPartNumber: string | null;
-      modification: string | null;
-      publicationState: string;
-      brand: { state: string } | null;
-    };
-  } | null;
-}) {
+    version: number;
+    currentMatchProposalId: string | null;
+    supplier: { legalName: string; state: string };
+    currentRevision: Record<string, unknown>;
+    currentMatchProposal?: {
+      id: string;
+      state: string;
+      offerRevisionId: string;
+      proposedProductId: string;
+      offerIdentitySnapshot: Prisma.JsonValue;
+      productIdentitySnapshot: Prisma.JsonValue;
+      proposedProduct: {
+        brandId: string | null;
+        manufacturerName: string | null;
+        originalPartNumber: string | null;
+        modification: string | null;
+        publicationState: string;
+        brand: { state: string } | null;
+      };
+    } | null;
+  },
+  native: NativeOfferRevision,
+) {
+  if (native.freshness === null) throw new StaffError('DEPENDENCY_UNAVAILABLE');
   const proposal = row.currentMatchProposal ?? null;
   const status = effectiveMatchStatus(
     {
@@ -474,8 +489,8 @@ function offerView(row: {
     state: row.state,
     version: row.version,
     currentMatchProposalId: row.currentMatchProposalId,
-    currentRevision: offerRevision(row.currentRevision),
-    freshness: freshness(row.currentRevision as never),
+    currentRevision: offerRevision(row.currentRevision, native),
+    freshness: native.freshness,
     matchStatus: status,
   };
 }
@@ -521,6 +536,91 @@ function safeString(
   return normalized || null;
 }
 
+// Only preserve raw explicit instants when PostgreSQL and the previously
+// accepted JS Date parser agree on the calendar/offset syntax. Keep the
+// existing JS normalization for legacy, offsetless or ambiguous spellings.
+function offerTimestamp(
+  value: string | null | undefined,
+): string | Date | null {
+  if (!value) return null;
+  const legacy = new Date(value);
+  const utcYear = legacy.getUTCFullYear();
+  // Frozen date-time values and the historical projection use a four-digit
+  // UTC year. Do not silently drop BC/expanded years in native snapshots.
+  if (
+    Number.isFinite(legacy.getTime()) &&
+    /[Tt].*(?:[Zz]|[+-]\d{2}:?\d{2})$/.test(value) &&
+    (utcYear < 1 || utcYear > 9999)
+  )
+    throw new StaffError('VALIDATION_ERROR');
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})[Tt](\d{2}):(\d{2}):(\d{2})(\.\d+)?([Zz]|[+-]\d{2}:?\d{2})$/.exec(
+      value,
+    );
+  if (!match || !Number.isFinite(legacy.getTime())) return legacy;
+  const [, y, m, d, h, mi, sec, fraction, offset] = match;
+  // PostgreSQL rounds to six fractional digits; reject only the rounding
+  // carry that would move an otherwise representable UTC instant to year 10000.
+  if (
+    utcYear === 9999 &&
+    legacy.getUTCMonth() === 11 &&
+    legacy.getUTCDate() === 31 &&
+    legacy.getUTCHours() === 23 &&
+    legacy.getUTCMinutes() === 59 &&
+    legacy.getUTCSeconds() === 59 &&
+    /^\.999999[5-9]/.test(fraction ?? '')
+  )
+    throw new StaffError('VALIDATION_ERROR');
+  // Preserve the legacy parser for unusual very long fractions rather than
+  // imposing a new input limit at the PostgreSQL datetime parser boundary.
+  if (fraction && fraction.length > 65) return legacy;
+
+  const year = Number(y),
+    month = Number(m),
+    day = Number(d);
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  const monthDays = [
+    31,
+    leap ? 29 : 28,
+    31,
+    30,
+    31,
+    30,
+    31,
+    31,
+    30,
+    31,
+    30,
+    31,
+  ];
+  if (
+    year < 1 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > monthDays[month - 1]! ||
+    Number(h) > 23 ||
+    Number(mi) > 59 ||
+    Number(sec) > 59
+  )
+    return legacy;
+  let zone = 'Z';
+  if (offset!.toUpperCase() !== 'Z') {
+    const digits = offset!.slice(1).replace(':', '');
+    const hour = Number(digits.slice(0, 2));
+    const minute = Number(digits.slice(2));
+    // JS accepts some offsets that PostgreSQL's native timestamptz parser
+    // does not; the legacy Date value is already the accepted instant.
+    if (hour > 15 || minute > 59) return legacy;
+    zone = `${offset![0]}${digits.slice(0, 2)}:${digits.slice(2)}`;
+  }
+  return `${y}-${m}-${d}T${h}:${mi}:${sec}${fraction ?? ''}${zone}`;
+}
+
+function offerTimestampParameter(value: string | Date | null) {
+  return value instanceof Date ? value.toISOString() : value;
+}
+
 function offerInput(value: CreateSupplierOfferDto | ReviseSupplierOfferDto) {
   if (
     !Object.prototype.hasOwnProperty.call(value, 'brandId') ||
@@ -556,10 +656,8 @@ function offerInput(value: CreateSupplierOfferDto | ReviseSupplierOfferDto) {
     sourceVatText: safeString(value.sourceVatText, 160),
     availabilityText: safeString(value.availabilityText, 500),
     leadTimeText: safeString(value.leadTimeText, 160),
-    sourceObservedAt: value.sourceObservedAt
-      ? new Date(value.sourceObservedAt)
-      : null,
-    expiresAt: value.expiresAt ? new Date(value.expiresAt) : null,
+    sourceObservedAt: offerTimestamp(value.sourceObservedAt),
+    expiresAt: offerTimestamp(value.expiresAt),
     sourceUrl: value.sourceUrl ?? null,
     origin: 'MANUAL',
   };
@@ -1059,48 +1157,64 @@ export class SuppliersService {
     query: SupplierListQueryDto,
   ) {
     this.require(request, 'suppliers.offers.read', 'suppliers.read');
-    if (
-      !(await this.db.supplier.findUnique({
-        where: { id: supplierId },
-        select: { id: true },
-      }))
-    )
-      throw new StaffError('NOT_FOUND');
-    const limit = query.limit ?? 50;
-    const filters = { supplierId };
-    const cursor = decodeCursor<Cursor & { id: string }>(
-      query.cursor,
-      fingerprint(filters),
-    );
-    const rows = await this.db.supplierOffer.findMany({
-      where: {
-        supplierId,
-        ...(cursor ? { id: { gt: cursorId(cursor) } } : {}),
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.supplier.findUnique({
+            where: { id: supplierId },
+            select: { id: true },
+          }))
+        )
+          throw new StaffError('NOT_FOUND');
+        const limit = query.limit ?? 50;
+        const filters = { supplierId };
+        const cursor = decodeCursor<Cursor & { id: string }>(
+          query.cursor,
+          fingerprint(filters),
+        );
+        const context = await readOfferContext(tx);
+        const rows = await tx.supplierOffer.findMany({
+          where: {
+            supplierId,
+            ...(cursor ? { id: { gt: cursorId(cursor) } } : {}),
+          },
+          include: {
+            supplier: true,
+            currentRevision: true,
+            currentMatchProposal: {
+              include: { proposedProduct: { include: { brand: true } } },
+            },
+          },
+          orderBy: { id: 'asc' },
+          take: limit + 1,
+        });
+        const page = rows.slice(0, limit);
+        const native = await projectOfferRevisions(
+          tx,
+          page.map((row) => row.currentRevisionId),
+          context,
+        );
+        const nextCursor =
+          rows.length > limit && page.length
+            ? encodeCursor({
+                v: 1,
+                fingerprint: fingerprint(filters),
+                id: page.at(-1)!.id,
+              })
+            : null;
+        return resultEnvelope(
+          page.map((row) =>
+            offerView(
+              row as never,
+              requireOfferProjection(native, row.currentRevisionId),
+            ),
+          ),
+          request.requestId,
+          limit,
+          nextCursor,
+        );
       },
-      include: {
-        supplier: true,
-        currentRevision: true,
-        currentMatchProposal: {
-          include: { proposedProduct: { include: { brand: true } } },
-        },
-      },
-      orderBy: { id: 'asc' },
-      take: limit + 1,
-    });
-    const page = rows.slice(0, limit);
-    const nextCursor =
-      rows.length > limit && page.length
-        ? encodeCursor({
-            v: 1,
-            fingerprint: fingerprint(filters),
-            id: page.at(-1)!.id,
-          })
-        : null;
-    return resultEnvelope(
-      page.map((row) => offerView(row as never)),
-      request.requestId,
-      limit,
-      nextCursor,
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 
@@ -1127,43 +1241,69 @@ export class SuppliersService {
         observedAt?: string;
       }
     >(query.cursor, fingerprint(filters));
-    const rows = await this.offerPageIds(
-      filters,
-      cursor,
-      (query.limit ?? 50) + 1,
-    );
-    const hasMore = rows.length > (query.limit ?? 50);
-    const ids = rows.slice(0, query.limit ?? 50).map((row) => row.id);
-    if (!ids.length)
-      return resultEnvelope([], request.requestId, query.limit ?? 50, null);
-    const loaded = await this.db.supplierOffer.findMany({
-      where: { id: { in: ids } },
-      include: {
-        supplier: true,
-        currentRevision: true,
-        currentMatchProposal: {
-          include: { proposedProduct: { include: { brand: true } } },
-        },
+    return this.db.$transaction(
+      async (tx) => {
+        const context = await readOfferContext(tx);
+        const rows = await this.offerPageIds(
+          tx,
+          context,
+          filters,
+          cursor,
+          (query.limit ?? 50) + 1,
+        );
+        const hasMore = rows.length > (query.limit ?? 50);
+        const ids = rows.slice(0, query.limit ?? 50).map((row) => row.id);
+        if (!ids.length)
+          return resultEnvelope([], request.requestId, query.limit ?? 50, null);
+        const loaded = await tx.supplierOffer.findMany({
+          where: { id: { in: ids } },
+          include: {
+            supplier: true,
+            currentRevision: true,
+            currentMatchProposal: {
+              include: { proposedProduct: { include: { brand: true } } },
+            },
+          },
+        });
+        const byId = new Map(loaded.map((row) => [row.id, row]));
+        const page = ids
+          .map((id) => byId.get(id))
+          .filter((row): row is NonNullable<typeof row> => Boolean(row));
+        if (page.length !== ids.length)
+          throw new StaffError('DEPENDENCY_UNAVAILABLE');
+        const native = await projectOfferRevisions(
+          tx,
+          page.map((row) => row.currentRevisionId),
+          context,
+        );
+        const lastSort = rows[ids.length - 1];
+        const nextCursor =
+          hasMore && lastSort
+            ? encodeCursor({
+                v: 1,
+                fingerprint: fingerprint(filters),
+                ...lastSort,
+              })
+            : null;
+        return resultEnvelope(
+          page.map((row) =>
+            offerView(
+              row as never,
+              requireOfferProjection(native, row.currentRevisionId),
+            ),
+          ),
+          request.requestId,
+          query.limit ?? 50,
+          nextCursor,
+        );
       },
-    });
-    const byId = new Map(loaded.map((row) => [row.id, row]));
-    const page = ids
-      .map((id) => byId.get(id))
-      .filter((row): row is NonNullable<typeof row> => Boolean(row));
-    const lastSort = rows[ids.length - 1];
-    const nextCursor =
-      hasMore && lastSort
-        ? encodeCursor({ v: 1, fingerprint: fingerprint(filters), ...lastSort })
-        : null;
-    return resultEnvelope(
-      page.map((row) => offerView(row as never)),
-      request.requestId,
-      query.limit ?? 50,
-      nextCursor,
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 
   private async offerPageIds(
+    tx: Tx,
+    context: OfferReadContext,
     filters: Record<string, string | null>,
     cursor:
       | (Cursor & {
@@ -1193,13 +1333,7 @@ export class SuppliersService {
       );
     if (filters.currency)
       conditions.push(PrismaRuntime.sql`r.currency = ${filters.currency}`);
-    const freshnessDays = configuredFreshnessDays();
-    const freshnessSql = PrismaRuntime.sql`CASE
-      WHEN r.expires_at IS NOT NULL AND r.expires_at <= clock_timestamp() THEN 'STALE'
-      WHEN r.expires_at IS NOT NULL THEN 'CURRENT'
-      WHEN ${freshnessDays}::integer IS NULL THEN 'UNKNOWN'
-      WHEN COALESCE(r.source_observed_at,r.recorded_at) + make_interval(days => ${freshnessDays}::integer) <= clock_timestamp() THEN 'STALE'
-      ELSE 'CURRENT' END`;
+    const freshnessSql = offerFreshnessSql(context);
     if (filters.freshness)
       conditions.push(
         PrismaRuntime.sql`(${freshnessSql}) = ${filters.freshness}`,
@@ -1262,7 +1396,7 @@ export class SuppliersService {
         );
       }
     }
-    const rows = await this.db.$queryRaw<
+    const rows = await tx.$queryRaw<
       Array<{
         id: string;
         currency: string | null;
@@ -1302,7 +1436,10 @@ export class SuppliersService {
 
   async getSupplierOffer(request: StaffRequest, offerId: string) {
     this.require(request, 'suppliers.offers.read', 'suppliers.read');
-    return this.getSupplierOfferInTransaction(this.db, request, offerId);
+    return this.db.$transaction(
+      (tx) => this.getSupplierOfferInTransaction(tx, request, offerId),
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async getSupplierOfferInTransaction(
@@ -1321,7 +1458,19 @@ export class SuppliersService {
       },
     });
     if (!row) throw new StaffError('NOT_FOUND');
-    return resultEnvelope(offerView(row as never), request.requestId);
+    const context = await readOfferContext(tx);
+    const native = await projectOfferRevisions(
+      tx,
+      [row.currentRevisionId],
+      context,
+    );
+    return resultEnvelope(
+      offerView(
+        row as never,
+        requireOfferProjection(native, row.currentRevisionId),
+      ),
+      request.requestId,
+    );
   }
 
   async createSupplierOffer(
@@ -1341,6 +1490,42 @@ export class SuppliersService {
       (tx, actorId) =>
         this.createSupplierOfferInTransaction(tx, request, actorId, input),
     );
+  }
+
+  private async insertOfferRevision(
+    tx: Tx,
+    revisionId: string,
+    offerId: string,
+    revisionNo: number,
+    normalized: ReturnType<typeof offerInput>,
+    actorId: string,
+  ) {
+    // Write a single immutable snapshot. Bind exact timestamp strings to
+    // timestamptz rather than crossing Prisma/JS Date's millisecond boundary.
+    // Let PostgreSQL retain the frozen timestamptz(6) precision and keep the
+    // existing recorded_at/created_at database defaults.
+    const inserted = await tx.$executeRaw`
+      INSERT INTO supplier_offer_revision (
+        id, offer_id, revision_no, supplier_part_number, offer_name,
+        source_brand_text, brand_id, manufacturer_name, original_part_number,
+        modification, modification_evidence, purchase_cost, currency,
+        source_vat_text, availability_text, lead_time_text, source_observed_at,
+        expires_at, source_url, origin, recorded_by_staff_user_id
+      ) VALUES (
+        ${revisionId}::uuid, ${offerId}::uuid, ${revisionNo}::integer,
+        ${normalized.supplierPartNumber}, ${normalized.offerName},
+        ${normalized.sourceBrandText}, ${normalized.brandId ?? null}::uuid,
+        ${normalized.manufacturerName}, ${normalized.originalPartNumber},
+        ${normalized.modification}, ${normalized.modificationEvidence},
+        ${normalized.purchaseCost}::numeric, ${normalized.currency},
+        ${normalized.sourceVatText}, ${normalized.availabilityText},
+        ${normalized.leadTimeText},
+        ${offerTimestampParameter(normalized.sourceObservedAt)}::timestamptz,
+        ${offerTimestampParameter(normalized.expiresAt)}::timestamptz,
+        ${normalized.sourceUrl}, ${normalized.origin}, ${actorId}::uuid
+      )
+    `;
+    if (inserted !== 1) throw new StaffError('DEPENDENCY_UNAVAILABLE');
   }
 
   async createSupplierOfferInTransaction(
@@ -1370,15 +1555,14 @@ export class SuppliersService {
         updatedByStaffUserId: actorId,
       },
     });
-    await tx.supplierOfferRevision.create({
-      data: {
-        id: revisionId,
-        offerId,
-        revisionNo: 1,
-        ...normalized,
-        recordedByStaffUserId: actorId,
-      },
-    });
+    await this.insertOfferRevision(
+      tx,
+      revisionId,
+      offerId,
+      1,
+      normalized,
+      actorId,
+    );
     await this.audit(
       tx,
       request,
@@ -1459,15 +1643,54 @@ export class SuppliersService {
     const revisionNo =
       (await tx.supplierOfferRevision.count({ where: { offerId } })) + 1;
     const revisionId = randomUUID();
-    await tx.supplierOfferRevision.create({
-      data: {
-        id: revisionId,
-        offerId,
-        revisionNo,
-        ...normalized,
-        recordedByStaffUserId: actorId,
-      },
-    });
+    await this.insertOfferRevision(
+      tx,
+      revisionId,
+      offerId,
+      revisionNo,
+      normalized,
+      actorId,
+    );
+    // Compare the actual immutable rows in PostgreSQL, not the DTO or a JS
+    // projection (Decimal, timestamptz(6), null and text must stay exact).
+    const [changes] = await tx.$queryRaw<
+      { changedFieldNames: (typeof ALLOWED_OFFER_FIELDS)[number][] }[]
+    >`
+      SELECT ARRAY(
+        SELECT field.name FROM (VALUES
+          ('supplierPartNumber', old_revision.supplier_part_number COLLATE "C" IS DISTINCT FROM new_revision.supplier_part_number COLLATE "C"),
+          ('offerName', old_revision.offer_name COLLATE "C" IS DISTINCT FROM new_revision.offer_name COLLATE "C"),
+          ('sourceBrandText', old_revision.source_brand_text COLLATE "C" IS DISTINCT FROM new_revision.source_brand_text COLLATE "C"),
+          ('brandId', old_revision.brand_id IS DISTINCT FROM new_revision.brand_id),
+          ('manufacturerName', old_revision.manufacturer_name COLLATE "C" IS DISTINCT FROM new_revision.manufacturer_name COLLATE "C"),
+          ('originalPartNumber', old_revision.original_part_number COLLATE "C" IS DISTINCT FROM new_revision.original_part_number COLLATE "C"),
+          ('modification', old_revision.modification COLLATE "C" IS DISTINCT FROM new_revision.modification COLLATE "C"),
+          ('modificationEvidence', old_revision.modification_evidence COLLATE "C" IS DISTINCT FROM new_revision.modification_evidence COLLATE "C"),
+          ('purchaseCost', old_revision.purchase_cost IS DISTINCT FROM new_revision.purchase_cost),
+          ('currency', old_revision.currency COLLATE "C" IS DISTINCT FROM new_revision.currency COLLATE "C"),
+          ('sourceVatText', old_revision.source_vat_text COLLATE "C" IS DISTINCT FROM new_revision.source_vat_text COLLATE "C"),
+          ('availabilityText', old_revision.availability_text COLLATE "C" IS DISTINCT FROM new_revision.availability_text COLLATE "C"),
+          ('leadTimeText', old_revision.lead_time_text COLLATE "C" IS DISTINCT FROM new_revision.lead_time_text COLLATE "C"),
+          ('sourceObservedAt', old_revision.source_observed_at IS DISTINCT FROM new_revision.source_observed_at),
+          ('expiresAt', old_revision.expires_at IS DISTINCT FROM new_revision.expires_at),
+          ('sourceUrl', old_revision.source_url COLLATE "C" IS DISTINCT FROM new_revision.source_url COLLATE "C")
+        ) AS field(name, changed)
+        WHERE field.changed ORDER BY field.name COLLATE "C"
+      ) AS "changedFieldNames"
+      FROM supplier_offer_revision old_revision
+      JOIN supplier_offer_revision new_revision
+        ON new_revision.offer_id = old_revision.offer_id
+      WHERE old_revision.id = ${current.currentRevisionId}::uuid
+        AND new_revision.id = ${revisionId}::uuid
+        AND old_revision.offer_id = ${offerId}::uuid
+    `;
+    if (
+      !changes ||
+      changes.changedFieldNames.some(
+        (field) => !ALLOWED_OFFER_FIELDS.includes(field),
+      )
+    )
+      throw new StaffError('AUDIT_UNAVAILABLE');
     const version = current.version + 1;
     await tx.supplierOffer.update({
       where: { id: offerId },
@@ -1491,7 +1714,7 @@ export class SuppliersService {
         revisionId,
         actorId,
         version,
-        changedFieldNames: [...ALLOWED_OFFER_FIELDS].sort(),
+        changedFieldNames: changes.changedFieldNames,
       },
     );
     return {
@@ -1575,41 +1798,53 @@ export class SuppliersService {
     query: SupplierListQueryDto,
   ) {
     this.require(request, 'suppliers.offers.read', 'suppliers.read');
-    if (
-      !(await this.db.supplierOffer.findUnique({
-        where: { id: offerId },
-        select: { id: true },
-      }))
-    )
-      throw new StaffError('NOT_FOUND');
-    const limit = query.limit ?? 50;
-    const filters = { offerId };
-    const cursor = decodeCursor<Cursor & { revisionNo: number }>(
-      query.cursor,
-      fingerprint(filters),
-    );
-    const rows = await this.db.supplierOfferRevision.findMany({
-      where: {
-        offerId,
-        ...(cursor ? { revisionNo: { lt: cursor.revisionNo } } : {}),
+    return this.db.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.supplierOffer.findUnique({
+            where: { id: offerId },
+            select: { id: true },
+          }))
+        )
+          throw new StaffError('NOT_FOUND');
+        const limit = query.limit ?? 50;
+        const filters = { offerId };
+        const cursor = decodeCursor<Cursor & { revisionNo: number }>(
+          query.cursor,
+          fingerprint(filters),
+        );
+        const rows = await tx.supplierOfferRevision.findMany({
+          where: {
+            offerId,
+            ...(cursor ? { revisionNo: { lt: cursor.revisionNo } } : {}),
+          },
+          orderBy: { revisionNo: 'desc' },
+          take: limit + 1,
+        });
+        const page = rows.slice(0, limit);
+        const native = await projectOfferRevisions(
+          tx,
+          page.map((row) => row.id),
+          null,
+        );
+        const nextCursor =
+          rows.length > limit && page.length
+            ? encodeCursor({
+                v: 1,
+                fingerprint: fingerprint(filters),
+                revisionNo: page.at(-1)!.revisionNo,
+              })
+            : null;
+        return resultEnvelope(
+          page.map((row) =>
+            offerRevision(row as never, requireOfferProjection(native, row.id)),
+          ),
+          request.requestId,
+          limit,
+          nextCursor,
+        );
       },
-      orderBy: { revisionNo: 'desc' },
-      take: limit + 1,
-    });
-    const page = rows.slice(0, limit);
-    const nextCursor =
-      rows.length > limit && page.length
-        ? encodeCursor({
-            v: 1,
-            fingerprint: fingerprint(filters),
-            revisionNo: page.at(-1)!.revisionNo,
-          })
-        : null;
-    return resultEnvelope(
-      page.map((row) => offerRevision(row as never)),
-      request.requestId,
-      limit,
-      nextCursor,
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 

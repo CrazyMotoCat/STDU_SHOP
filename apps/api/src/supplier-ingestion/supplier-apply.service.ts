@@ -106,28 +106,122 @@ function text(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   return value instanceof Date ? value.toISOString() : String(value);
 }
-function comparison(row: IngestionRow, current: SupplierOfferRevision) {
+type NativeRevisionDates = {
+  sourceObservedAt: string | null;
+  expiresAt: string | null;
+  representable: boolean;
+};
+
+async function nativeRevisionDates(
+  tx: IngestionTx,
+  revisionId: string,
+  proposedObservedAt: string | null = null,
+) {
+  // Compare and carry the stored instants, not the lexical spelling of the
+  // source ISO timestamp or a JavaScript Date rounded to milliseconds.
+  // Immutable source text remains available for review; PostgreSQL retains
+  // microseconds. Preserve existing millisecond display where exact.
+  const [dates] = await tx.$queryRaw<
+    (NativeRevisionDates & { same: boolean; valid: boolean })[]
+  >`
+    WITH input AS (SELECT ${proposedObservedAt}::text AS observation),
+    checked AS (
+      SELECT observation,
+             observation IS NULL OR pg_input_is_valid(observation, 'timestamptz') AS valid
+      FROM input
+    ),
+    parsed AS (
+      SELECT valid, (CASE WHEN valid THEN observation END)::timestamptz AS proposed
+      FROM checked
+    ),
+    stored AS (
+      SELECT source_observed_at, expires_at,
+             source_observed_at IS NULL OR (
+               isfinite(source_observed_at) AND source_observed_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+               AND source_observed_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+             ) AS source_ok,
+             expires_at IS NULL OR (
+               isfinite(expires_at) AND expires_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+               AND expires_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+             ) AS expiry_ok
+      FROM supplier_offer_revision WHERE id = ${revisionId}::uuid
+    )
+    SELECT CASE
+      WHEN NOT source_ok THEN NULL
+      WHEN source_observed_at = date_trunc('milliseconds', source_observed_at)
+      THEN to_char(source_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      ELSE to_char(source_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+    END AS "sourceObservedAt",
+    CASE
+      WHEN NOT expiry_ok THEN NULL
+      WHEN expires_at = date_trunc('milliseconds', expires_at)
+      THEN to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+      ELSE to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+    END AS "expiresAt",
+    source_observed_at IS NOT DISTINCT FROM proposed AS same,
+    valid AND (proposed IS NULL OR (
+      isfinite(proposed) AND proposed >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+      AND proposed < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+    )) AS valid,
+    source_ok AND expiry_ok AS representable
+    FROM stored CROSS JOIN parsed
+  `;
+  if (!dates) throw new StaffError('DEPENDENCY_UNAVAILABLE');
+  return dates;
+}
+
+async function comparison(
+  tx: IngestionTx,
+  row: IngestionRow,
+  current: SupplierOfferRevision,
+) {
   const normalized = facts(row.normalized);
-  return [...identityFields, ...economicFields].map(([sourceField, field]) => {
-    const before = text(current[field]);
-    const proposed =
-      field === 'currency' && normalized.purchase_cost == null
-        ? null
-        : text(normalized[sourceField]);
-    return {
-      field,
-      current: before,
-      proposed,
-      state:
-        proposed === null
-          ? 'MISSING'
-          : before === null
-            ? 'NEW'
-            : before === proposed
-              ? 'UNCHANGED'
-              : 'CHANGED',
-    };
-  });
+  const observed = normalized.source_observed_at;
+  // The extraction boundary requires a nonempty explicit-zone date string.
+  // Also fail closed on invalid native calendar values, rather than casting
+  // an old/corrupt candidate and turning its preview into a database error.
+  const validSource =
+    observed == null ||
+    (typeof observed === 'string' &&
+      /(?:Z|[+-]\d\d:\d\d)$/.test(observed) &&
+      Number.isFinite(Date.parse(observed)));
+  const dates = await nativeRevisionDates(
+    tx,
+    current.id,
+    validSource ? text(observed) : null,
+  );
+  const invalidObservation =
+    !validSource || !dates.valid || !dates.representable;
+  const fields = [...identityFields, ...economicFields].map(
+    ([sourceField, field]) => {
+      const before =
+        field === 'sourceObservedAt'
+          ? dates.sourceObservedAt
+          : text(current[field]);
+      const proposed =
+        field === 'currency' && normalized.purchase_cost == null
+          ? null
+          : text(normalized[sourceField]);
+      return {
+        field,
+        current: before,
+        proposed,
+        state:
+          proposed === null
+            ? 'MISSING'
+            : before === null
+              ? 'NEW'
+              : (
+                    field === 'sourceObservedAt'
+                      ? dates.same
+                      : before === proposed
+                  )
+                ? 'UNCHANGED'
+                : 'CHANGED',
+      };
+    },
+  );
+  return { fields, dates, invalidObservation };
 }
 function identityMatches(row: IngestionRow, current: SupplierOfferRevision) {
   const normalized = facts(row.normalized);
@@ -144,10 +238,16 @@ function identityMatches(row: IngestionRow, current: SupplierOfferRevision) {
   );
 }
 
-export function copyRevision(
+export async function copyRevision(
+  tx: IngestionTx,
   current: SupplierOfferRevision,
   expectedVersion: number,
-): ReviseSupplierOfferDto {
+  nativeDates?: NativeRevisionDates,
+): Promise<ReviseSupplierOfferDto> {
+  const dates = nativeDates ?? (await nativeRevisionDates(tx, current.id));
+  // Do not turn a non-RFC3339 UTC year or infinite historical instant into
+  // a different era, a guessed year, or a cleared timestamp.
+  if (!dates.representable) throw new StaffError('INVALID_STATE_TRANSITION');
   return {
     expectedVersion: expectedVersion,
     supplierPartNumber: current.supplierPartNumber,
@@ -163,8 +263,8 @@ export function copyRevision(
     sourceVatText: current.sourceVatText,
     availabilityText: current.availabilityText,
     leadTimeText: current.leadTimeText,
-    sourceObservedAt: current.sourceObservedAt?.toISOString() ?? null,
-    expiresAt: current.expiresAt?.toISOString() ?? null,
+    sourceObservedAt: dates.sourceObservedAt,
+    expiresAt: dates.expiresAt,
     sourceUrl: current.sourceUrl,
   };
 }
@@ -316,7 +416,12 @@ export class SupplierApplyService {
       normalized.currency !== offer.currentRevision.currency
     )
       blockedReason = 'CURRENCY_MISMATCH';
-    const fields = comparison(row, offer.currentRevision);
+    const { fields, dates, invalidObservation } = await comparison(
+      tx,
+      row,
+      offer.currentRevision,
+    );
+    if (invalidObservation) blockedReason ??= 'INVALID_CANDIDATE';
     if (
       legacy &&
       !blockedReason &&
@@ -363,6 +468,7 @@ export class SupplierApplyService {
       decisions,
       application,
       fields,
+      dates,
       blockedReason,
     };
   }
@@ -449,7 +555,12 @@ export class SupplierApplyService {
   ) {
     const context = await this.context(tx, rowId, input.offerId, false);
     const { currentRevision } = context.offer;
-    const revision = copyRevision(currentRevision, input.expectedOfferVersion);
+    const revision = await copyRevision(
+      tx,
+      currentRevision,
+      input.expectedOfferVersion,
+      context.dates,
+    );
     const normalized = facts(context.row.normalized);
     const edits = readEdits(input.edits);
     const now = Date.now();
@@ -841,7 +952,12 @@ export class SupplierApplyService {
           throw new StaffError('INVALID_STATE_TRANSITION');
         const current = context.offer.currentRevision;
         const normalized = facts(context.row.normalized);
-        const revision = copyRevision(current, input.expectedOfferVersion);
+        const revision = await copyRevision(
+          tx,
+          current,
+          input.expectedOfferVersion,
+          context.dates,
+        );
         for (const [sourceField, field] of economicFields) {
           // Currency without an explicit price is not a price update.
           if (field === 'currency' && normalized.purchase_cost == null)

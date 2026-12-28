@@ -19,6 +19,7 @@ import { createApiApp } from '../src/app.factory.js';
 import { IdentityCrypto } from '../src/identity/crypto.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import { SuppliersService } from '../src/suppliers/suppliers.service.js';
+import { offerFreshnessSql } from '../src/suppliers/offer-read-projection.js';
 
 type JsonRecord = Record<string, unknown>;
 type ApiResult = { status: number; body: JsonRecord; headers: Headers };
@@ -2265,6 +2266,646 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
       decisionLock.release();
       await decisionLock.done;
     }
+  });
+
+  it('B06: offer revision audit reports only actual persisted changes, including empty and native numeric/time/null differences', async () => {
+    const supplier = await makeSupplier(`B06 audit ${randomUUID()}`);
+    const { brandId } = await makeCategoryAndBrand();
+    const original = {
+      supplierPartNumber: 'SKU original',
+      offerName: 'Café',
+      sourceBrandText: 'Brand source',
+      brandId,
+      manufacturerName: 'Northwind Devices',
+      originalPartNumber: 'B06-PART',
+      modification: null,
+      modificationEvidence: 'CONFIRMED_NONE',
+      purchaseCost: '99999999999999999999999.12345678901234567891',
+      currency: 'RUB',
+      sourceVatText: null,
+      availabilityText: 'Available',
+      leadTimeText: null,
+      sourceObservedAt: '2026-12-27T15:00:00.123Z',
+      expiresAt: null,
+      sourceUrl: 'https://example.com/b06-restricted-original',
+    };
+    const created = await actor.agent.write(
+      'POST',
+      '/v1/staff/supplier-offers',
+      {
+        supplierId: supplier.id,
+        ...original,
+      },
+    );
+    expect(created.status).toBe(201);
+    const offerId = String(payload(created).id);
+    const path = `/v1/staff/supplier-offers/${offerId}`;
+    const priorRevisions = new Map<string, string>();
+    const expectedNames = new Map<string, string[]>();
+    const savedAudit = new Map<string, unknown>();
+    const revisionSnapshot = async (id: string) => {
+      const rows = await migrationDb!.$queryRaw<{ snapshot: string }[]>`
+        SELECT to_jsonb(r)::text AS snapshot FROM supplier_offer_revision r
+        WHERE r.id=${id}::uuid AND r.offer_id=${offerId}::uuid
+      `;
+      expect(rows).toHaveLength(1);
+      return rows[0]!.snapshot;
+    };
+    priorRevisions.set(
+      String(payload(created).revisionId),
+      await revisionSnapshot(String(payload(created).revisionId)),
+    );
+    let version = 1;
+    const revise = async (
+      fields: Record<string, unknown>,
+      names: string[],
+      key?: string,
+    ) => {
+      const result = await actor.agent.write(
+        'PATCH',
+        path,
+        { expectedVersion: version, ...fields },
+        key,
+      );
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      version++;
+      const receipt = payload(result);
+      const revisionId = String(receipt.revisionId);
+      expect(receipt).toEqual({ id: offerId, revisionId, version });
+      expect(priorRevisions.has(revisionId)).toBe(false);
+      expectedNames.set(revisionId, names);
+      priorRevisions.set(revisionId, await revisionSnapshot(revisionId));
+      const rows = await migrationDb!.auditEvent.findMany({
+        where: {
+          entityType: 'SupplierOffer',
+          entityId: offerId,
+          action: 'supplier_offer.revised',
+        },
+      });
+      expect(rows).toHaveLength(expectedNames.size);
+      const event = rows.find(
+        (row) => record(row.changes).revisionId === revisionId,
+      );
+      expect(event).toBeDefined();
+      expect(event!.changes).toEqual({
+        supplierId: supplier.id,
+        offerId,
+        revisionId,
+        actorId: actor.id,
+        version,
+        changedFieldNames: names,
+      });
+      for (const row of rows) {
+        if (savedAudit.has(row.id))
+          expect(row.changes).toEqual(savedAudit.get(row.id));
+        else savedAudit.set(row.id, row.changes);
+      }
+      return result;
+    };
+
+    const priceOnly = {
+      ...original,
+      purchaseCost: '99999999999999999999999.12345678901234567892',
+    };
+    const key = `b06-replay-${randomUUID()}`;
+    const priceReceipt = await revise(priceOnly, ['purchaseCost'], key);
+    // Same exact instant via a different explicit offset, and the same NFC text
+    // via decomposed characters and outer spaces. Every actual stored value is unchanged.
+    const equivalent = {
+      ...priceOnly,
+      offerName: ' Cafe\u0301 ',
+      sourceObservedAt: '2026-12-28T01:00:00.123+10:00',
+    };
+    await revise(equivalent, []);
+    const partial = {
+      ...equivalent,
+      purchaseCost: null,
+      currency: null,
+      sourceVatText: 'Source VAT',
+      availabilityText: null,
+      expiresAt: '2026-12-29T15:00:00.123Z',
+    };
+    await revise(partial, [
+      'availabilityText',
+      'currency',
+      'expiresAt',
+      'purchaseCost',
+      'sourceVatText',
+    ]);
+    const everyField = {
+      supplierPartNumber: null,
+      offerName: 'New offer name',
+      sourceBrandText: null,
+      brandId: null,
+      manufacturerName: null,
+      originalPartNumber: 'B06-NEW',
+      modification: 'New variant',
+      modificationEvidence: 'SPECIFIED',
+      purchaseCost: '10.0000000000000000001',
+      currency: 'EUR',
+      sourceVatText: null,
+      availabilityText: 'New available',
+      leadTimeText: 'Next week',
+      sourceObservedAt: '2026-12-28T15:00:00.123Z',
+      expiresAt: null,
+      sourceUrl: null,
+    };
+    await revise(everyField, Object.keys(everyField).sort());
+
+    // A replay of the earlier accepted command must reuse its receipt and must
+    // not append another snapshot/event, even after later revisions advanced it.
+    const replay = await actor.agent.write(
+      'PATCH',
+      path,
+      { expectedVersion: 1, ...priceOnly },
+      key,
+    );
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual(priceReceipt.body);
+    const root = await migrationDb!.supplierOffer.findUniqueOrThrow({
+      where: { id: offerId },
+    });
+    expect(root.version).toBe(5);
+    expect(root.currentRevisionId).toBe([...priorRevisions.keys()].at(-1));
+    expect(
+      await migrationDb!.supplierOfferRevision.count({ where: { offerId } }),
+    ).toBe(5);
+    for (const [id, snapshot] of priorRevisions)
+      expect(await revisionSnapshot(id)).toBe(snapshot);
+    const allEvents = await migrationDb!.auditEvent.findMany({
+      where: {
+        entityType: 'SupplierOffer',
+        entityId: offerId,
+        action: 'supplier_offer.revised',
+      },
+    });
+    expect(allEvents).toHaveLength(4);
+    for (const event of allEvents)
+      expect(event.changes).toEqual(savedAudit.get(event.id));
+    const audit = await actor.agent.request('GET', `${path}/audit`);
+    expect(audit.status).toBe(200);
+    const projected = (audit.body.data as JsonRecord[]).filter(
+      (row) => row.action === 'supplier_offer.revised',
+    );
+    expect(projected).toHaveLength(4);
+    for (const row of projected)
+      expect(row.changedFieldNames).toEqual(
+        record(savedAudit.get(String(row.id))).changedFieldNames,
+      );
+    expect(JSON.stringify(projected)).not.toContain('b06-restricted-original');
+    expect(JSON.stringify(projected)).not.toContain(priceOnly.purchaseCost);
+  });
+
+  it('B05 shared writer: exact native source/expiry microseconds survive creation, equivalent offsets and unrelated offer revision', async () => {
+    const supplier = await makeSupplier(`B05 native writer ${randomUUID()}`);
+    const original = {
+      brandId: null,
+      manufacturerName: 'Northwind',
+      originalPartNumber: 'B05-NATIVE-WRITER',
+      modification: null,
+      modificationEvidence: 'CONFIRMED_NONE',
+      purchaseCost: '10.1234567890123456789',
+      currency: 'RUB',
+      sourceObservedAt: '2026-12-28T01:00:00.123456+10:00',
+      expiresAt: '2026-12-29T15:00:00.654321Z',
+    };
+    const created = await actor.agent.write(
+      'POST',
+      '/v1/staff/supplier-offers',
+      { supplierId: supplier.id, ...original },
+    );
+    expect(created.status).toBe(201);
+    const offerId = String(payload(created).id);
+    const path = `/v1/staff/supplier-offers/${offerId}`;
+    const nativeDates = async (revisionId: string) => {
+      const rows = await migrationDb!.$queryRaw<
+        { source: string | null; expiry: string | null }[]
+      >`
+        SELECT to_char(source_observed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS source,
+               to_char(expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expiry
+        FROM supplier_offer_revision WHERE id=${revisionId}::uuid AND offer_id=${offerId}::uuid
+      `;
+      expect(rows).toHaveLength(1);
+      return rows[0]!;
+    };
+    const createdId = String(payload(created).revisionId);
+    const initial = {
+      source: '2026-12-27T15:00:00.123456Z',
+      expiry: '2026-12-29T15:00:00.654321Z',
+    };
+    expect(await nativeDates(createdId)).toEqual(initial);
+    const revise = async (
+      expectedVersion: number,
+      fields: Record<string, unknown>,
+      expectedNames: string[],
+    ) => {
+      const result = await actor.agent.write('PATCH', path, {
+        expectedVersion,
+        ...fields,
+      });
+      expect(result.status, JSON.stringify(result.body)).toBe(200);
+      const id = String(payload(result).revisionId);
+      const rows = await migrationDb!.auditEvent.findMany({
+        where: {
+          entityId: offerId,
+          entityType: 'SupplierOffer',
+          action: 'supplier_offer.revised',
+        },
+      });
+      const event = rows.find((row) => record(row.changes).revisionId === id);
+      expect(record(event?.changes).changedFieldNames).toEqual(expectedNames);
+      return id;
+    };
+    const sameInstants = {
+      ...original,
+      sourceObservedAt: initial.source,
+      expiresAt: '2026-12-30T01:00:00.654321+10:00',
+    };
+    const noOp = await revise(1, sameInstants, []);
+    expect(await nativeDates(noOp)).toEqual(initial);
+    const priceOnly = {
+      ...sameInstants,
+      purchaseCost: '10.123456789012345679',
+    };
+    const priceId = await revise(2, priceOnly, ['purchaseCost']);
+    expect(await nativeDates(priceId)).toEqual(initial);
+    const timeOnly = {
+      ...priceOnly,
+      sourceObservedAt: '2026-12-27T15:00:00.123457Z',
+      expiresAt: null,
+    };
+    const timeId = await revise(3, timeOnly, ['expiresAt', 'sourceObservedAt']);
+    expect(await nativeDates(timeId)).toEqual({
+      source: '2026-12-27T15:00:00.123457Z',
+      expiry: null,
+    });
+    const legacy = {
+      ...timeOnly,
+      sourceObservedAt: '2026-12-27',
+      expiresAt: '2026-12-29T15:00:00.000001Z',
+    };
+    const legacyId = await revise(4, legacy, ['expiresAt', 'sourceObservedAt']);
+    expect(await nativeDates(legacyId)).toEqual({
+      source: '2026-12-27T00:00:00.000000Z',
+      expiry: '2026-12-29T15:00:00.000001Z',
+    });
+    const missing = { ...legacy, sourceObservedAt: null, expiresAt: null };
+    const missingId = await revise(5, missing, [
+      'expiresAt',
+      'sourceObservedAt',
+    ]);
+    expect(await nativeDates(missingId)).toEqual({
+      source: null,
+      expiry: null,
+    });
+    for (const invalid of [
+      '0001-01-01T00:00:00.000001+00:01',
+      '9999-12-31T23:59:59.999999-00:01',
+      '9999-12-31T23:59:59.9999995Z',
+    ]) {
+      const denied = await actor.agent.write('PATCH', path, {
+        expectedVersion: 6,
+        ...missing,
+        sourceObservedAt: invalid,
+      });
+      expect(denied.status).toBe(400);
+      expect(denied.body.code).toBe('VALIDATION_ERROR');
+      expect(
+        await migrationDb!.supplierOfferRevision.count({ where: { offerId } }),
+      ).toBe(6);
+    }
+    const representable = {
+      ...missing,
+      sourceObservedAt: '0001-01-01T00:00:00.000001Z',
+      expiresAt: '9999-12-31T23:59:59.999999Z',
+    };
+    const edgeId = await revise(6, representable, [
+      'expiresAt',
+      'sourceObservedAt',
+    ]);
+    expect(await nativeDates(edgeId)).toEqual({
+      source: representable.sourceObservedAt,
+      expiry: representable.expiresAt,
+    });
+
+    for (const id of [createdId, noOp, priceId])
+      expect(await nativeDates(id)).toEqual(initial);
+    expect(
+      await migrationDb!.supplierOfferRevision.count({ where: { offerId } }),
+    ).toBe(7);
+  });
+
+  it('supplier freshness read: native UTC exact revision dates and shared freshness in existing HTTP views', async () => {
+    const oldWindow = process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+    const nativeText = (value: string | null) =>
+      value === null ? null : value.replace(/(\.\d{3})000Z$/, '$1Z');
+    async function nativeRevision(id: string) {
+      const rows = await migrationDb!.$queryRaw<
+        {
+          id: string;
+          revisionNo: number;
+          sourceObservedAt: string | null;
+          expiresAt: string | null;
+          recordedAt: string;
+        }[]
+      >`
+        SELECT id::text AS id, revision_no AS "revisionNo",
+          to_char(source_observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "sourceObservedAt",
+          to_char(expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "expiresAt",
+          to_char(recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "recordedAt"
+        FROM supplier_offer_revision WHERE id=${id}::uuid
+      `;
+      expect(rows).toHaveLength(1);
+      const row = rows[0]!;
+      return {
+        ...row,
+        sourceObservedAt: nativeText(row.sourceObservedAt),
+        expiresAt: nativeText(row.expiresAt),
+        recordedAt: nativeText(row.recordedAt),
+      };
+    }
+    const revisionKeys = [
+      'id',
+      'revisionNo',
+      'supplierPartNumber',
+      'offerName',
+      'sourceBrandText',
+      'brandId',
+      'manufacturerName',
+      'originalPartNumber',
+      'modification',
+      'modificationEvidence',
+      'purchaseCost',
+      'currency',
+      'sourceVatText',
+      'availabilityText',
+      'leadTimeText',
+      'sourceObservedAt',
+      'expiresAt',
+      'sourceUrl',
+      'origin',
+      'recordedAt',
+      'recordedByStaffUserId',
+    ].sort();
+    const verifyRevision = (
+      actual: JsonRecord,
+      expected: Awaited<ReturnType<typeof nativeRevision>>,
+    ) => {
+      expect(Object.keys(actual).sort()).toEqual(revisionKeys);
+      for (const [k, v] of Object.entries(expected))
+        expect(actual[k], k).toBe(v);
+    };
+    try {
+      process.env.SUPPLIER_OFFER_FRESHNESS_DAYS = '1';
+      const [{ ms }] = await migrationDb!.$queryRaw<[{ ms: string }]>`
+        SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint::text AS ms
+      `;
+      const base = Number(ms);
+      const minute = 60_000;
+      const day = 86_400_000;
+      function instant(offset: number, fraction: string, zoneHours = 0) {
+        return new Date(base + offset + zoneHours * 3600000)
+          .toISOString()
+          .replace(/\.\d{3}Z$/, `.${fraction}${zoneHours ? '+10:00' : 'Z'}`);
+      }
+      const supplier = await makeSupplier(
+        'Native freshness read ' + randomUUID(),
+      );
+      const { brandId } = await makeCategoryAndBrand();
+      function body(
+        label: string,
+        sourceObservedAt: string | null,
+        expiresAt: string | null,
+        purchaseCost = '10',
+      ) {
+        return {
+          supplierId: supplier.id,
+          brandId,
+          manufacturerName: 'Synthetic freshness read',
+          originalPartNumber: `NATIVE-READ-${label}`,
+          modification: null,
+          modificationEvidence: 'CONFIRMED_NONE',
+          purchaseCost,
+          currency: 'RUB',
+          sourceObservedAt,
+          expiresAt,
+        };
+      }
+      const cases = [
+        {
+          label: 'explicit-current',
+          source: instant(-2 * day, '123456', 10),
+          expiry: instant(15 * minute, '123'),
+          expectedSource: instant(-2 * day, '123456'),
+          expectedExpiry: instant(15 * minute, '123'),
+          freshness: 'CURRENT',
+        },
+        {
+          label: 'explicit-stale',
+          source: instant(-minute, '654321'),
+          expiry: instant(-15 * minute, '654321', 10),
+          expectedSource: instant(-minute, '654321'),
+          expectedExpiry: instant(-15 * minute, '654321'),
+          freshness: 'STALE',
+        },
+        {
+          label: 'fallback-current',
+          source: instant(-day + 15 * minute, '000001'),
+          expiry: null,
+          expectedSource: instant(-day + 15 * minute, '000001'),
+          expectedExpiry: null,
+          freshness: 'CURRENT',
+        },
+        {
+          label: 'fallback-stale',
+          source: instant(-day - 15 * minute, '123'),
+          expiry: null,
+          expectedSource: instant(-day - 15 * minute, '123'),
+          expectedExpiry: null,
+          freshness: 'STALE',
+        },
+        {
+          label: 'undated',
+          source: null,
+          expiry: null,
+          expectedSource: null,
+          expectedExpiry: null,
+          freshness: 'CURRENT',
+        },
+      ];
+      const offers = new Map<
+        string,
+        {
+          id: string;
+          revision: Awaited<ReturnType<typeof nativeRevision>>;
+          freshness: string;
+        }
+      >();
+      for (const c of cases) {
+        const created = await actor.agent.write(
+          'POST',
+          '/v1/staff/supplier-offers',
+          body(c.label, c.source, c.expiry),
+        );
+        expect(created.status).toBe(201);
+        const receipt = payload(created);
+        const revision = await nativeRevision(String(receipt.revisionId));
+        expect(revision.sourceObservedAt).toBe(c.expectedSource);
+        expect(revision.expiresAt).toBe(c.expectedExpiry);
+        offers.set(c.label, {
+          id: String(receipt.id),
+          revision,
+          freshness: c.freshness,
+        });
+      }
+      async function list(path: string) {
+        const response = await actor.agent.request('GET', path);
+        expect(response.status).toBe(200);
+        expect(response.body.data).toBeInstanceOf(Array);
+        expect(record(response.body.meta).nextCursor).toBeNull();
+        return (response.body.data as JsonRecord[]).map(record);
+      }
+      const globalPath = `/v1/staff/supplier-offers?supplierId=${supplier.id}&sortBy=supplierName&limit=50`;
+      const nestedPath = `/v1/staff/suppliers/${supplier.id}/offers?limit=50`;
+      async function verifyPhase() {
+        const unfiltered = await list(globalPath);
+        const nested = await list(nestedPath);
+        const ids = [...offers.values()].map((o) => o.id).sort();
+        expect(unfiltered.map((o) => String(o.id)).sort()).toEqual(ids);
+        expect(nested.map((o) => String(o.id)).sort()).toEqual(ids);
+        for (const offer of offers.values()) {
+          const detail = await actor.agent.request(
+            'GET',
+            `/v1/staff/supplier-offers/${offer.id}`,
+          );
+          expect(detail.status).toBe(200);
+          const view = payload(detail);
+          verifyRevision(record(view.currentRevision), offer.revision);
+          expect(view.freshness).toBe(offer.freshness);
+          expect(unfiltered.find((o) => o.id === offer.id)).toEqual(view);
+          expect(nested.find((o) => o.id === offer.id)).toEqual(view);
+        }
+        for (const freshness of ['CURRENT', 'STALE', 'UNKNOWN']) {
+          const filtered = await list(`${globalPath}&freshness=${freshness}`);
+          expect(filtered.map((o) => String(o.id)).sort()).toEqual(
+            [...offers.values()]
+              .filter((o) => o.freshness === freshness)
+              .map((o) => o.id)
+              .sort(),
+          );
+          for (const result of filtered) {
+            expect(result.freshness).toBe(freshness);
+            expect(result).toEqual(unfiltered.find((o) => o.id === result.id));
+          }
+        }
+      }
+      await verifyPhase();
+      const edited = offers.get('explicit-current')!;
+      const previous = edited.revision;
+      const detail = await actor.agent.request(
+        'GET',
+        `/v1/staff/supplier-offers/${edited.id}`,
+      );
+      const roundtripSource = record(payload(detail).currentRevision)
+        .sourceObservedAt as string;
+      expect(roundtripSource).toBe(previous.sourceObservedAt);
+      const { supplierId: _supplier, ...changed } = body(
+        'explicit-current',
+        roundtripSource,
+        instant(-20 * minute, '234567'),
+        '11',
+      );
+      void _supplier;
+      const revised = await actor.agent.write(
+        'PATCH',
+        `/v1/staff/supplier-offers/${edited.id}`,
+        { expectedVersion: 1, ...changed },
+      );
+      expect(revised.status).toBe(200);
+      edited.revision = await nativeRevision(
+        String(payload(revised).revisionId),
+      );
+      expect(edited.revision.sourceObservedAt).toBe(previous.sourceObservedAt);
+      expect(edited.revision.expiresAt).toBe(instant(-20 * minute, '234567'));
+      expect(await nativeRevision(previous.id)).toEqual(previous);
+      edited.freshness = 'STALE';
+      await verifyPhase();
+      const historyPath = `/v1/staff/supplier-offers/${edited.id}/revisions?limit=50`;
+      const history = await list(historyPath);
+      expect(history.map((r) => r.id)).toEqual([
+        edited.revision.id,
+        previous.id,
+      ]);
+      verifyRevision(history[0]!, edited.revision);
+      verifyRevision(history[1]!, previous);
+      delete process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+      for (const offer of offers.values())
+        if (offer.revision.expiresAt === null) offer.freshness = 'UNKNOWN';
+      await verifyPhase();
+      for (const path of [
+        globalPath,
+        nestedPath,
+        `/v1/staff/supplier-offers/${edited.id}`,
+        historyPath,
+      ]) {
+        expect(
+          (await readerWithoutSupplierRead.agent.request('GET', path)).status,
+        ).toBe(403);
+      }
+      const edgeSource = '0001-01-01T00:00:00.000001Z';
+      const edgeExpiry = '9999-12-31T23:59:59.999999Z';
+      const edge = await actor.agent.write(
+        'POST',
+        '/v1/staff/supplier-offers',
+        body('edge', edgeSource, edgeExpiry),
+      );
+      expect(edge.status).toBe(201);
+      const edgeRevision = await nativeRevision(
+        String(payload(edge).revisionId),
+      );
+      expect(edgeRevision.sourceObservedAt).toBe(edgeSource);
+      expect(edgeRevision.expiresAt).toBe(edgeExpiry);
+      const edgeDetail = await actor.agent.request(
+        'GET',
+        `/v1/staff/supplier-offers/${String(payload(edge).id)}`,
+      );
+      expect(edgeDetail.status).toBe(200);
+      verifyRevision(record(payload(edgeDetail).currentRevision), edgeRevision);
+      expect(payload(edgeDetail).freshness).toBe('CURRENT');
+    } finally {
+      if (oldWindow === undefined)
+        delete process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+      else process.env.SUPPLIER_OFFER_FRESHNESS_DAYS = oldWindow;
+    }
+  }, 120_000);
+
+  it('supplier freshness read: shared native predicate has exact microsecond expiry and elapsed-window boundaries', async () => {
+    const asOf = '2026-12-28T15:00:00.123456Z';
+    const check = async (freshnessDays: number | null) => migrationDb!
+      .$queryRaw<{ label: string; freshness: string }[]>`
+      SELECT r.label, ${offerFreshnessSql({ asOf, freshnessDays })} AS freshness
+      FROM (VALUES
+        ('expiry-exact', ${asOf}::timestamptz, NULL::timestamptz, ${asOf}::timestamptz),
+        ('expiry-future', '2026-12-28T15:00:00.123457Z'::timestamptz, NULL::timestamptz, ${asOf}::timestamptz),
+        ('age-exact', NULL::timestamptz, '2026-12-27T15:00:00.123456Z'::timestamptz, ${asOf}::timestamptz),
+        ('age-future', NULL::timestamptz, '2026-12-27T15:00:00.123457Z'::timestamptz, ${asOf}::timestamptz),
+        ('recorded-exact', NULL::timestamptz, NULL::timestamptz, '2026-12-27T15:00:00.123456Z'::timestamptz)
+      ) AS r(label,expires_at,source_observed_at,recorded_at) ORDER BY r.label
+    `;
+    expect(await check(1)).toEqual([
+      { label: 'age-exact', freshness: 'STALE' },
+      { label: 'age-future', freshness: 'CURRENT' },
+      { label: 'expiry-exact', freshness: 'STALE' },
+      { label: 'expiry-future', freshness: 'CURRENT' },
+      { label: 'recorded-exact', freshness: 'STALE' },
+    ]);
+    expect(await check(null)).toEqual([
+      { label: 'age-exact', freshness: 'UNKNOWN' },
+      { label: 'age-future', freshness: 'UNKNOWN' },
+      { label: 'expiry-exact', freshness: 'STALE' },
+      { label: 'expiry-future', freshness: 'CURRENT' },
+      { label: 'recorded-exact', freshness: 'UNKNOWN' },
+    ]);
   });
 
   it('SUP-13/14: purchase-cost keyset pagination keeps currency groups separate and ordered', async () => {

@@ -420,7 +420,7 @@ export class SupplierReconciliationService {
         );
       }
     }
-    const revision = copyRevision(target, offer.version);
+    const revision = await copyRevision(tx, target, offer.version);
     const received =
       typeof n.source_observed_at === 'string'
         ? Date.parse(n.source_observed_at)
