@@ -1,11 +1,22 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { request, type Server } from 'node:http';
+import { request, type ClientRequest, type Server } from 'node:http';
 import { Readable } from 'node:stream';
 import { expect, it, vi } from 'vitest';
 import type { PrismaDatabase } from '../src/database/database.module.js';
 import { InquiryScanStreamServer } from '../src/inquiries/scan-stream.server.js';
 import { syntheticDatabase } from '../src/scan-worker/synthetic-profile.js';
 import type { PrivateFileStorage } from '../src/storage/private-file-storage.js';
+
+function waitForEvent<T>(event: Promise<T>, description: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Timed out waiting for ${description}`)),
+      1_500,
+    );
+  });
+  return Promise.race([event, timeout]).finally(() => clearTimeout(timer));
+}
 
 it('aborts the storage open and destroys a late scan stream without reading it after disconnect', async () => {
   vi.stubEnv('SEC_API_02_SYNTHETIC_SCAN_ENABLED', 'true');
@@ -61,6 +72,7 @@ it('aborts the storage open and destroys a late scan stream without reading it a
       this.push(null);
     },
   });
+  let client: ClientRequest | undefined;
   try {
     await listener.onApplicationBootstrap();
     // Observe the server-side close, not just the client socket, to make the race deterministic.
@@ -70,7 +82,7 @@ it('aborts the storage open and destroys a late scan stream without reading it a
         response.once('close', resolve),
       );
     });
-    const client = request({
+    client = request({
       host: '127.0.0.1',
       port: listener.port,
       method: 'POST',
@@ -83,18 +95,22 @@ it('aborts the storage open and destroys a late scan stream without reading it a
     });
     client.on('error', () => {});
     client.end();
-    const signal = await entered;
+    const signal = await waitForEvent(entered, 'storage open');
     client.destroy();
-    await closed;
+    await waitForEvent(closed, 'server response close');
     release(lateStream);
     await vi.waitFor(() => expect(lateStream.destroyed).toBe(true));
     expect(open).toHaveBeenCalledTimes(1);
     expect(reads).toBe(0);
     expect(signal?.aborted).toBe(true);
   } finally {
+    client?.destroy();
     release(lateStream);
     lateStream.destroy();
-    await listener.onApplicationShutdown();
-    vi.unstubAllEnvs();
+    try {
+      await listener.onApplicationShutdown();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   }
 });
