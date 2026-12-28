@@ -53,6 +53,16 @@ import type {
 type Tx = Prisma.TransactionClient;
 type JsonObject = Prisma.InputJsonObject;
 type SafeMutation = { status: number; body: Record<string, unknown> };
+type UploadPersistenceProof = {
+  inquiryId: string;
+  intentId: string;
+  documentId: string;
+  scope: string;
+  keyHash: Buffer;
+  requestHash: Buffer;
+  advisory: bigint;
+  detectedMime: string;
+};
 type SourceQuotaReservation = {
   ticketKey: string;
   scope: string;
@@ -236,6 +246,23 @@ function canonical(value: unknown): string {
 
 function digest(value: string) {
   return createHash('sha256').update(value, 'utf8').digest();
+}
+function uploadRequestHash(
+  path: string,
+  inquiryId: string,
+  intentId: string,
+  sizeBytes: number,
+  sha256: string,
+  detectedMime: string,
+) {
+  return digest(
+    canonical({
+      operationId: 'uploadInquirySourceDocument',
+      method: 'PUT',
+      path,
+      payload: { inquiryId, intentId, sizeBytes, sha256, detectedMime },
+    }),
+  );
 }
 function keyHash(value: string) {
   return sha256(value);
@@ -1528,6 +1555,7 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
       null;
     let resolvedInquiryId: string | null = null;
     let claimedForThisStream = false;
+    let persistence: UploadPersistenceProof | null = null;
     let failureStage = 'intent-state';
     let meter: UploadMeter | undefined;
     let idleTimer: NodeJS.Timeout | undefined;
@@ -1676,17 +1704,31 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
         failureStage = 'validate-extension';
         throw new StaffError('FILE_REJECTED');
       }
+      const scope = `upload:${inquiryId}:${intentId}`;
+      persistence = {
+        inquiryId,
+        intentId,
+        documentId: randomUUID(),
+        scope,
+        keyHash: hashedKey,
+        requestHash: uploadRequestHash(
+          request.path,
+          inquiryId,
+          intentId,
+          owned.stored.size,
+          owned.stored.sha256,
+          detected,
+        ),
+        advisory: lockId(scope, 'anonymous', key),
+        detectedMime: detected,
+      };
       failureStage = 'persist-document';
       const result = await this.finishUpload(
         request,
-        inquiryId,
-        intentId,
-        key,
         capabilityHash,
-        intent,
         owned,
-        detected,
         source,
+        persistence,
       );
       owned = null;
       return result;
@@ -1697,18 +1739,36 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
       }
       clearTimeout(idleTimer);
       clearTimeout(hardTimer);
-      if (owned)
+      // A failure after entering the document transaction does not prove
+      // rollback. An acknowledged error can follow a committed reference.
+      // Compensate only after a fresh, successful authoritative readback.
+      let settledAbsent = !persistence;
+      if (owned && persistence) {
+        const outcome = await this.reconcileFailedDocument(
+          request,
+          owned,
+          persistence,
+        );
+        settledAbsent = outcome === 'absent';
+        if (!settledAbsent)
+          this.logger.warn(
+            `Inquiry upload reconciliation requestId=${request.requestId} result=ORIGINAL_RETAINED_PRIVATE; outcome=${outcome}.`,
+          );
+      }
+      if (owned && settledAbsent)
         await this.removeOwnedUpload(request.requestId, failureStage, owned);
       const failure =
-        error instanceof StaffError
-          ? error
-          : error instanceof PrivateStorageUnavailableError
-            ? new StaffError('DEPENDENCY_UNAVAILABLE')
-            : new StaffError('FILE_REJECTED');
+        persistence && (!settledAbsent || !(error instanceof StaffError))
+          ? new StaffError('DEPENDENCY_UNAVAILABLE')
+          : error instanceof StaffError
+            ? error
+            : error instanceof PrivateStorageUnavailableError
+              ? new StaffError('DEPENDENCY_UNAVAILABLE')
+              : new StaffError('FILE_REJECTED');
       this.logger.warn(
         `Inquiry upload failed requestId=${request.requestId} stage=${failureStage} code=${failure.code}.`,
       );
-      if (claimedForThisStream && resolvedInquiryId)
+      if (claimedForThisStream && resolvedInquiryId && settledAbsent)
         await this.rejectIntent(
           request,
           resolvedInquiryId,
@@ -2791,38 +2851,21 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
 
   private async finishUpload(
     request: StaffRequest,
-    inquiryId: string,
-    intentId: string,
-    key: string,
     capabilityHash: Buffer,
-    intent: {
-      id: string;
-      state: string;
-      expectedSha256: Uint8Array | null;
-      declaredSizeBytes: bigint;
-      safeFilename: string;
-    },
     owned: OwnedStorageWrite,
-    detectedMime: string,
     source: string,
+    proof: UploadPersistenceProof,
   ) {
-    const scope = `upload:${inquiryId}:${intentId}`;
-    const kh = keyHash(key);
-    const requestHash = digest(
-      canonical({
-        operationId: 'uploadInquirySourceDocument',
-        method: 'PUT',
-        path: request.path,
-        payload: {
-          inquiryId,
-          intentId,
-          sizeBytes: owned.stored.size,
-          sha256: owned.stored.sha256,
-          detectedMime,
-        },
-      }),
-    );
-    const advisory = lockId(scope, 'anonymous', key);
+    const {
+      inquiryId,
+      intentId,
+      documentId,
+      scope,
+      keyHash: kh,
+      requestHash,
+      advisory,
+      detectedMime,
+    } = proof;
     const result = await this.db.$transaction(
       async (tx) => {
         await tx.$queryRaw`SELECT pg_advisory_xact_lock(${advisory})::text AS "lockAcquired"`;
@@ -2868,7 +2911,6 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
             ))
         )
           throw new StaffError('FILE_REJECTED');
-        const documentId = randomUUID();
         await tx.inquirySourceDocument.create({
           data: {
             id: documentId,
@@ -2923,6 +2965,187 @@ export class InquiriesService implements OnModuleInit, OnModuleDestroy {
         owned,
       );
     return result.result;
+  }
+
+  private async verifyOwnedQuarantineOriginal(owned: OwnedStorageWrite) {
+    const { key, sha256, size } = owned.stored;
+    if (
+      !/^[a-f0-9]{64}$/.test(key) ||
+      !/^[a-f0-9]{64}$/.test(sha256) ||
+      !Number.isSafeInteger(size) ||
+      size < 1
+    )
+      return false;
+    let stream: Readable | undefined;
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      // Existing private integrity reader verifies actual byte count and hash
+      // while streaming. This is not a scanner invocation or a public read.
+      stream = await this.storage.openInquiryQuarantineForScan(
+        key,
+        Buffer.from(sha256, 'hex'),
+        BigInt(size),
+      );
+      timer = setTimeout(
+        () =>
+          stream?.destroy(new Error('PRIVATE_STORAGE_VERIFICATION_TIMEOUT')),
+        10_000,
+      );
+      timer.unref();
+      for await (const chunk of stream) {
+        if (!Buffer.isBuffer(chunk)) return false;
+      }
+      return true;
+    } catch {
+      return false;
+    } finally {
+      if (timer) clearTimeout(timer);
+      stream?.destroy();
+    }
+  }
+
+  private async reconcileFailedDocument(
+    request: StaffRequest,
+    owned: OwnedStorageWrite,
+    proof: UploadPersistenceProof,
+  ): Promise<'referenced' | 'uncertain' | 'absent'> {
+    const {
+      inquiryId,
+      intentId,
+      documentId,
+      scope,
+      keyHash: kh,
+      requestHash,
+      advisory,
+      detectedMime,
+    } = proof;
+    try {
+      return await this.db.$transaction(
+        async (tx) => {
+          // Same ordering as claim/finalization: command advisory, inquiry,
+          // then its bound intent. No caller authorization is widened and
+          // this private compensation never returns another actor's data.
+          await tx.$queryRaw`SELECT pg_advisory_xact_lock(${advisory})::text AS "lockAcquired"`;
+          const root = await tx.$queryRaw<
+            { id: string }[]
+          >`SELECT id::text FROM inquiry WHERE id=${inquiryId}::uuid FOR UPDATE`;
+          const intentLock = await tx.$queryRaw<
+            { id: string }[]
+          >`SELECT id::text FROM inquiry_upload_intent WHERE id=${intentId}::uuid AND inquiry_id=${inquiryId}::uuid FOR UPDATE`;
+          if (root.length !== 1 || intentLock.length !== 1)
+            return 'uncertain' as const;
+          const intent = await tx.inquiryUploadIntent.findFirst({
+            where: { id: intentId, inquiryId },
+          });
+          if (!intent) return 'uncertain' as const;
+          // Neither an attempt ID nor its storage key may have a reference;
+          // mismatched/occupied descriptors are never safe to compensate.
+          const occupancy = () =>
+            tx.inquirySourceDocument.findMany({
+              where: {
+                OR: [{ id: documentId }, { storageKey: owned.stored.key }],
+              },
+            });
+          const occupied = await occupancy();
+          const byIntent = await tx.inquirySourceDocument.findUnique({
+            where: { uploadIntentId: intentId },
+          });
+          const prior = await this.findPublicCommand(tx, scope, kh);
+          const receiptMatches = (
+            receipt: NonNullable<typeof prior>,
+            size: number,
+            fingerprint: Buffer,
+            requestId?: string,
+          ) => {
+            const body = receipt.responseReceipt;
+            const data = body.data as Record<string, unknown> | undefined;
+            const meta = body.meta as Record<string, unknown> | undefined;
+            return (
+              receipt.httpStatus === 201 &&
+              Buffer.from(receipt.requestHash).equals(fingerprint) &&
+              data?.accepted === true &&
+              data?.sizeBytes === size &&
+              data?.securityState === 'QUARANTINED' &&
+              typeof meta?.requestId === 'string' &&
+              /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                meta.requestId,
+              ) &&
+              (requestId === undefined || meta.requestId === requestId)
+            );
+          };
+          if (occupied.length) {
+            const document = occupied[0];
+            const exact =
+              occupied.length === 1 &&
+              document?.id === documentId &&
+              document.inquiryId === inquiryId &&
+              document.uploadIntentId === intentId &&
+              document.storageKey === owned.stored.key &&
+              Buffer.from(document.sha256).toString('hex') ===
+                owned.stored.sha256 &&
+              document.sizeBytes === BigInt(owned.stored.size) &&
+              document.detectedMimeType === detectedMime &&
+              byIntent?.id === documentId &&
+              intent.state === 'CONSUMED' &&
+              prior !== null &&
+              receiptMatches(
+                prior,
+                owned.stored.size,
+                requestHash,
+                request.requestId,
+              );
+            // Even a conflicting reference retains the private original.
+            // Neither exact nor ambiguous reference claims HTTP success.
+            return exact ? ('referenced' as const) : ('uncertain' as const);
+          }
+          if (
+            (byIntent &&
+              (byIntent.inquiryId !== inquiryId ||
+                intent.state !== 'CONSUMED' ||
+                byIntent.id === documentId ||
+                byIntent.storageKey === owned.stored.key)) ||
+            (!byIntent && (intent.state === 'CONSUMED' || prior !== null))
+          )
+            return 'uncertain' as const;
+          if (prior) {
+            // A concurrent/earlier successful replay may reference a *different*
+            // owned object. Check its actual durable fingerprint before
+            // cleaning our separately owned, unreferenced duplicate.
+            if (!byIntent) return 'uncertain' as const;
+            const size = Number(byIntent.sizeBytes);
+            if (
+              !Number.isSafeInteger(size) ||
+              !receiptMatches(
+                prior,
+                size,
+                uploadRequestHash(
+                  request.path,
+                  inquiryId,
+                  intentId,
+                  size,
+                  Buffer.from(byIntent.sha256).toString('hex'),
+                  byIntent.detectedMimeType,
+                ),
+              )
+            )
+              return 'uncertain' as const;
+          }
+          if (!(await this.verifyOwnedQuarantineOriginal(owned)))
+            return 'uncertain' as const;
+          // Recheck after storage I/O: a timed out/closed readback cannot
+          // authorize compensation. The exact random key/attempt ID belong
+          // only to this finished attempt, not a future retry's original.
+          if ((await occupancy()).length !== 0) return 'uncertain' as const;
+          return 'absent' as const;
+        },
+        { isolationLevel: 'ReadCommitted', maxWait: 5000, timeout: 15000 },
+      );
+    } catch {
+      // A failed/ambiguous recovery transaction is not evidence of absence.
+      // Do not touch the retained private bytes or reject a possibly
+      // committed intent; ordinary exact-key replay may recover later.
+      return 'uncertain';
+    }
   }
 
   private async rejectIntent(
