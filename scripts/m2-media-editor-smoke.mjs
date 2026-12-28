@@ -26,6 +26,7 @@ const product = {
   originalPartNumber: 'ТЕСТ-24',
   publicationState: 'DRAFT',
   version: 3,
+  revisionHistory: [],
   editorRevision: {
     id: '00000000-0000-4000-8000-000000000011',
     revisionNo: 1,
