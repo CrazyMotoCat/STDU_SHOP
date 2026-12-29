@@ -30,6 +30,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m46-pdf-restore:
+    name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real sealed PDF technical history and independent paired synthetic recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-restore-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-restore-owned-run.py --genuine
+          python3 -B scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"
+
   m46-pdf-technical:
     name: M4.6 sealed PDF-TEXT-1 real retained technical workflow and physical handoff
     needs: plan
@@ -416,6 +435,7 @@ jobs:
         m46-pdf-extraction-controlled,
         m46-pdf-technical,
         m46-pdf-technical-controlled,
+        m46-pdf-restore,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -467,6 +487,10 @@ jobs:
         env:
           M46_PDF_TECHNICAL_CONTROLLED_RESULT: ${{ needs.m46-pdf-technical-controlled.result }}
         run: test "$M46_PDF_TECHNICAL_CONTROLLED_RESULT" = success
+      - name: Require actual sealed PDF paired recovery and verified cleanup
+        env:
+          M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}
+        run: test "$M46_PDF_RESTORE_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}

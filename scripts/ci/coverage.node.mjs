@@ -318,6 +318,7 @@ const m46Needs = lines(
   '        m46-pdf-extraction-controlled,',
   '        m46-pdf-technical,',
   '        m46-pdf-technical-controlled,',
+  '        m46-pdf-restore,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -448,6 +449,10 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_TECHNICAL_CONTROLLED_RESULT: ${{ needs.m46-pdf-technical-controlled.result }}',
   '        run: test "$M46_PDF_TECHNICAL_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF paired recovery and verified cleanup',
+  '        env:',
+  '          M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}',
+  '        run: test "$M46_PDF_RESTORE_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -1038,6 +1043,104 @@ test('PDF technical requires genuine retained browser workflow and separate cont
       assert.equal(result.error, undefined);
       assert.equal(result.status, state === 'success' ? 0 : 1);
     }
+  }
+});
+
+const pdfRestoreTrial = lines(
+  '    name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 75',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Real sealed PDF technical history and independent paired synthetic recovery',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-restore-genuine-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-restore-owned-run.py --genuine',
+  '          python3 -B scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+).trimEnd();
+
+function assertPdfRestoreCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-pdf-restore:\n', '\n  m46-pdf-technical:'),
+    pdfRestoreTrial,
+  );
+  assertPdfTechnicalCoverage(source);
+}
+test('PDF paired restore requires actual independent source and target recovery on the exact candidate', () => {
+  assertPdfRestoreCoverage(full);
+  for (const [before, after] of [
+    ['set -euo pipefail', 'set +e'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['timeout-minutes: 75', 'timeout-minutes: 75\n    continue-on-error: true'],
+    [
+      'if: $' +
+        "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+      'if: false',
+    ],
+    [
+      'scripts/m46-pdf-restore-owned-run.py --genuine',
+      'scripts/m46-pdf-restore-owned-run.py --genuine || true',
+    ],
+    ['scripts/m46-pdf-restore-owned-run.py --genuine', 'echo skipped'],
+    [
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'echo skipped',
+    ],
+    [
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA" || true',
+    ],
+  ]) {
+    assert.throws(() =>
+      assertPdfRestoreCoverage(
+        replaceOnce(
+          full,
+          pdfRestoreTrial,
+          replaceOnce(pdfRestoreTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M46_PDF_RESTORE_RESULT';
+  const binding = variable + ': $' + '{{ needs.m46-pdf-restore.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m46-pdf-restore,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertPdfRestoreCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
   }
 });
 
