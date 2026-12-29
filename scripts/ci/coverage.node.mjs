@@ -312,6 +312,8 @@ const m46Needs = lines(
   '        m46-pdf-dry,',
   '        m46-pdf-db-dry,',
   '        m46-pdf-db-controlled,',
+  '        m46-pdf-positive,',
+  '        m46-pdf-positive-controlled,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -418,6 +420,14 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_DB_CONTROLLED_RESULT: ${{ needs.m46-pdf-db-controlled.result }}',
   '        run: test "$M46_PDF_DB_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF positive scan-only evidence',
+  '        env:',
+  '          M46_PDF_POSITIVE_RESULT: ${{ needs.m46-pdf-positive.result }}',
+  '        run: test "$M46_PDF_POSITIVE_RESULT" = success',
+  '      - name: Require separate controlled PDF positive contract and verifier tests',
+  '        env:',
+  '          M46_PDF_POSITIVE_CONTROLLED_RESULT: ${{ needs.m46-pdf-positive-controlled.result }}',
+  '        run: test "$M46_PDF_POSITIVE_CONTROLLED_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -605,6 +615,133 @@ test('PDF DB dry requires both genuine bounded evidence and separate controlled 
     ]) {
       assert.throws(() =>
         assertPdfDbCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    }
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = state === undefined ? {} : { [variable]: state };
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
+  }
+});
+
+const pdfPositiveTrial = (mode, name, timeout, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${timeout}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-positive-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-positive-owned-run.py --${mode}`,
+    `          python3 -B scripts/m46-pdf-positive-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const pdfPositiveGenuineTrial = pdfPositiveTrial(
+  'genuine',
+  'M4.6 sealed PDF-TEXT-1 real isolated positive scan-only evidence',
+  45,
+  'Real uploaded sealed PDF, independent complete decoded observations and positive scan-only closure',
+);
+const pdfPositiveControlledTrial = pdfPositiveTrial(
+  'controlled',
+  'M4.6 sealed PDF positive controlled contract (separate fresh isolated PostgreSQL)',
+  30,
+  'Controlled PostgreSQL role and rollback regressions and networkless pinned verifier tests',
+);
+function assertPdfPositiveCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-positive:\n',
+      '\n  m46-pdf-positive-controlled:',
+    ),
+    pdfPositiveGenuineTrial,
+  );
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-positive-controlled:\n',
+      '\n  m46-pdf-db-dry:',
+    ),
+    pdfPositiveControlledTrial,
+  );
+  assertPdfDbCoverage(source);
+}
+test('PDF positive scan-only requires both genuine bounded evidence and separate controlled SQL on the exact candidate', () => {
+  assertPdfPositiveCoverage(full);
+  for (const [mode, job] of [
+    ['genuine', pdfPositiveGenuineTrial],
+    ['controlled', pdfPositiveControlledTrial],
+  ]) {
+    for (const [before, after] of [
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      [
+        'if: $' +
+          "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+        'if: false',
+      ],
+      [
+        `scripts/m46-pdf-positive-owned-run.py --${mode}`,
+        `scripts/m46-pdf-positive-owned-run.py --${mode} || true`,
+      ],
+      [`scripts/m46-pdf-positive-owned-run.py --${mode}`, 'echo skipped'],
+      [
+        `scripts/m46-pdf-positive-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        'echo skipped',
+      ],
+      [
+        `scripts/m46-pdf-positive-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        `scripts/m46-pdf-positive-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA" || true`,
+      ],
+    ]) {
+      assert.throws(() =>
+        assertPdfPositiveCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+    }
+  }
+  for (const [job, variable] of [
+    ['m46-pdf-positive', 'M46_PDF_POSITIVE_RESULT'],
+    ['m46-pdf-positive-controlled', 'M46_PDF_POSITIVE_CONTROLLED_RESULT'],
+  ]) {
+    const needs = m46Needs;
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [needs, needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ]) {
+      assert.throws(() =>
+        assertPdfPositiveCoverage(
           replaceOnce(
             full,
             fullMergeGate,
