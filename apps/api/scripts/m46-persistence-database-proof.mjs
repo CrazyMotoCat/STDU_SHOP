@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { proveSpecificationWorkflowDenials } from './m46-match-database-proof.mjs';
 
 export async function proveExtractionPersistenceDenials(
   owner,
@@ -212,6 +213,13 @@ export async function proveExtractionPersistenceDenials(
       [req],
     ),
   );
+  await proveSpecificationWorkflowDenials(owner, {
+    staff,
+    session,
+    inquiry,
+    doc,
+    run,
+  });
   console.log(
     'PASS M4.6.2 PostgreSQL: separate ACL, scoped read of revoked attempt, no unqualified extraction, atomic result/FINISH rollback both directions, immutable history/audit.',
   );

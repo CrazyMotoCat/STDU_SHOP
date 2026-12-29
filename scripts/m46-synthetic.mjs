@@ -18,3 +18,6 @@ export const warningCsv = Buffer.from(
   'ascii',
 );
 export const readDeniedEmail = 'm46-no-spec-read@example.invalid';
+export const catalogAdminEmail = 'm46-catalog-admin@example.invalid';
+export const specReaderEmail = 'm46-spec-reader@example.invalid';
+export const assignedReaderEmail = 'm46-assigned-reader@example.invalid';
