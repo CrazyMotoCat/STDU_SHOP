@@ -2,6 +2,11 @@ import {
   syntheticDatabase,
   syntheticScanEnabled,
 } from '../scan-worker/synthetic-profile.js';
+import {
+  isolatedM46,
+  localM46Database,
+  M46_DB,
+} from '../specification-admission/profile.js';
 import { createHash } from 'node:crypto';
 import {
   createServer,
@@ -34,6 +39,7 @@ interface AuthorizedScanSource {
   readonly sourceStorageKey: string;
   readonly sourceSha256: Uint8Array;
   readonly sourceSizeBytes: bigint;
+  readonly budgetMs?: number;
 }
 
 const JOB_ID_PATTERN =
@@ -53,11 +59,17 @@ export class InquiryScanStreamServer
   ) {}
 
   async onApplicationBootstrap() {
-    if (!syntheticScanEnabled()) return;
-    const connection = new URL(process.env.STAFF_DATABASE_URL ?? '');
+    const m46 = isolatedM46();
+    if (!syntheticScanEnabled() && !m46) return;
+    if (m46 && syntheticScanEnabled())
+      throw new Error('AMBIGUOUS_SCAN_PROFILE');
+    const connection = m46
+      ? localM46Database(process.env.STAFF_DATABASE_URL, 'stdu_runtime')
+      : new URL(process.env.STAFF_DATABASE_URL ?? '');
+    const expectedDb = m46 ? M46_DB : syntheticDatabase;
     if (
-      connection.hostname !== '127.0.0.1' ||
-      connection.pathname !== '/' + syntheticDatabase ||
+      (!m46 && connection.hostname !== '127.0.0.1') ||
+      connection.pathname !== '/' + expectedDb ||
       connection.username !== 'stdu_runtime' ||
       connection.search ||
       connection.hash
@@ -66,10 +78,17 @@ export class InquiryScanStreamServer
     const [target] = await this.database.$queryRaw<
       { name: string }[]
     >`SELECT current_database() AS name`;
-    if (target?.name !== syntheticDatabase)
+    if (target?.name !== expectedDb)
       throw new Error('SEC_API_02_DISPOSABLE_DATABASE_REQUIRED');
-
-    const port = Number(process.env.SEC_API_02_STREAM_PORT ?? '0');
+    if (m46) {
+      const [gate] = await this.database.$queryRaw<{ ok: boolean }[]>`
+        SELECT session_user='stdu_runtime' AND
+          has_function_privilege(current_user,'public.inquiry_scan_read_authorized(uuid,integer,bytea)','EXECUTE') AND
+          NOT has_function_privilege(current_user,'m46.pin_scan_profile(uuid,integer,bytea,text,bytea,bigint)','EXECUTE') AND
+          NOT has_function_privilege(current_user,'m46.step(uuid,bytea,text,uuid)','EXECUTE') AS ok`;
+      if (gate?.ok !== true) throw new Error('M46_ISOLATION_REQUIRED');
+    }
+    const port = m46 ? 9011 : Number(process.env.SEC_API_02_STREAM_PORT ?? '0');
     if (!Number.isInteger(port) || port < 0 || port > 65_535)
       throw new Error('SEC_API_02_INVALID_PORT');
     this.server = createServer((request, response) => {
@@ -92,7 +111,13 @@ export class InquiryScanStreamServer
       server.once('error', onError);
       server.once('listening', onListening);
     });
-    server.listen(port, '127.0.0.1');
+    // The Compose IP is exclusively on the non-published scanner network;
+    // never bind this private stream listener to all API interfaces.
+    const bindHost =
+      m46 && connection.hostname === 'm46-postgres'
+        ? 'm46-api-stream'
+        : '127.0.0.1';
+    server.listen(port, bindHost);
     await listening;
   }
 
@@ -156,7 +181,8 @@ export class InquiryScanStreamServer
       else if (!response.headersSent) response.writeHead(503).end();
       else response.destroy();
     };
-    const timer = setTimeout(abort, 180_000);
+    let timer = setTimeout(abort, 180_000);
+    const requestStarted = performance.now();
     const onResponseClose = () => {
       if (!finished && !response.writableFinished) abort();
     };
@@ -168,6 +194,13 @@ export class InquiryScanStreamServer
         const authorization = this.database.$transaction(
           async (transaction) => {
             await transaction.$executeRaw`SET LOCAL statement_timeout = '5000ms'`;
+            if (isolatedM46())
+              return transaction.$queryRaw<AuthorizedScanSource[]>`
+              SELECT source_document_id AS "sourceDocumentId",source_storage_key AS "sourceStorageKey",
+                source_sha256 AS "sourceSha256",source_size_bytes AS "sourceSizeBytes", budget_ms AS "budgetMs"
+              FROM inquiry_scan_read_authorized(
+                ${jobId}::uuid, ${Number(version)}::integer, ${tokenHash}::bytea
+              )`;
             return transaction.$queryRaw<AuthorizedScanSource[]>`
               SELECT source_document_id AS "sourceDocumentId",
                      source_storage_key AS "sourceStorageKey",
@@ -191,6 +224,21 @@ export class InquiryScanStreamServer
         return;
       }
 
+      if (isolatedM46()) {
+        const remaining = Math.floor(
+          (source.budgetMs ?? 0) - (performance.now() - requestStarted),
+        );
+        if (
+          !Number.isSafeInteger(remaining) ||
+          remaining < 1 ||
+          remaining > 180000
+        ) {
+          abort();
+          return;
+        }
+        clearTimeout(timer);
+        timer = setTimeout(abort, remaining);
+      }
       stream = await openScanStreamWithAbort(
         (signal) =>
           this.storage.openInquiryQuarantineForScan(

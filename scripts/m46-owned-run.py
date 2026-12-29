@@ -1,0 +1,778 @@
+"""Isolated guest-upload to local-scanner to processing admission trial.
+
+Runs on a disposable Linux Docker host only. No host ports, original mounts on
+the worker, production DB URLs, external file processing, or destructive sweeps.
+Evidence is generated from actual live services and is never optional.
+"""
+
+import json
+import os
+import re
+import secrets
+import signal
+import subprocess
+import sys
+import tempfile
+import time
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+HEX_ID = re.compile(r"[0-9a-f]{64}")
+DOC = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
+FILES = [
+    ROOT / "infra/isolated-clam/compose.yaml",
+    ROOT / "infra/compose/compose.m46-admission.yaml",
+    ROOT / "infra/compose/compose.m46-ci-overrides.yaml",
+]
+SERVICES = {
+    "m46-signatures",
+    "m46-clamd",
+    "m46-scanner-smoke",
+    "m46-postgres",
+    "m46-redis",
+    "m46-init",
+    "m46-db-proof",
+    "m46-api",
+    "m46-verifier",
+    "m46-worker",
+    "m46-readiness",
+}
+NETS = {"m46-scan", "m46-signature-egress", "m46-stream", "m46-db", "m46-cache"}
+LABEL = "com.stdu.run"
+TASK = "M4.6"
+TIMEOUT = 15
+
+
+class Error(RuntimeError):
+    pass
+
+
+def check(ok, text):
+    if not ok:
+        raise Error(text)
+
+
+def run(args, *, env=None, data=None, timeout=TIMEOUT, check_code=True):
+    # Never echo commands (some config arguments contain disposable credentials).
+    # Bounded CLI waits even while cleaning up interrupted Docker operations.
+    result = subprocess.run(
+        args,
+        check=False,
+        cwd=ROOT,
+        env=env,
+        input=data,
+        capture_output=True,
+        timeout=timeout,
+        text=True,
+    )
+    if check_code and result.returncode:
+        # CLI stderr from customer-facing code/config is not safe logging input.
+        raise Error(f"{Path(args[0]).name} {args[1]} failed (exit {result.returncode})")
+    return result.stdout.strip()
+
+
+def endpoint():
+    context = run(["docker", "context", "show"])
+    if os.getenv("DOCKER_CONTEXT") or not os.getenv("DOCKER_HOST"):
+        host = run(
+            [
+                "docker",
+                "context",
+                "inspect",
+                context,
+                "--format",
+                "{{.Endpoints.docker.Host}}",
+            ]
+        )
+    else:
+        host = os.environ["DOCKER_HOST"]
+    check(
+        host.startswith("unix:///") and "@" not in host,
+        "local Unix Docker daemon required",
+    )
+    daemon = run(["docker", "info", "--format", "{{.ID}}"])
+    check(bool(daemon), "Docker daemon identity unavailable")
+    return [context, host, daemon]
+
+
+def real_time():
+    return time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+
+
+class Trial:
+    def __init__(self):
+        # A host operator can opt into this only on a disposable, isolated VM.
+        # Merely running in an arbitrary developer's current Docker context is not enough.
+        check(
+            (
+                os.environ.get("GITHUB_ACTIONS") == "true"
+                and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted"
+            )
+            or os.environ.get("M46_DISPOSABLE_VM") == "isolated-synthetic-only",
+            "requires GitHub-hosted runner or explicitly selected disposable VM",
+        )
+        self.target = endpoint()
+        self.id = uuid.uuid4().hex
+        self.project = "stdu-m46-" + self.id
+        self.scratch = Path(
+            tempfile.mkdtemp(prefix=self.project + "-", dir=os.getenv("RUNNER_TEMP"))
+        )
+        self.sig = self.scratch / "signatures"
+        self.sig.mkdir(mode=0o755)
+        self.ledger_path = self.scratch / "ledger.json"
+        self.ledger = {
+            "task": TASK,
+            "run": self.id,
+            "project": self.project,
+            "context": self.target[0],
+            "endpoint": self.target[1],
+            "daemon": self.target[2],
+            "started": real_time(),
+            "creation_intents": [],
+            "containers": {},
+            "networks": {},
+            "images": {},
+            "volumes": [],
+            "residual": [],
+            "observations": [],
+        }
+        self.env = dict(
+            os.environ,
+            M46_RUN_ID=self.id,
+            M46_REPO_ROOT=str(ROOT),
+            M46_SIG_DIR=str(self.sig),
+        )
+        self.owned_tags = {}
+        for role in ["API", "BUILD", "CLAM"]:
+            self.env["M46_" + role + "_IMAGE"] = f"{self.project}-{role.lower()}:trial"
+            self.owned_tags[role] = self.env["M46_" + role + "_IMAGE"]
+        for name in [
+            "PG_PASSWORD",
+            "REDIS_PASSWORD",
+            "APP_PASSWORD",
+            "SCANNER_PASSWORD",
+            "VERIFIER_PASSWORD",
+            "PROCESSOR_PASSWORD",
+            "ENGINEER_PASSWORD",
+        ]:
+            self.env["M46_" + name] = secrets.token_urlsafe(34)
+        for key in ["SESSION_KEY", "RATE_KEY"]:
+            self.env["M46_" + key] = secrets.token_hex(32)
+        self.compose = [
+            "docker",
+            "compose",
+            "--project-directory",
+            str(ROOT),
+            "-p",
+            self.project,
+            "--profile",
+            "scanner-smoke",
+        ]
+        for f in FILES:
+            self.compose += ["-f", str(f)]
+        self.config = None
+        self.containers = {}
+        self.networks = {}
+        self.images = {}
+        self.start_create = False
+        self.save()
+
+    def save(self):
+        tmp = self.ledger_path.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as file:
+            json.dump(self.ledger, file, indent=2)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(tmp, self.ledger_path)
+
+    def intent(self, kind, value):
+        self.ledger["creation_intents"].append(
+            {"kind": kind, "identity": value, "at": real_time()}
+        )
+        self.save()
+
+    def observed(self, note):
+        self.ledger["observations"].append(note)
+        self.save()
+        print("PASS " + note, flush=True)
+
+    def assert_target(self):
+        check(
+            endpoint() == self.target,
+            "Docker context, endpoint or daemon changed; refusing mutation",
+        )
+
+    def get(self, kind, identity):
+        return json.loads(run(["docker", kind, "inspect", identity]))[0]
+
+    def list_ids(self, kind, *filters):
+        args = ["docker", kind, "ls", "--no-trunc", "--format", "{{.ID}}"]
+        if kind == "container":
+            args.append("--all")
+        for f in filters:
+            args.extend(["--filter", f])
+        return set(run(args).splitlines())
+
+    def service(self, name):
+        return self.containers[name]
+
+    def inspect_config(self):
+        config = json.loads(
+            run(self.compose + ["config", "--format", "json"], env=self.env)
+        )
+        services = config["services"]
+        check(set(services) == SERVICES, "unexpected compose service set")
+        check(not config.get("volumes"), "named Docker volumes forbidden in this trial")
+        check(set(config["networks"]) == NETS, "unexpected networks")
+        for net, data in config["networks"].items():
+            check(
+                data.get("internal", False) == (net != "m46-signature-egress"),
+                "wrong network isolation",
+            )
+            check(
+                data.get("labels", {}).get(LABEL) == self.id
+                and not data.get("external"),
+                "unowned network",
+            )
+        priv = {
+            "m46-worker": {"m46-db", "m46-scan", "m46-stream"},
+            "m46-readiness": {"m46-db", "m46-scan"},
+            "m46-api": {"m46-db", "m46-stream", "m46-cache"},
+            "m46-verifier": {"m46-db"},
+            "m46-init": {"m46-db"},
+            "m46-db-proof": {"m46-db"},
+            "m46-postgres": {"m46-db"},
+            "m46-redis": {"m46-cache"},
+            "m46-clamd": {"m46-scan"},
+            "m46-scanner-smoke": {"m46-scan"},
+            "m46-signatures": {"m46-signature-egress"},
+        }
+        mounts = {
+            "m46-init": {
+                "/repo/scripts/m46-init.mjs": str(ROOT / "scripts/m46-init.mjs"),
+                "/repo/scripts/m46-synthetic.mjs": str(
+                    ROOT / "scripts/m46-synthetic.mjs"
+                ),
+            },
+            "m46-api": {
+                "/app/m46-api-check.mjs": str(ROOT / "scripts/m46-api-check.mjs"),
+                "/app/m46-synthetic.mjs": str(ROOT / "scripts/m46-synthetic.mjs"),
+            },
+            "m46-clamd": {"/var/lib/clamav": str(self.sig)},
+            "m46-signatures": {"/var/lib/clamav": str(self.sig)},
+        }
+        for name, s in services.items():
+            check(
+                not (
+                    s.get("ports")
+                    or s.get("network_mode")
+                    or s.get("privileged")
+                    or s.get("devices")
+                    or s.get("pid")
+                    or s.get("ipc")
+                    or s.get("extra_hosts")
+                ),
+                "unexpected host access",
+            )
+            check(
+                set(s.get("networks", {})) == priv[name], "unexpected service network"
+            )
+            check(
+                s.get("labels", {}).get(LABEL) == self.id,
+                "missing container ownership label",
+            )
+            if name == "m46-scanner-smoke":
+                check(
+                    s.get("environment")
+                    == {
+                        "NODE_ENV": "test",
+                        "APP_ENV": "development",
+                        "M46_ISOLATED_SCAN": "v1",
+                    },
+                    "scanner transport smoke must be credentialless",
+                )
+            actual = {}
+            for m in s.get("volumes", []):
+                check(
+                    m["type"] == "bind"
+                    and (m.get("read_only") or name == "m46-signatures"),
+                    "unexpected writable mount",
+                )
+                actual[m["target"]] = m["source"]
+            check(actual == mounts.get(name, {}), "unexpected file mount")
+        check(not any(self.sig.iterdir()), "signature scratch must be initially empty")
+        self.config = config
+        for kind in ["container", "network"]:
+            check(
+                not self.list_ids(
+                    kind, "label=com.docker.compose.project=" + self.project
+                ),
+                "project identity collision",
+            )
+        self.observed(
+            "isolated topology: no published ports, shared data volumes, external scanner or worker storage mount"
+        )
+
+    def build(self, role, dockerfile, target=None):
+        tag = self.owned_tags[role]
+        check(
+            not run(["docker", "image", "ls", "--format", "{{.ID}}", tag]),
+            "image tag collision",
+        )
+        self.intent("build", tag)
+        self.assert_target()
+        args = [
+            "docker",
+            "build",
+            "--label",
+            f"{LABEL}={self.id}",
+            "--label",
+            "com.stdu.task=" + TASK,
+            "-t",
+            tag,
+            "-f",
+            str(ROOT / dockerfile),
+        ]
+        if target:
+            args += ["--target", target]
+        run(args + ["."], timeout=720)
+        item = self.get("image", tag)
+        check(
+            item["Config"].get("Labels", {}).get(LABEL) == self.id,
+            "build identity not verified",
+        )
+        self.images[tag] = item["Id"]
+        self.ledger["images"][tag] = item["Id"]
+        self.save()
+
+    def collect(self):
+        # Reconcile a partial create with pre-recorded exact project/label/name
+        # intents. Never sweep a prefix or delete an unknown resource.
+        if not self.start_create:
+            return
+        self.assert_target()
+        known = {}
+        for cid in self.list_ids(
+            "container", "label=com.docker.compose.project=" + self.project
+        ):
+            x = self.get("container", cid)
+            labels = x["Config"]["Labels"]
+            service = labels.get("com.docker.compose.service")
+            check(
+                HEX_ID.fullmatch(cid)
+                and service in SERVICES
+                and labels.get(LABEL) == self.id
+                and labels.get("com.stdu.task") == TASK
+                and x["Name"] == "/" + self.project + "-" + service + "-1",
+                "unexpected container identity",
+            )
+            check(
+                service not in known and self.containers.get(service, cid) == cid,
+                "container ID changed",
+            )
+            check(
+                not any(m["Type"] == "volume" for m in x["Mounts"]),
+                "unexpected implicit named/anonymous volume",
+            )
+            known[service] = cid
+            self.containers[service] = cid
+            self.ledger["containers"][service] = {"id": cid, "image_id": x["Image"]}
+            self.save()
+        for nid in self.list_ids(
+            "network", "label=com.docker.compose.project=" + self.project
+        ):
+            x = self.get("network", nid)
+            labels = x["Labels"]
+            net = labels.get("com.docker.compose.network")
+            check(
+                HEX_ID.fullmatch(nid)
+                and net in NETS
+                and x["Name"] == self.project + "_" + net
+                and labels.get(LABEL) == self.id
+                and labels.get("com.stdu.task") == TASK,
+                "unexpected network identity",
+            )
+            check(self.networks.get(net, nid) == nid, "network ID changed")
+            self.networks[net] = nid
+            self.ledger["networks"][net] = nid
+            self.save()
+
+    def begin(self):
+        self.inspect_config()
+        self.build("BUILD", "apps/api/Dockerfile", "build")
+        self.build("API", "apps/api/Dockerfile", "runtime")
+        self.build("CLAM", "infra/isolated-clam/Dockerfile")
+        for s in ["m46-postgres", "m46-redis"]:
+            ref = self.config["services"][s]["image"]
+            self.intent("pull-shared-image", ref)
+            run(["docker", "pull", ref], timeout=210)
+        for service in self.config["services"].values():
+            info = self.get("image", service["image"])
+            targets = {v.split(":", 1)[0] for v in service.get("tmpfs", [])} | {
+                v["target"] for v in service.get("volumes", [])
+            }
+            check(
+                set(info["Config"].get("Volumes") or {}) <= targets,
+                "image would implicitly allocate a volume",
+            )
+        self.intent(
+            "compose-create",
+            {"services": sorted(SERVICES), "networks": sorted(NETS), "volumes": []},
+        )
+        self.assert_target()
+        self.start_create = True
+        run(
+            self.compose + ["create", "--no-build", "--pull", "never"],
+            env=self.env,
+            timeout=120,
+        )
+        self.collect()
+        check(
+            set(self.containers) == SERVICES and set(self.networks) == NETS,
+            "missing isolated resources",
+        )
+        self.observed("exact identity ledger captured before starting any service")
+
+    def start(self, *names):
+        self.assert_target()
+        run(["docker", "start", *[self.service(s) for s in names]], timeout=25)
+
+    def finish(self, s, timeout):
+        cid = self.service(s)
+        code = run(["docker", "wait", cid], timeout=timeout)
+        if code != "0":
+            # Never include app/SDK/CI output verbatim. Return only safe stage/category.
+            logs = run(["docker", "logs", "--tail", "100", cid], check_code=False)
+            facts = [
+                l
+                for l in logs.splitlines()
+                if l.startswith(("M46 runtime:", "PASS ")) and len(l) < 220
+            ]
+            raise Error(
+                s
+                + " failed (exit "
+                + code
+                + "); last completed check: "
+                + (facts[-1] if facts else "none")
+            )
+
+    def wait_marker(self, name, timeout=120):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid marker")
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            x = self.get("container", self.service("m46-api"))
+            check(x["State"]["Running"], "application exited before " + name)
+            value = run(
+                ["docker", "exec", self.service("m46-api"), "cat", "/tmp/m46-" + name],
+                check_code=False,
+            )
+            if value:
+                return value
+            time.sleep(0.25)
+        raise Error("application marker timed out: " + name)
+
+    def mark(self, name):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid marker")
+        run(["docker", "exec", self.service("m46-api"), "touch", "/tmp/m46-" + name])
+
+    def healthy(self, s, timeout):
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            state = self.get("container", self.service(s))["State"]
+            check(state["Running"], s + " not running")
+            if state.get("Health", {}).get("Status") == "healthy":
+                return
+            time.sleep(2)
+        raise Error(s + " failed readiness")
+
+    def sql(self, statement, timeout=15):
+        return run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+            ],
+            data=statement,
+            timeout=timeout,
+        )
+
+    def scan(self, expected):
+        self.start("m46-worker")
+        self.finish("m46-worker", 220)
+        # Containers may retain output from their earlier start. Read last line of
+        # current worker, then check independently persisted actual DB facts.
+        result = run(["docker", "logs", "--tail", "1", self.service("m46-worker")])
+        check(
+            result == expected,
+            "real worker did not report "
+            + expected
+            + "; got "
+            + (
+                result
+                if result in {"CLEAN", "SCAN_ERROR", "RETRY", "NO_JOB", "REJECTED"}
+                else "unspecified"
+            ),
+        )
+
+    def test(self):
+        self.start("m46-postgres", "m46-redis", "m46-signatures")
+        self.healthy("m46-postgres", 75)
+        self.start("m46-init")
+        self.finish("m46-init", 250)
+        self.finish("m46-signatures", 420)
+        self.start("m46-clamd")
+        self.healthy("m46-clamd", 180)
+        # Actual harmless AV control through the same bounded pinned ClamD.
+        # Credentialless, no document, no proof, and no authority to admit bytes.
+        self.start("m46-scanner-smoke")
+        self.finish("m46-scanner-smoke", 380)
+        observations = [
+            json.loads(line)
+            for line in run(
+                ["docker", "logs", self.service("m46-scanner-smoke")]
+            ).splitlines()
+        ]
+        check(
+            len(observations) == 2
+            and [(o["observation"], o["profile"]) for o in observations]
+            == [("NO_DETECTION", True), ("DETECTION", False)]
+            and all(
+                o["version"] == "ClamAV 1.4.7"
+                and re.fullmatch(r"[1-9][0-9]{0,9}", o["signatureVersion"])
+                and 0 <= o["signatureAgeSeconds"] <= 86400
+                for o in observations
+            ),
+            "real pinned scanner did not distinguish positive and harmless detection controls",
+        )
+        self.observed(
+            "actual isolated ClamD recognized harmless AV detection control; no document or grant was created"
+        )
+        self.start("m46-readiness", "m46-verifier")
+        deadline = time.monotonic() + 35
+        while time.monotonic() < deadline:
+            if (
+                self.sql(
+                    "SELECT count(*) FROM m46.scanner_status WHERE singleton AND ready AND observed_at BETWEEN clock_timestamp()-interval '10 seconds' AND clock_timestamp();"
+                )
+                == "1"
+            ):
+                break
+            time.sleep(0.5)
+        else:
+            raise Error(
+                "actual scanner readiness not established; no file processing attempted"
+            )
+        self.start("m46-api")
+        doc = self.wait_marker("positive-document")
+        check(DOC.fullmatch(doc), "expected internal source ID")
+        # Independent verifier sees only the original synthetic fixture supplied by
+        # the test (no storage mount or HTTP grant). It cannot assert a CLEAN verdict.
+        csv = "sku,quantity,unit\nMX17,1.125,pcs\nMX17,2.25,pcs\n"
+        verified = run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                self.service("m46-verifier"),
+                "node",
+                "dist/scan-worker/m46-verifier-main.js",
+                doc,
+            ],
+            data=csv,
+            timeout=15,
+        )
+        check(
+            verified == "FIXTURE_PROFILE_VERIFIED", "missing independent scoped proof"
+        )
+        self.scan("CLEAN")
+        # This is deliberately read-only. Never seed a positive result or mint a test lease.
+        ok = self.sql(
+            """SELECT count(*) FROM m46.qualified_source q
+                      JOIN public.inquiry_source_document_scan_job j ON j.id=q.job_id
+                      WHERE q.document_id='"""
+            + doc
+            + """'::uuid AND j.engine_version='ClamAV 1.4.7'
+                        AND j.signature_database_date BETWEEN clock_timestamp()-interval '24 hours' AND clock_timestamp();"""
+        )
+        check(ok == "1", "missing exact source + recent real scanner/independent proof")
+        self.observed(
+            "actual public upload, independent fixture proof and fresh real ClamD result agree on exact source"
+        )
+        self.mark("scanned")
+        bad = self.wait_marker("negative-document")
+        check(DOC.fullmatch(bad) and doc != bad, "unexpected negative document")
+        self.scan("SCAN_ERROR")
+        self.mark("negative-scanned")
+        self.wait_marker("await-readiness-loss", timeout=155)
+        self.assert_target()
+        run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)
+        time.sleep(11)
+        self.mark("readiness-lost")
+        self.finish("m46-api", 25)
+        # Check committed outcomes independently of in-process assertions.
+        rows = set(
+            self.sql(
+                "SELECT operation||':'||outcome FROM m46.access_event GROUP BY operation,outcome;"
+            ).splitlines()
+        )
+        check(
+            {
+                "ISSUE:OK",
+                "ISSUE:DENIED",
+                "CLAIM:OK",
+                "CLAIM:DENIED",
+                "OPEN:OK",
+                "DISPATCH:OK",
+                "FINISH:OK",
+                "CANCEL:OK",
+                "REVOKE:OK",
+            }
+            <= rows,
+            "incomplete durable positive/negative audit",
+        )
+        states = set(
+            self.sql("SELECT DISTINCT state FROM m46.processing_grant;").splitlines()
+        )
+        check(
+            {"COMPLETE", "CANCELLED", "REVOKED"} <= states,
+            "incomplete durable grant states",
+        )
+        self.observed(
+            "real login/assignment, exact broker bytes, replay/foreign authorization/revocation/cancel/stale readiness/negative file and L0 plus committed audit"
+        )
+
+        self.start("m46-db-proof")
+        self.finish("m46-db-proof", 65)
+        self.observed(
+            "separate PostgreSQL role/ACL, blocked-lock session expiry, immutable negative audit and revocation tests"
+        )
+
+    def clean(self):
+        self.assert_target()
+        for intent in self.ledger["creation_intents"]:
+            if intent["kind"] != "build":
+                continue
+            tag = intent["identity"]
+            if tag in self.images:
+                continue
+            if run(["docker", "image", "ls", "--format", "{{.ID}}", tag]):
+                item = self.get("image", tag)
+                check(
+                    item["Config"].get("Labels", {}).get(LABEL) == self.id,
+                    "ambiguous build result",
+                )
+                self.images[tag] = item["Id"]
+                self.ledger["images"][tag] = item["Id"]
+                self.save()
+        self.collect()
+        residual = []
+        for service, cid in reversed(list(self.containers.items())):
+            x = self.get("container", cid)
+            check(
+                x["Config"]["Labels"].get(LABEL) == self.id
+                and x["Name"] == "/" + self.project + "-" + service + "-1",
+                "refuse changed container",
+            )
+            if x["State"]["Running"]:
+                run(["docker", "stop", "-t", "5", cid], timeout=10)
+            run(["docker", "container", "rm", cid], timeout=10)
+            if cid in self.list_ids("container", "id=" + cid):
+                residual.append(cid)
+        for name, nid in self.networks.items():
+            x = self.get("network", nid)
+            check(
+                x["Labels"].get(LABEL) == self.id
+                and x["Name"] == self.project + "_" + name
+                and not x["Containers"],
+                "network identity/usage mismatch",
+            )
+            run(["docker", "network", "rm", nid], timeout=10)
+            if nid in self.list_ids("network", "id=" + nid):
+                residual.append(nid)
+        for tag, iid in self.images.items():
+            image = self.get("image", tag)
+            check(
+                image["Id"] == iid
+                and image["Config"]["Labels"].get(LABEL) == self.id
+                and set(image.get("RepoTags") or []) == {tag},
+                "unexpected image ownership/tag",
+            )
+            check(not self.list_ids("container", "ancestor=" + iid), "image still used")
+            run(["docker", "image", "rm", "--no-prune", tag], timeout=15)
+            if (
+                iid
+                in run(
+                    [
+                        "docker",
+                        "image",
+                        "ls",
+                        "--all",
+                        "--no-trunc",
+                        "--format",
+                        "{{.ID}}",
+                    ]
+                ).splitlines()
+            ):
+                residual.append(iid)
+        self.ledger["residual"] = residual
+        self.ledger["cleanup"] = "BLOCKED" if residual else "CONFIRMED"
+        self.ledger["finished"] = real_time()
+        self.ledger["retained"] = (
+            "shared base images/build cache; signature-only scratch bind left to disposable VM; ledger retained (no original files)"
+        )
+        self.save()
+        check(not residual, "incomplete owned resource cleanup")
+        print(
+            "DOCKER_CLEANUP: CONFIRMED (exact disposable containers, networks and owned images; no volumes).",
+            flush=True,
+        )
+
+
+def main():
+    trial = Trial()
+
+    def interrupted(*_):
+        raise Error("runner interrupted")
+
+    for sig in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(sig, interrupted)
+    try:
+        trial.begin()
+        trial.test()
+    finally:
+        try:
+            trial.clean()
+        except BaseException:
+            trial.ledger["cleanup"] = "BLOCKED"
+            trial.save()
+            raise
+        finally:
+            print(
+                "DOCKER RESOURCE REPORT: "
+                + json.dumps(trial.ledger, separators=(",", ":")),
+                flush=True,
+            )
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Error, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+        # TimeoutExpired includes its full argv, which may contain secrets.
+        print(
+            "M46 acceptance failed: "
+            + (str(exc) if isinstance(exc, Error) else type(exc).__name__),
+            file=sys.stderr,
+        )
+        sys.exit(1)
