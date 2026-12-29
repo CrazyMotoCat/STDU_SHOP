@@ -1037,6 +1037,160 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
     expect(invalidInn.status).toBe(400);
   });
 
+  it('E2E-05 browser: near SKUs and modifications stay unlinked until an exact, individual staff decision', async () => {
+    const { categoryId, brandId } = await makeCategoryAndBrand();
+    const tag = randomUUID().slice(0, 8);
+    const supplier = await makeSupplier(`E2E-05 TEST ${tag}`);
+    const exactPart = `NW-001-${tag}`;
+    async function catalogItem(
+      originalPartNumber: string,
+      modification: string,
+    ) {
+      const result = await actor.agent.write(
+        'POST',
+        '/v1/staff/catalog/products',
+        {
+          slug: `e2e-05-${randomUUID()}`,
+          categoryId,
+          brandId,
+          displayName: 'Northwind TEST terminal 24 V',
+          manufacturerName: 'Northwind Devices',
+          originalPartNumber,
+          modification,
+        },
+      );
+      expect(result.status, JSON.stringify(result.body)).toBe(201);
+      return String(payload(result).id);
+    }
+    const nearPart = await catalogItem(`NW-01-${tag}`, 'A1');
+    const nearMod = await catalogItem(exactPart, 'A2');
+    const created = await actor.agent.write(
+      'POST',
+      '/v1/staff/supplier-offers',
+      {
+        supplierId: supplier.id,
+        brandId,
+        manufacturerName: 'Northwind Devices',
+        originalPartNumber: exactPart,
+        modification: 'A1',
+        modificationEvidence: 'SPECIFIED',
+      },
+    );
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const offerId = String(payload(created).id);
+    const offerPath = `/v1/staff/supplier-offers/${offerId}`;
+    async function readOffer() {
+      const response = await actor.agent.request('GET', offerPath);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return payload(response);
+    }
+    const before = await actor.agent.request(
+      'GET',
+      `${offerPath}/match-candidates`,
+    );
+    expect(before.status, JSON.stringify(before.body)).toBe(200);
+    expect(before.body.data).toMatchObject({
+      identityComplete: true,
+      candidates: [],
+    });
+    expect(await readOffer()).toMatchObject({
+      matchStatus: 'UNMATCHED',
+      currentMatchProposalId: null,
+    });
+
+    const exact = await catalogItem(exactPart, 'A1');
+    const { context, page } = await openStaffBrowserPage();
+    try {
+      await browserLogin(page, actor.email, actor.password);
+      await page.goto(`${origin}/staff/suppliers/matches?offerId=${offerId}`);
+      const candidates = page.locator('section').filter({
+        has: page.getByRole('heading', {
+          name: 'Точные кандидаты',
+          exact: true,
+        }),
+      });
+      await candidates
+        .getByText(`Каталог: ${exact}`, { exact: true })
+        .waitFor();
+      expect(await candidates.getByRole('article').count()).toBe(1);
+      expect(
+        await candidates
+          .getByText(`Каталог: ${nearPart}`, { exact: true })
+          .count(),
+      ).toBe(0);
+      expect(
+        await candidates
+          .getByText(`Каталог: ${nearMod}`, { exact: true })
+          .count(),
+      ).toBe(0);
+      expect(await readOffer()).toMatchObject({
+        matchStatus: 'UNMATCHED',
+        currentMatchProposalId: null,
+      });
+
+      const [proposed] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname ===
+              `/staff-api${offerPath}/match-proposals`,
+        ),
+        candidates
+          .getByRole('button', { name: 'Предложить связь', exact: true })
+          .click(),
+      ]);
+      expect(proposed.status()).toBe(201);
+      const proposal = record(record(await proposed.json()).data);
+      expect(proposal).toMatchObject({
+        state: 'PENDING',
+        productId: exact,
+        offerId,
+        currentForOffer: false,
+      });
+      const proposalId = String(proposal.id);
+      expect(proposalId).toMatch(/^[a-f0-9-]{36}$/i);
+      expect(await readOffer()).toMatchObject({
+        matchStatus: 'UNMATCHED',
+        currentMatchProposalId: null,
+      });
+      const row = page.getByRole('article').filter({ hasText: proposalId });
+      const [decision] = await Promise.all([
+        page.waitForResponse(
+          (response) =>
+            response.request().method() === 'POST' &&
+            new URL(response.url()).pathname ===
+              `/staff-api/v1/staff/supplier-match-proposals/${proposalId}/decision`,
+        ),
+        row.getByRole('button', { name: 'Подтвердить', exact: true }).click(),
+      ]);
+      expect(decision.status()).toBe(200);
+      expect(await readOffer()).toMatchObject({
+        matchStatus: 'CURRENT',
+        currentMatchProposalId: proposalId,
+      });
+
+      await page.reload();
+      await page
+        .getByRole('button', { name: 'Все решения', exact: true })
+        .click();
+      await row.getByText(`APPROVED · ${exact}`, { exact: true }).waitFor();
+      await row.getByText('IDENTITY_CONFIRMED', { exact: true }).waitFor();
+      await row.getByText('Текущая связь', { exact: true }).waitFor();
+      const saved = await db!.productMatchProposal.findMany({
+        where: { offerId },
+        select: { id: true, proposedProductId: true, state: true },
+      });
+      expect(saved).toEqual([
+        { id: proposalId, proposedProductId: exact, state: 'APPROVED' },
+      ]);
+    } finally {
+      await context.close();
+    }
+    console.log(
+      'PASS E2E-05 real HTTPS staff browser → Nest → PostgreSQL: two lookalikes excluded, exact candidate unlinked until individual manual approval; persisted decision history verified.',
+    );
+  }, 120_000);
+
   it('Q0-01 browser: a dropped committed create keeps identity across double-click, logout/login, and reload', async () => {
     const { context, page } = await openStaffBrowserPage();
     const observed = await observeSupplierCreates(page);
@@ -1815,8 +1969,26 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
       reasonCode: 'INCOMPLETE_IDENTITY',
       candidates: [],
     });
-    const product = await makeProduct(categoryId, brandId, 'MANUAL-1');
     const offer = await makeOffer(supplier.id, brandId, 'NW-MANUAL-1');
+    const unmatched = await actor.agent.request(
+      'GET',
+      `/v1/staff/supplier-offers/${offer.id}/match-candidates`,
+    );
+    expect(unmatched.status).toBe(200);
+    expect(unmatched.body.data).toEqual({
+      identityComplete: true,
+      reasonCode: null,
+      candidates: [],
+    });
+
+    // SRC-07: matched offers and catalog publication are separate decisions.
+    const product = await makeProduct(categoryId, brandId, 'MANUAL-1');
+    const productPath = `/v1/staff/catalog/products/${product.id}`;
+    const draft = await actor.agent.request('GET', productPath);
+    expect(draft.status).toBe(200);
+    const draftRevisionId = record(draft.body.data).currentDraftRevisionId;
+    expect(draftRevisionId).toEqual(expect.any(String));
+
     const offerUpdatedAtBefore = await db!.supplierOffer.findUniqueOrThrow({
       where: { id: offer.id },
       select: { updatedAt: true },
@@ -1880,6 +2052,15 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
     expect(record(current.body.data).currentMatchProposalId).toBe(
       secondProposal.id,
     );
+    const afterMatch = await actor.agent.request('GET', productPath);
+    expect(afterMatch.status).toBe(200);
+    expect(afterMatch.body.data).toMatchObject({
+      id: product.id,
+      publicationState: 'DRAFT',
+      currentDraftRevisionId: draftRevisionId,
+      pendingRevisionId: null,
+      publishedRevisionId: null,
+    });
     expect(record(current.body.data).currentRevision).toHaveProperty(
       'purchaseCost',
     );
