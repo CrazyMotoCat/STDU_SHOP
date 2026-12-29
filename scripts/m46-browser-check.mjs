@@ -160,6 +160,7 @@ function diagnosticPath(raw) {
   if (u.pathname === '/v1/staff/auth/me') return 'me';
   if (u.pathname === '/v1/staff/auth/me/permissions') return 'permissions';
   if (u.pathname === spec + '/extractions') return 'list';
+  if (u.pathname === eng() + '/compare') return 'engineering-compare';
   if (u.pathname.startsWith(spec + '/extractions/')) return 'extraction-detail';
   return null;
 }
@@ -491,14 +492,49 @@ async function mobileLayout(page) {
 async function compare(page, before, after, ordinal) {
   await tid(page, 'eng-compare-from').selectOption(before);
   await tid(page, 'eng-compare-to').selectOption(after);
-  const observed = page.waitForResponse(
-    (r) =>
+  const observed = page.waitForResponse((r) => {
+    const url = new URL(r.url());
+    return (
       r.request().method() === 'GET' &&
-      new URL(r.url()).pathname.endsWith('/engineering/compare'),
-  );
+      url.origin === API &&
+      url.pathname === eng() + '/compare' &&
+      url.searchParams.size === 3 &&
+      url.searchParams.get('fromRevisionId') === before &&
+      url.searchParams.get('toRevisionId') === after &&
+      url.searchParams.get('limit') === '20'
+    );
+  });
   await tid(page, 'eng-compare').click();
-  assert.ok((await data(await observed)).some((x) => x.ordinal === ordinal));
+  const response = await observed;
+  diagnosticRecord('compare:exact-query:http:' + response.status());
+  const changes = await data(response);
+  const changed = changes.find((x) => x.ordinal === ordinal);
+  assert.ok(
+    changed &&
+      changed.changedFields.includes('catalog') &&
+      changed.changedFields.includes('quantityDecimal'),
+  );
+  // The actual compared payload must correspond to both immutable stored
+  // historical lines, not merely display a generic changed-row marker.
+  const [previous, successor] = await Promise.all([
+    lines(page.context(), runId, before),
+    lines(page.context(), runId, after),
+  ]);
+  assert.deepEqual(
+    changed.before,
+    previous.find((x) => x.row.ordinal === ordinal),
+  );
+  assert.deepEqual(
+    changed.after,
+    successor.find((x) => x.row.ordinal === ordinal),
+  );
+  assert.notEqual(
+    changed.before.catalog.productId,
+    changed.after.catalog.productId,
+  );
+  assert.equal(changed.after.quantityDecimal, '2.5');
   await visible(tid(page, 'eng-diff-' + ordinal));
+  return changes;
 }
 async function edit(
   page,
@@ -852,6 +888,7 @@ try {
   assert.deepEqual(approvalSnapshot(await current(c)), old);
   assert.deepEqual(await lines(c, runId, first.revisionId), oldLines);
 
+  step('actual immutable successor manual substitution');
   const admin = await apiLogin(catalogAdminEmail);
   const alternate = await alternateProduct(admin);
   const successor = await edit(page, 3, {
@@ -865,7 +902,33 @@ try {
   assert.equal(successor.revisionNumber, first.revisionNumber + 1);
   assert.notEqual(successor.revisionDigest, first.revisionDigest);
   assert.equal(successor.approval, null);
-  await compare(page, first.revisionId, successor.revisionId, 3);
+  step('actual desktop exact revision compare');
+  const forwardChanges = await compare(
+    page,
+    first.revisionId,
+    successor.revisionId,
+    3,
+  );
+  step('actual same and reverse immutable comparison');
+  const comparePath = (from, to) =>
+    eng() +
+    '/compare?fromRevisionId=' +
+    encodeURIComponent(from) +
+    '&toRevisionId=' +
+    encodeURIComponent(to) +
+    '&limit=20';
+  assert.deepEqual(
+    await get(c, comparePath(first.revisionId, first.revisionId)),
+    [],
+  );
+  assert.deepEqual(
+    await get(c, comparePath(successor.revisionId, first.revisionId)),
+    forwardChanges.map(({ before, after, ...facts }) => ({
+      ...facts,
+      before: after,
+      after: before,
+    })),
+  );
   assert.deepEqual(
     approvalSnapshot(await rev(c, runId, first.revisionId)),
     old,

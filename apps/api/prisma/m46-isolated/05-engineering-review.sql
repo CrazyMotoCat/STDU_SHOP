@@ -429,8 +429,8 @@ BEGIN
   SELECT COALESCE(jsonb_agg(j ORDER BY ord) FILTER(WHERE n<=take),'[]'::jsonb),CASE WHEN max(n)>take THEN max(ord) FILTER(WHERE n<=take) END INTO out,next FROM page;
  ELSIF kind='COMPARE' THEN
   IF (SELECT count(*) FROM m46.technical_revision WHERE run_id=rid AND id IN (rev,other))<>(CASE WHEN rev=other THEN 1 ELSE 2 END) THEN RETURN m46.spec_denial(a,NULL,rid,'ENGINEERING_READ','NOT_FOUND'); END IF;
-  WITH old AS (SELECT j FROM m46.technical_revision r CROSS JOIN LATERAL jsonb_array_elements(r.snapshot->'lines') x(j) WHERE r.id=rev AND r.run_id=rid),
-  newer AS (SELECT j FROM m46.technical_revision r CROSS JOIN LATERAL jsonb_array_elements(r.snapshot->'lines') x(j) WHERE r.id=other AND r.run_id=rid),
+  WITH old AS (SELECT j FROM m46.technical_revision compared_revision CROSS JOIN LATERAL jsonb_array_elements(compared_revision.snapshot->'lines') x(j) WHERE compared_revision.id=rev AND compared_revision.run_id=rid),
+  newer AS (SELECT j FROM m46.technical_revision compared_revision CROSS JOIN LATERAL jsonb_array_elements(compared_revision.snapshot->'lines') x(j) WHERE compared_revision.id=other AND compared_revision.run_id=rid),
   changed AS (SELECT (old.j->'row'->>'ordinal')::int ord,old.j before,newer.j after,
    (SELECT jsonb_agg(k ORDER BY k) FROM jsonb_object_keys(old.j) x(k) WHERE old.j->k IS DISTINCT FROM newer.j->k) fields
    FROM old JOIN newer ON old.j->'row'->'ordinal'=newer.j->'row'->'ordinal' WHERE old.j IS DISTINCT FROM newer.j AND (old.j->'row'->>'ordinal')::int>COALESCE(after_seq,0)),
