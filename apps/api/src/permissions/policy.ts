@@ -96,7 +96,14 @@ export const REGISTERED_PERMISSION_CODES = [
   ...CONTENT_PERMISSION_CODES,
   ...CATALOG_DOCUMENT_PERMISSION_CODES,
   // The installation-only additive registry is absent from every normal export/deployment.
-  ...(isolatedM46() ? (['specifications.process'] as const) : []),
+  ...(isolatedM46()
+    ? ([
+        'specifications.process',
+        'specifications.read',
+        'specifications.review',
+        'specifications.approve',
+      ] as const)
+    : []),
 ] as const;
 
 export const FULL_ADMIN_PERMISSIONS = PERMISSION_CODES;

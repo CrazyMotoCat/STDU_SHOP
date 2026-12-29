@@ -1,3 +1,4 @@
+import { SpecificationPersistenceService } from '../specification-admission/specification-persistence.service.js';
 import { SpecificationAdmissionService } from '../specification-admission/admission.service.js';
 import { SpecificationProcessingBroker } from '../specification-admission/processing-broker.js';
 import { Module } from '@nestjs/common';
@@ -24,11 +25,13 @@ import { InquiryScanStreamServer } from './scan-stream.server.js';
     InquiryScanStreamServer,
     SpecificationAdmissionService,
     SpecificationProcessingBroker,
+    SpecificationPersistenceService,
   ],
   exports: [
     InquiriesService,
     SpecificationAdmissionService,
     SpecificationProcessingBroker,
+    SpecificationPersistenceService,
   ],
 })
 export class InquiriesModule {}

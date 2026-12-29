@@ -7,6 +7,7 @@ import {
   waitWithAbort,
 } from '../inquiries/response-lifecycle.js';
 import { PrivateFileStorage } from '../storage/private-file-storage.js';
+import type { SourceExtraction } from '../specifications/specification-match-types.js';
 import {
   isolatedM46,
   localM46Database,
@@ -114,6 +115,8 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
     op: Action,
     request: string,
     run?: (row: Step, client: PoolClient) => Promise<T>,
+    extraction = false,
+    commitSignal?: AbortSignal,
   ): Promise<T | undefined> {
     const client = await this.connection().connect();
     let discard = false;
@@ -137,7 +140,9 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       const perform = async (action: Action) => {
         const start = performance.now();
         const { rows } = await client.query<Step>(
-          'SELECT * FROM m46.step($1::uuid,$2::bytea,$3::text,$4::uuid)',
+          extraction
+            ? 'SELECT * FROM m46.step_extraction($1::uuid,$2::bytea,$3::text,$4::uuid)'
+            : 'SELECT * FROM m46.step($1::uuid,$2::bytea,$3::text,$4::uuid)',
           [gid, tok, action, request],
         );
         const row = rows[0];
@@ -171,6 +176,7 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
         }
       }
       if (op === 'FINISH' && !(await perform('FINISH'))) throw denied();
+      commitSignal?.throwIfAborted();
       await client.query('COMMIT');
       return result;
     } catch (error) {
@@ -200,6 +206,38 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       client: PoolClient,
     ) => Promise<void>,
   ): Promise<T> {
+    return this.execute(grantId, external, dispatch, persist, false);
+  }
+  /** Staged extraction uses the protected writer in the existing FINISH
+   * transaction. The token remains inside the broker. */
+  async withExtraction(
+    grantId: string,
+    external: AbortSignal,
+    dispatch: (
+      bytes: Buffer,
+      source: VerifiedSource,
+      signal: AbortSignal,
+    ) => Promise<SourceExtraction>,
+  ): Promise<void> {
+    await this.execute(grantId, external, dispatch, undefined, true);
+  }
+  private async execute<T>(
+    grantId: string,
+    external: AbortSignal,
+    dispatch: (
+      bytes: Buffer,
+      source: VerifiedSource,
+      signal: AbortSignal,
+    ) => Promise<T>,
+    persist:
+      | ((
+          value: T,
+          source: VerifiedSource,
+          client: PoolClient,
+        ) => Promise<void>)
+      | undefined,
+    extraction: boolean,
+  ): Promise<T> {
     if (this.active) throw new Error('SPECIFICATION_PROCESSOR_BUSY');
     const control = new AbortController();
     const signal = AbortSignal.any([
@@ -211,6 +249,19 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
     this.active = control;
     const token = randomBytes(32),
       req = randomUUID();
+    const transition = <R>(
+      op: Action,
+      run?: (row: Step, client: PoolClient) => Promise<R>,
+    ) =>
+      this.transition(
+        grantId,
+        token,
+        op,
+        req,
+        run,
+        extraction,
+        op === 'FINISH' ? signal : undefined,
+      );
     let claimed = false,
       complete = false,
       checking = false,
@@ -218,12 +269,12 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       source: VerifiedSource | undefined;
     let timer: ReturnType<typeof setInterval> | undefined;
     try {
-      await this.transition(grantId, token, 'CLAIM', req);
+      await transition('CLAIM');
       claimed = true;
       // OPEN audits and commits before touching the filesystem. CHECK holds the
       // source/permission/lease locks across the bounded private staging pass.
       let descriptor: Step | undefined;
-      await this.transition(grantId, token, 'OPEN', req, async (row) => {
+      await transition('OPEN', async (row) => {
         descriptor = row;
       });
       const desc = descriptor as Step | undefined;
@@ -247,7 +298,7 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
         policy: PROCESS_POLICY,
       };
       const readSignal = AbortSignal.any([signal, AbortSignal.timeout(2800)]);
-      await this.transition(grantId, token, 'CHECK', req, async (row) => {
+      await transition('CHECK', async (row) => {
         const authorizedRead = AbortSignal.any([
           readSignal,
           AbortSignal.timeout(row.budget_ms!),
@@ -268,9 +319,9 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       if (!staged) throw denied();
       // Persist authorization/audit before dispatch. A fresh guarded read below
       // takes the locks again so a revocation between COMMIT and dispatch wins.
-      await this.transition(grantId, token, 'DISPATCH', req);
+      await transition('DISPATCH');
       let result: Promise<T> | undefined;
-      await this.transition(grantId, token, 'CHECK', req, async (row) => {
+      await transition('CHECK', async (row) => {
         signal.throwIfAborted();
         const releaseSignal = AbortSignal.any([
           signal,
@@ -286,7 +337,7 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       timer = setInterval(() => {
         if (checking || signal.aborted) return;
         checking = true;
-        void this.transition(grantId, token, 'CHECK', req)
+        void transition('CHECK')
           .catch(() => control.abort(denied()))
           .finally(() => {
             checking = false;
@@ -297,17 +348,21 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       clearInterval(timer);
       timer = undefined;
       signal.throwIfAborted();
-      await this.transition(
-        grantId,
-        token,
-        'FINISH',
-        req,
-        async (_row, client) => {
-          signal.throwIfAborted();
-          if (persist) await persist(value, source!, client);
-          signal.throwIfAborted();
-        },
-      );
+      await transition('FINISH', async (_row, client) => {
+        signal.throwIfAborted();
+        if (extraction) {
+          const payload = JSON.stringify(value);
+          if (!payload || Buffer.byteLength(payload, 'utf8') > 16 * 1024 * 1024)
+            throw denied();
+          const saved = await client.query<{ ok: boolean }>(
+            'SELECT m46.store_extraction($1::uuid,$2::bytea,$3::uuid,$4::jsonb) AS ok',
+            [grantId, token, req, payload],
+          );
+          if (saved.rows[0]?.ok !== true) throw denied();
+        }
+        if (persist) await persist(value, source!, client);
+        signal.throwIfAborted();
+      });
       complete = true;
       return value;
     } catch {
@@ -318,12 +373,9 @@ export class SpecificationProcessingBroker implements OnApplicationShutdown {
       if (timer) clearInterval(timer);
       staged?.fill(0);
       if (claimed && !complete)
-        await this.transition(
-          grantId,
-          token,
-          external.aborted ? 'CANCEL' : 'FAIL',
-          req,
-        ).catch(() => undefined);
+        await transition(external.aborted ? 'CANCEL' : 'FAIL').catch(
+          () => undefined,
+        );
       token.fill(0);
       this.active = undefined;
     }

@@ -12,3 +12,9 @@ export const unsupportedCsv = Buffer.from(
   'sku,quantity,unit\n"MX18",1.25,pcs\n',
   'ascii',
 );
+
+export const warningCsv = Buffer.from(
+  'sku,quantity,unit\nMX19,not-a-number,pcs\n',
+  'ascii',
+);
+export const readDeniedEmail = 'm46-no-spec-read@example.invalid';

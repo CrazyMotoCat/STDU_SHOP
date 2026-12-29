@@ -12,6 +12,8 @@ import {
   engineerId,
   otherEmail,
   unsupportedCsv,
+  warningCsv,
+  readDeniedEmail,
 } from './m46-synthetic.mjs';
 
 const root = process.cwd();
@@ -56,7 +58,11 @@ try {
     },
   );
   await client.query("SET stdu.m46_isolated='reviewed-synthetic'");
-  for (const file of ['01-local-scanner.sql', '02-admission.sql']) {
+  for (const file of [
+    '01-local-scanner.sql',
+    '02-admission.sql',
+    '03-specification-persistence.sql',
+  ]) {
     await client.query(
       await readFile(resolve(api, 'prisma/m46-isolated', file), 'utf8'),
     );
@@ -93,6 +99,7 @@ try {
     'inquiries.documents.download',
     'inquiries.transition',
     'specifications.process',
+    'specifications.read',
   ];
   const role = randomUUID();
   await client.query(
@@ -104,9 +111,28 @@ try {
     [role, permissions],
   );
   assert.equal(ins.rowCount, permissions.length);
-  for (const [id, email] of [
-    [engineerId, engineerEmail],
-    [randomUUID(), otherEmail],
+  const readDeniedRole = randomUUID();
+  await client.query(
+    "INSERT INTO role(id,code,name,state) VALUES($1,'m46-no-spec-read','M46 synthetic document reader','ACTIVE')",
+    [readDeniedRole],
+  );
+  const readDeniedPermissions = [
+    'inquiries.read_all',
+    'inquiries.documents.read',
+  ];
+  assert.equal(
+    (
+      await client.query(
+        'INSERT INTO role_permission(role_id,permission_id) SELECT $1,id FROM permission WHERE code=ANY($2::text[])',
+        [readDeniedRole, readDeniedPermissions],
+      )
+    ).rowCount,
+    readDeniedPermissions.length,
+  );
+  for (const [id, email, assignedRole] of [
+    [engineerId, engineerEmail, role],
+    [randomUUID(), otherEmail, role],
+    [randomUUID(), readDeniedEmail, readDeniedRole],
   ]) {
     const ph = await new IdentityCrypto().hashPassword(
       process.env.M46_ENGINEER_PASSWORD,
@@ -118,13 +144,15 @@ try {
     );
     await client.query(
       'INSERT INTO user_role(staff_user_id,role_id) VALUES($1,$2)',
-      [id, role],
+      [id, assignedRole],
     );
   }
-  await client.query(
-    "INSERT INTO m46.fixture_corpus(sha,size_bytes,profile,enabled) VALUES($1,$2,'CSV-ASCII-1',true)",
-    [createHash('sha256').update(csv).digest(), csv.byteLength],
-  );
+  for (const positive of [csv, warningCsv]) {
+    await client.query(
+      "INSERT INTO m46.fixture_corpus(sha,size_bytes,profile,enabled) VALUES($1,$2,'CSV-ASCII-1',true)",
+      [createHash('sha256').update(positive).digest(), positive.byteLength],
+    );
+  }
   await client.query(
     "INSERT INTO m46.fixture_corpus(sha,size_bytes,profile,enabled) VALUES($1,$2,'NEGATIVE-SCAN-1',true)",
     [
@@ -134,7 +162,7 @@ try {
   );
   await client.query('COMMIT');
   console.log(
-    'PASS isolated clean Prisma deployment, versioned admission extensions and synthetic role/corpus setup',
+    'PASS isolated clean Prisma deployment, versioned admission/persistence extensions and synthetic role/corpus setup',
   );
 } catch (error) {
   // DDL, credentials, connection strings and SQL parameters must not reach CI logs.

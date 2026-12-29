@@ -34,11 +34,19 @@ SERVICES = {
     "m46-init",
     "m46-db-proof",
     "m46-api",
+    "m46-parser",
     "m46-verifier",
     "m46-worker",
     "m46-readiness",
 }
-NETS = {"m46-scan", "m46-signature-egress", "m46-stream", "m46-db", "m46-cache"}
+NETS = {
+    "m46-scan",
+    "m46-signature-egress",
+    "m46-stream",
+    "m46-db",
+    "m46-cache",
+    "m46-parse",
+}
 LABEL = "com.stdu.run"
 TASK = "M4.6"
 TIMEOUT = 15
@@ -144,7 +152,7 @@ class Trial:
             M46_SIG_DIR=str(self.sig),
         )
         self.owned_tags = {}
-        for role in ["API", "BUILD", "CLAM"]:
+        for role in ["API", "BUILD", "CLAM", "PARSER"]:
             self.env["M46_" + role + "_IMAGE"] = f"{self.project}-{role.lower()}:trial"
             self.owned_tags[role] = self.env["M46_" + role + "_IMAGE"]
         for name in [
@@ -157,6 +165,7 @@ class Trial:
             "ENGINEER_PASSWORD",
         ]:
             self.env["M46_" + name] = secrets.token_urlsafe(34)
+        self.env["M46_PARSER_TOKEN"] = secrets.token_urlsafe(32)
         for key in ["SESSION_KEY", "RATE_KEY"]:
             self.env["M46_" + key] = secrets.token_hex(32)
         self.compose = [
@@ -238,7 +247,8 @@ class Trial:
         priv = {
             "m46-worker": {"m46-db", "m46-scan", "m46-stream"},
             "m46-readiness": {"m46-db", "m46-scan"},
-            "m46-api": {"m46-db", "m46-stream", "m46-cache"},
+            "m46-api": {"m46-db", "m46-stream", "m46-cache", "m46-parse"},
+            "m46-parser": {"m46-parse"},
             "m46-verifier": {"m46-db"},
             "m46-init": {"m46-db"},
             "m46-db-proof": {"m46-db"},
@@ -292,6 +302,40 @@ class Trial:
                     },
                     "scanner transport smoke must be credentialless",
                 )
+            if name == "m46-parser":
+                check(
+                    s.get("environment")
+                    == {
+                        "NODE_ENV": "test",
+                        "APP_ENV": "development",
+                        "M46_ISOLATED_SCAN": "v1",
+                        "M46_PARSER_TOKEN": self.env["M46_PARSER_TOKEN"],
+                        "PYTHONDONTWRITEBYTECODE": "1",
+                    }
+                    and s.get("read_only") is True
+                    and s.get("cap_drop") == ["ALL"]
+                    and s.get("pids_limit") == 64
+                    and int(s.get("mem_limit", 0)) == 768 * 1024 * 1024
+                    and float(s.get("cpus", 0)) == 1
+                    and s.get("platform") == "linux/amd64"
+                    and s.get("security_opt") == ["no-new-privileges:true"]
+                    and s.get("tmpfs")
+                    == ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"],
+                    "parser boundary or resource limits changed",
+                )
+            elif name == "m46-api":
+                check(
+                    s.get("environment", {}).get("M46_PARSER_TOKEN")
+                    == self.env["M46_PARSER_TOKEN"]
+                    and s.get("environment", {}).get("M46_PARSER_URL")
+                    == "http://m46-parser:8000",
+                    "missing fixed private parser endpoint and scoped credential",
+                )
+            else:
+                check(
+                    "M46_PARSER_TOKEN" not in s.get("environment", {}),
+                    "parser credential in unrelated service",
+                )
             actual = {}
             for m in s.get("volumes", []):
                 check(
@@ -334,6 +378,8 @@ class Trial:
             "-f",
             str(ROOT / dockerfile),
         ]
+        if role == "PARSER":
+            args += ["--platform", "linux/amd64"]
         if target:
             args += ["--target", target]
         run(args + ["."], timeout=720)
@@ -403,6 +449,7 @@ class Trial:
         self.build("BUILD", "apps/api/Dockerfile", "build")
         self.build("API", "apps/api/Dockerfile", "runtime")
         self.build("CLAM", "infra/isolated-clam/Dockerfile")
+        self.build("PARSER", "infra/compose/Dockerfile.m46-parser")
         for s in ["m46-postgres", "m46-redis"]:
             ref = self.config["services"][s]["image"]
             self.intent("pull-shared-image", ref)
@@ -476,6 +523,24 @@ class Trial:
         check(re.fullmatch(r"[a-z-]+", name), "invalid marker")
         run(["docker", "exec", self.service("m46-api"), "touch", "/tmp/m46-" + name])
 
+    def mark_uuid(self, name, value):
+        check(
+            re.fullmatch(r"[a-z-]+", name) and DOC.fullmatch(value),
+            "invalid coordination UUID",
+        )
+        run(
+            [
+                "docker",
+                "exec",
+                self.service("m46-api"),
+                "node",
+                "-e",
+                "const fs=require('node:fs');const p=process.argv[1];fs.writeFileSync(p+'.new',process.argv[2],{flag:'wx',mode:0o600});fs.renameSync(p+'.new',p)",
+                "/tmp/m46-" + name,
+                value,
+            ]
+        )
+
     def healthy(self, s, timeout):
         end = time.monotonic() + timeout
         while time.monotonic() < end:
@@ -525,8 +590,267 @@ class Trial:
             ),
         )
 
+    def verify_scan(self, doc, fixture):
+        check(DOC.fullmatch(doc), "expected internal source ID")
+        verified = run(
+            [
+                "docker",
+                "exec",
+                "-i",
+                self.service("m46-verifier"),
+                "node",
+                "dist/scan-worker/m46-verifier-main.js",
+                doc,
+            ],
+            data=fixture,
+            timeout=15,
+        )
+        check(
+            verified == "FIXTURE_PROFILE_VERIFIED", "missing independent scoped proof"
+        )
+        self.scan("CLEAN")
+        ok = self.sql(
+            f"""SELECT count(*) FROM m46.qualified_source q
+                JOIN public.inquiry_source_document_scan_job j ON j.id=q.job_id
+                WHERE q.document_id='{doc}'::uuid AND j.engine_version='ClamAV 1.4.7'
+                 AND j.signature_database_date BETWEEN clock_timestamp()-interval '24 hours' AND clock_timestamp();"""
+        )
+        check(ok == "1", "missing exact source + recent real scanner/independent proof")
+
+    def extraction_facts(self, key):
+        check(DOC.fullmatch(key), "expected UUID extraction command")
+        return self.sql(
+            f"""SELECT g.state || '|' || coalesce(z.status,'-') || '|' || coalesce(z.candidate_count,0)::text || '|' ||
+            (SELECT count(*) FROM m46.extraction_candidate c WHERE c.run_id=r.id)::text || '|' ||
+            (SELECT count(*) FROM m46.access_event a WHERE a.grant_id=g.id AND a.operation='DISPATCH' AND a.outcome='OK')::text
+            FROM m46.extraction_run r JOIN m46.processing_grant g ON g.id=r.grant_id
+            LEFT JOIN m46.extraction_result z ON z.run_id=r.id WHERE r.request_id='{key}'::uuid;"""
+        )
+
+    def wait_sql(
+        self, predicate, expected, timeout=16, description="database observation"
+    ):
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            if self.sql(predicate) == expected:
+                return
+            time.sleep(0.1)
+        raise Error(description + " timed out")
+
+    def extraction_persistence(self, doc, bad):
+        # The app checks RBAC, provenance, read model and concurrent replay itself;
+        # owner-side readback independently proves one persisted run and dispatch.
+        positive = self.wait_marker("extraction-positive", timeout=60)
+        check(
+            self.extraction_facts(positive) == "COMPLETE|CANDIDATES_ONLY|3|3|1",
+            "initial extraction not exactly one durable result/dispatch",
+        )
+        warning_doc = self.wait_marker("warning-document")
+        check(
+            DOC.fullmatch(warning_doc) and warning_doc not in {doc, bad},
+            "unexpected warning fixture identity",
+        )
+        self.verify_scan(warning_doc, "sku,quantity,unit\nMX19,not-a-number,pcs\n")
+        self.mark("warning-scanned")
+
+        outage = self.wait_marker("parser-outage-key")
+        self.assert_target()
+        run(["docker", "stop", "-t", "5", self.service("m46-parser")], timeout=10)
+        self.mark("parser-outage")
+        self.wait_marker("outage-done", timeout=40)
+        check(
+            self.extraction_facts(outage) == "FAILED|-|0|0|1",
+            "real parser outage left a result or no recorded dispatch",
+        )
+        self.start("m46-parser")
+        self.healthy("m46-parser", 50)
+        self.mark("parser-restored")
+
+        abort_key = self.wait_marker("extraction-abort-key")
+        check(DOC.fullmatch(abort_key), "expected cancellation request ID")
+        self.assert_target()
+        # Suspend the same real owned parser so the genuine dispatch cannot
+        # outrun a deterministic cancellation observation; no synthetic verdict.
+        run(["docker", "pause", self.service("m46-parser")], timeout=10)
+        self.mark("parser-paused")
+        self.wait_sql(
+            f"SELECT count(*) FROM m46.extraction_run r JOIN m46.processing_grant g ON g.id=r.grant_id WHERE r.request_id='{abort_key}'::uuid AND g.state='DISPATCHED';",
+            "1",
+            timeout=14,
+            description="in-flight actual parser dispatch before cancellation",
+        )
+        self.mark("cancel-extraction")
+        self.wait_marker("abort-done", timeout=35)
+        check(
+            self.extraction_facts(abort_key) == "CANCELLED|-|0|0|1",
+            "cancelled extraction left result or wrong durable state",
+        )
+        self.assert_target()
+        run(["docker", "unpause", self.service("m46-parser")], timeout=10)
+        # New process life avoids racing a previously disconnected child.
+        run(["docker", "stop", "-t", "5", self.service("m46-parser")], timeout=10)
+        self.start("m46-parser")
+        self.healthy("m46-parser", 50)
+        self.mark("parser-resumed")
+
+        revoke_key = self.wait_marker("extraction-revoke-key")
+        check(DOC.fullmatch(revoke_key), "expected revocation request ID")
+        self.assert_target()
+        run(["docker", "pause", self.service("m46-parser")], timeout=10)
+        self.mark("parser-revoke-paused")
+        self.wait_sql(
+            f"SELECT count(*) FROM m46.extraction_run r JOIN m46.processing_grant g ON g.id=r.grant_id WHERE r.request_id='{revoke_key}'::uuid AND g.state='DISPATCHED';",
+            "1",
+            timeout=14,
+            description="dispatched extraction before current actor revocation",
+        )
+        grant_id = self.sql(
+            f"SELECT grant_id FROM m46.extraction_run WHERE request_id='{revoke_key}'::uuid;"
+        )
+        self.mark_uuid("revoke-grant", grant_id)
+        self.wait_marker("revoke-done", timeout=35)
+        check(
+            self.extraction_facts(revoke_key) == "REVOKED|-|0|0|1",
+            "revoked extraction left result or wrong durable state",
+        )
+        self.assert_target()
+        run(["docker", "unpause", self.service("m46-parser")], timeout=10)
+        run(["docker", "stop", "-t", "5", self.service("m46-parser")], timeout=10)
+        self.start("m46-parser")
+        self.healthy("m46-parser", 50)
+        self.mark("parser-revoke-resumed")
+
+        rollback_key = self.wait_marker("rollback-key")
+        check(DOC.fullmatch(rollback_key), "expected rollback request ID")
+        # Hold a real PG table lock on candidate insertion only, after the
+        # result insert. Its natural bounded timeout proves rollback of both.
+        self.assert_target()
+        run(
+            [
+                "docker",
+                "exec",
+                "-d",
+                "-e",
+                "PGAPPNAME=m46-runtime-lock",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+                "-c",
+                "BEGIN; LOCK TABLE m46.extraction_candidate IN SHARE MODE; SELECT pg_sleep(20); ROLLBACK;",
+            ],
+            timeout=10,
+        )
+        held = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+                  WHERE a.application_name='m46-runtime-lock' AND l.relation='m46.extraction_candidate'::regclass
+                   AND l.mode='ShareLock' AND l.granted;"""
+        self.wait_sql(held, "1", timeout=5, description="candidate-only table lock")
+        self.mark("candidate-locked")
+        blocked = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid
+                     WHERE a.application_name='m46-processing-broker' AND l.relation='m46.extraction_candidate'::regclass
+                      AND l.mode='RowExclusiveLock' AND NOT l.granted;"""
+        self.wait_sql(
+            blocked,
+            "1",
+            timeout=14,
+            description="actual parser settlement blocked on candidate insert",
+        )
+        self.wait_marker("rollback-done", timeout=35)
+        check(
+            self.extraction_facts(rollback_key) == "FAILED|-|0|0|1",
+            "real candidate lock failure left partial result",
+        )
+        self.wait_sql(
+            held, "0", timeout=25, description="owned bounded lock session release"
+        )
+        self.mark("candidate-lock-released")
+
+        manual = self.wait_marker("manual-success", timeout=45)
+        check(
+            self.extraction_facts(manual) == "COMPLETE|NEEDS_MANUAL_REVIEW|2|2|1",
+            "explicit parser warning not retained exactly once",
+        )
+        for failed_key, state in [
+            (outage, "FAILED"),
+            (abort_key, "CANCELLED"),
+            (revoke_key, "REVOKED"),
+            (rollback_key, "FAILED"),
+        ]:
+            check(
+                self.extraction_facts(failed_key) == state + "|-|0|0|1",
+                "retry changed terminal extraction or dispatched again",
+            )
+        check(
+            self.extraction_facts(positive) == "COMPLETE|CANDIDATES_ONLY|3|3|1",
+            "earlier extraction was overwritten",
+        )
+        check(
+            self.sql(
+                f"""SELECT count(*) FROM m46.extraction_run r JOIN public.inquiry_source_document d ON d.id=r.document_id
+             JOIN public.inquiry_source_document_scan_job j ON j.id=r.job_id
+             JOIN m46.extraction_result z ON z.run_id=r.id
+             WHERE r.request_id IN ('{positive}'::uuid,'{manual}'::uuid)
+              AND r.inquiry_id=d.inquiry_id AND r.sha=d.sha256 AND r.size_bytes=d.size_bytes
+              AND r.job_version=j.completed_job_version AND r.scan_fingerprint=j.finalize_fingerprint
+              AND z.header->'original'=jsonb_build_object('sha256',encode(d.sha256,'hex'),'size_bytes',d.size_bytes,'format','CSV')
+              AND (SELECT sha256(convert_to(string_agg(c.candidate->>'original_text','' ORDER BY c.ordinal),'UTF8'))
+                   FROM m46.extraction_candidate c WHERE c.run_id=r.id)=d.sha256;"""
+            )
+            == "2",
+            "durable parser provenance does not reconstruct exact source",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.extraction_run WHERE document_id='{bad}'::uuid OR actor_id<>'46000000-0000-4000-8000-000000000022'::uuid;"
+            )
+            == "0",
+            "unqualified original or foreign actor created extraction run",
+        )
+        access = set(
+            self.sql(
+                "SELECT operation||':'||outcome FROM m46.extraction_access_event GROUP BY operation,outcome;"
+            ).splitlines()
+        )
+        check(
+            {"START:OK", "START:DENIED", "READ:OK", "READ:DENIED"} <= access,
+            "incomplete durable scoped extraction access audit",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.extraction_access_event WHERE request_id='{positive}'::uuid AND operation='START' AND outcome='DENIED' AND run_id IS NULL;"
+            )
+            == "1",
+            "conflicting request reuse not durably denied",
+        )
+        self.observed(
+            "real FastAPI parser, exact persisted row provenance, warning retention, scoped reads, idempotency, actual outage/cancellation/revocation and PostgreSQL write rollback"
+        )
+
+        # ACL proof via actual restricted-role statements (no data mutation).
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.extraction_result; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.extraction_candidate SET ordinal=ordinal WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN DELETE FROM m46.extraction_run WHERE false; RAISE EXCEPTION 'UNEXPECTED_DELETE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        self.observed(
+            "actual isolated PostgreSQL roles cannot bypass scoped extraction procedures or write history directly"
+        )
+
     def test(self):
-        self.start("m46-postgres", "m46-redis", "m46-signatures")
+        self.start("m46-postgres", "m46-redis", "m46-signatures", "m46-parser")
+        self.healthy("m46-parser", 50)
         self.healthy("m46-postgres", 75)
         self.start("m46-init")
         self.finish("m46-init", 250)
@@ -575,37 +899,8 @@ class Trial:
             )
         self.start("m46-api")
         doc = self.wait_marker("positive-document")
-        check(DOC.fullmatch(doc), "expected internal source ID")
-        # Independent verifier sees only the original synthetic fixture supplied by
-        # the test (no storage mount or HTTP grant). It cannot assert a CLEAN verdict.
-        csv = "sku,quantity,unit\nMX17,1.125,pcs\nMX17,2.25,pcs\n"
-        verified = run(
-            [
-                "docker",
-                "exec",
-                "-i",
-                self.service("m46-verifier"),
-                "node",
-                "dist/scan-worker/m46-verifier-main.js",
-                doc,
-            ],
-            data=csv,
-            timeout=15,
-        )
-        check(
-            verified == "FIXTURE_PROFILE_VERIFIED", "missing independent scoped proof"
-        )
-        self.scan("CLEAN")
-        # This is deliberately read-only. Never seed a positive result or mint a test lease.
-        ok = self.sql(
-            """SELECT count(*) FROM m46.qualified_source q
-                      JOIN public.inquiry_source_document_scan_job j ON j.id=q.job_id
-                      WHERE q.document_id='"""
-            + doc
-            + """'::uuid AND j.engine_version='ClamAV 1.4.7'
-                        AND j.signature_database_date BETWEEN clock_timestamp()-interval '24 hours' AND clock_timestamp();"""
-        )
-        check(ok == "1", "missing exact source + recent real scanner/independent proof")
+        # The separate verifier receives only the pre-upload synthetic fixture.
+        self.verify_scan(doc, "sku,quantity,unit\nMX17,1.125,pcs\nMX17,2.25,pcs\n")
         self.observed(
             "actual public upload, independent fixture proof and fresh real ClamD result agree on exact source"
         )
@@ -614,6 +909,7 @@ class Trial:
         check(DOC.fullmatch(bad) and doc != bad, "unexpected negative document")
         self.scan("SCAN_ERROR")
         self.mark("negative-scanned")
+        self.extraction_persistence(doc, bad)
         self.wait_marker("await-readiness-loss", timeout=155)
         self.assert_target()
         run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)
@@ -684,6 +980,9 @@ class Trial:
                 and x["Name"] == "/" + self.project + "-" + service + "-1",
                 "refuse changed container",
             )
+            if x["State"].get("Paused"):
+                check(service == "m46-parser", "unexpected paused resource")
+                run(["docker", "unpause", cid], timeout=10)
             if x["State"]["Running"]:
                 run(["docker", "stop", "-t", "5", cid], timeout=10)
             run(["docker", "container", "rm", cid], timeout=10)
