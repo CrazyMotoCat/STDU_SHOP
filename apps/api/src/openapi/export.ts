@@ -34,6 +34,8 @@ import { StaffEngineeringController } from '../specifications/engineering.contro
 import { StaffTechnicalHandoffController } from '../specifications/handoff.controller.js';
 import { StaffSpecificationsController } from '../specifications/specifications.controller.js';
 import { SPEC_SCHEMAS } from '../specifications/specifications.openapi.js';
+import { StaffPdfExtractionsController } from '../specifications/pdf-extractions.controller.js';
+import { PDF_EXTRACTION_SCHEMAS } from '../specifications/pdf-extractions.openapi.js';
 
 const headers = {
   requestId: {
@@ -771,6 +773,151 @@ export async function createSpecificationRuntimeOpenApi() {
         )
           ok.headers.ETag = { schema: { type: 'string' } };
       }
+      for (const code of [
+        '400',
+        '401',
+        '403',
+        '404',
+        '409',
+        '413',
+        '415',
+        '429',
+        '500',
+        '503',
+      ])
+        operation.responses[code] = {
+          description:
+            'Stable scoped error; no private content or credentials.',
+          headers: {
+            'X-Request-Id': headers.requestId,
+            'Cache-Control': headers.cache,
+            ...(code === '429' ? { 'Retry-After': headers.retry } : {}),
+          },
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/SpecError' },
+            },
+          },
+        };
+    }
+  retainReferencedSchemas(document);
+  for (const schema of Object.values(document.components.schemas))
+    normalizeSchema(schema);
+  return document;
+}
+
+/** Separate profile-specific PDF API. Existing 25 CSV operations stay frozen. */
+export async function createPdfExtractionRuntimeOpenApi() {
+  const document = await createNestOpenApiDocument(false);
+  for (const path of Object.keys(document.paths))
+    if (
+      !path.startsWith('/v1/staff/specifications/') ||
+      !path.includes('/pdf-extractions')
+    )
+      delete document.paths[path];
+  const notes: Record<
+    string,
+    { invariants: string[]; errorsBeforeObjectLookup: string[] }
+  > = {};
+  for (const path of Object.values(document.paths))
+    for (const op of Object.values(path)) {
+      if (
+        !op ||
+        typeof op !== 'object' ||
+        !('operationId' in op) ||
+        typeof op.operationId !== 'string'
+      )
+        continue;
+      const write =
+        op.operationId.startsWith('start') ||
+        op.operationId.startsWith('cancel');
+      notes[op.operationId] = {
+        invariants: [
+          'Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.',
+          write
+            ? 'Explicit current scoped staff command with UUID idempotency; start compares inquiry version and independent positive proof; cancel revokes only the scoped active attempt.'
+            : 'Current read permission and inquiry scope; immutable scoped historical candidates with exact physical page-local coordinates and warnings.',
+        ],
+        errorsBeforeObjectLookup: [
+          'AUTH_REQUIRED',
+          'PASSWORD_CHANGE_REQUIRED',
+          'FORBIDDEN',
+          ...(write
+            ? ['ORIGIN_FORBIDDEN', 'CSRF_INVALID', 'VALIDATION_ERROR']
+            : []),
+        ],
+      };
+    }
+  inventoryRoutes(document, [StaffPdfExtractionsController], 5, notes);
+  document.info = {
+    title: 'STDU isolated R1-011 sealed PDF extraction API',
+    version: '1.0.0',
+    description:
+      'Synthetic sealed PDF-TEXT-1 only; separate profile-specific candidate extraction and immutable history. No approval or quote authority.',
+  };
+  document.servers = [
+    {
+      url: 'http://127.0.0.1:3001',
+      description: 'Explicitly isolated development/test profile only.',
+    },
+  ];
+  document.openapi = '3.0.3';
+  document.components ??= {};
+  document.components.schemas = {
+    ...PDF_EXTRACTION_SCHEMAS,
+    SpecError: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['code', 'message', 'requestId'],
+      properties: {
+        code: { type: 'string' },
+        message: { type: 'string' },
+        requestId: { type: 'string', format: 'uuid' },
+        fields: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['field', 'code'],
+            properties: { field: { type: 'string' }, code: { type: 'string' } },
+          },
+        },
+      },
+    },
+  };
+  document.components.securitySchemes = {
+    staffCookie: {
+      type: 'apiKey',
+      in: 'cookie',
+      name: '__Host-stdu_staff',
+      description:
+        'Existing authorized staff session; explicit development cookie profile is used in the isolated fixture.',
+    },
+  };
+  for (const [pathName, path] of Object.entries(document.paths))
+    for (const op of Object.values(path)) {
+      if (!op || typeof op !== 'object' || !('responses' in op)) continue;
+      const operation = op as {
+        responses: Record<string, unknown>;
+        parameters?: Record<string, unknown>[];
+      };
+      operation.parameters = [
+        ...(operation.parameters ?? []).filter((p) => p.in !== 'path'),
+        ...[...pathName.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(([, name]) => ({
+          in: 'path',
+          name,
+          required: true,
+          schema: { type: 'string', format: 'uuid' },
+        })),
+      ];
+      const ok = operation.responses['200'] as {
+        headers?: Record<string, unknown>;
+      };
+      if (ok)
+        ok.headers = {
+          'X-Request-Id': headers.requestId,
+          'Cache-Control': headers.cache,
+        };
       for (const code of [
         '400',
         '401',
