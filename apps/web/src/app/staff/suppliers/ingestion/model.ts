@@ -3,13 +3,175 @@ export type Session = {
   permissions: string[];
   passwordChangeRequired: boolean;
 };
-export type Source = {
+export const fixtureProfiles = ['offers-v1', 'mixed-v1'] as const;
+export type FixtureProfile = (typeof fixtureProfiles)[number];
+export type SourceState = 'ENABLED' | 'DISABLED';
+export type SourceLimits = {
+  maxRows: number;
+  maxAttempts: number;
+  timeoutMs: number;
+};
+export type Source = SourceLimits & {
   id: string;
   supplierId: string;
   version: number;
-  state: string;
-  fixtureKey: string;
+  state: SourceState;
+  adapterVersion: 'fixture-json/1';
+  fixtureKey: FixtureProfile;
 };
+
+export function supplierOptionLabel(
+  item: { id: string; legalName: string },
+  page: readonly { id: string; legalName: string }[],
+): string {
+  const name = item.legalName.trim();
+  const normalized = name.toLocaleLowerCase('ru');
+  const same = page.filter(
+    (other) =>
+      other.id !== item.id &&
+      other.legalName.trim().toLocaleLowerCase('ru') === normalized,
+  );
+  if (!same.length && name) return name;
+  const compact = item.id.replaceAll('-', '');
+  let width = 6;
+  while (
+    width < compact.length &&
+    same.some((other) =>
+      other.id.replaceAll('-', '').endsWith(compact.slice(-width)),
+    )
+  )
+    width++;
+  return (name || 'Поставщик') + ' · …' + compact.slice(-width);
+}
+
+export const sourceLimitFields = [
+  { key: 'maxRows', label: 'Максимум строк', min: 1, max: 100 },
+  { key: 'maxAttempts', label: 'Максимум попыток', min: 1, max: 5 },
+  { key: 'timeoutMs', label: 'Тайм-аут, мс', min: 100, max: 10000 },
+] as const;
+
+export function parseSourceLimits(values: FormData): SourceLimits | null {
+  const limits: SourceLimits = { maxRows: 0, maxAttempts: 0, timeoutMs: 0 };
+  for (const { key, min, max } of sourceLimitFields) {
+    const raw = values.get(key);
+    if (typeof raw !== 'string' || !/^\d+$/.test(raw)) return null;
+    const value = Number(raw);
+    if (!Number.isInteger(value) || value < min || value > max) return null;
+    limits[key] = value;
+  }
+  return limits;
+}
+
+export type SourceCommand =
+  | {
+      method: 'POST';
+      path: '/v1/staff/ingestion/sources';
+      body: SourceLimits & {
+        supplierId: string;
+        adapterVersion: 'fixture-json/1';
+        fixtureKey: FixtureProfile;
+      };
+    }
+  | {
+      method: 'PATCH';
+      path: string;
+      body: {
+        expectedVersion: number;
+        state: SourceState;
+      } & Partial<SourceLimits>;
+    };
+
+// Only a complete, matching server receipt confirms a source mutation.
+export function sourceReceipt(
+  response: unknown,
+  command: SourceCommand,
+  previous: Source | null,
+): Source | null {
+  if (!response || typeof response !== 'object' || !('data' in response))
+    return null;
+  const data = response.data;
+  if (!data || typeof data !== 'object') return null;
+  const value = data as Record<string, unknown>;
+  if (
+    typeof value.id !== 'string' ||
+    !uuid(value.id) ||
+    typeof value.supplierId !== 'string' ||
+    !uuid(value.supplierId) ||
+    value.adapterVersion !== 'fixture-json/1' ||
+    !fixtureProfiles.some((profile) => profile === value.fixtureKey)
+  )
+    return null;
+  const expected =
+    command.method === 'POST'
+      ? { ...command.body, version: 1, state: 'ENABLED' }
+      : previous && {
+          ...previous,
+          ...command.body,
+          version: command.body.expectedVersion + 1,
+        };
+  if (
+    !expected ||
+    (command.method === 'PATCH' && (!previous || value.id !== previous.id)) ||
+    value.supplierId.toLowerCase() !== expected.supplierId.toLowerCase() ||
+    value.version !== expected.version ||
+    value.state !== expected.state ||
+    value.fixtureKey !== expected.fixtureKey ||
+    sourceLimitFields.some(({ key }) => value[key] !== expected[key])
+  )
+    return null;
+  return value as Source;
+}
+
+export function createSourceCommand(values: FormData): SourceCommand | null {
+  const limits = parseSourceLimits(values);
+  const supplierId = values.get('supplierId');
+  const fixtureKey = values.get('fixtureKey');
+  if (
+    !limits ||
+    typeof supplierId !== 'string' ||
+    !uuid(supplierId) ||
+    !fixtureProfiles.some((profile) => profile === fixtureKey)
+  )
+    return null;
+  return {
+    method: 'POST',
+    path: '/v1/staff/ingestion/sources',
+    body: {
+      supplierId,
+      adapterVersion: 'fixture-json/1',
+      fixtureKey: fixtureKey as FixtureProfile,
+      ...limits,
+    },
+  };
+}
+
+export function editSourceLimits(
+  source: Source,
+  values: FormData,
+): SourceCommand | null {
+  const limits = parseSourceLimits(values);
+  if (
+    !limits ||
+    sourceLimitFields.every(({ key }) => source[key] === limits[key])
+  )
+    return null;
+  return {
+    method: 'PATCH',
+    path: '/v1/staff/ingestion/sources/' + source.id,
+    body: { expectedVersion: source.version, state: source.state, ...limits },
+  };
+}
+
+export function toggleSourceCommand(source: Source): SourceCommand {
+  return {
+    method: 'PATCH',
+    path: '/v1/staff/ingestion/sources/' + source.id,
+    body: {
+      expectedVersion: source.version,
+      state: source.state === 'ENABLED' ? 'DISABLED' : 'ENABLED',
+    },
+  };
+}
 export type Run = {
   id: string;
   sourceId: string;

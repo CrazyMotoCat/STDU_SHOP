@@ -20,6 +20,7 @@ export async function reviewUiAcceptance({
   clear,
   identity,
   identityJourney,
+  sourceJourney,
 }) {
   const origin = process.env.R1_009A_WEB_ORIGIN;
   assert.match(origin ?? '', /^https:\/\/127\.0\.0\.1:\d+$/);
@@ -173,6 +174,8 @@ export async function reviewUiAcceptance({
               secure: true,
             })),
           );
+          if (sourceJourney)
+            await sourceUiFlow({ context, origin, sourceJourney, screenshots });
           const page = await context.newPage();
           const errors = [];
           page.on('pageerror', (error) => errors.push(error.message));
@@ -354,6 +357,144 @@ export async function reviewUiAcceptance({
     for (const socket of upgrades) socket.destroy();
     proxy.closeAllConnections();
     await new Promise((ok) => proxy.close(ok));
+  }
+}
+
+// Use the existing signed-in TEST employee and real HTTPS proxy. No HTTP mocks.
+async function sourceUiFlow({ context, origin, sourceJourney, screenshots }) {
+  const page = await context.newPage();
+  const base = '/v1/staff/ingestion';
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  const receipt = async (method, path, status, action) => {
+    const [response] = await Promise.all([
+      page.waitForResponse(
+        (res) =>
+          res.url() === origin + path && res.request().method() === method,
+      ),
+      action.click(),
+    ]);
+    assert.equal(response.status(), status);
+    const body = await response.json();
+    assert.equal(typeof body.data?.id, 'string');
+    return body.data;
+  };
+  const savedNotice = () =>
+    page.getByText('Настройки источника сохранены. Обработка не запускалась.', {
+      exact: true,
+    });
+  try {
+    await page.goto(origin + '/staff/suppliers/ingestion');
+    await button('Создать TEST-источник').click();
+    await page
+      .getByLabel('Активный поставщик')
+      .selectOption(sourceJourney.supplierId);
+    await page.getByLabel('Набор данных').selectOption('offers-v1');
+    const created = await receipt(
+      'POST',
+      base + '/sources',
+      201,
+      button('Сохранить новый источник'),
+    );
+    await page
+      .getByText('TEST-источник создан. Обработка не запускалась.', {
+        exact: true,
+      })
+      .waitFor();
+    const sourceId = created.id;
+    await sourceJourney.saved(sourceId, 1, 'ENABLED', 50);
+
+    await button('Настроить выбранный источник').click();
+    await page.getByLabel('Максимум строк').fill('42');
+    const edited = await receipt(
+      'PATCH',
+      base + '/sources/' + sourceId,
+      200,
+      button('Сохранить лимиты'),
+    );
+    assert.equal(edited.id, sourceId);
+    await savedNotice().waitFor();
+    await sourceJourney.saved(sourceId, 2, 'ENABLED', 42);
+
+    const disabled = await receipt(
+      'PATCH',
+      base + '/sources/' + sourceId,
+      200,
+      button('Отключить выбранный источник'),
+    );
+    assert.equal(disabled.id, sourceId);
+    await savedNotice().waitFor();
+    await sourceJourney.saved(sourceId, 3, 'DISABLED', 42);
+
+    const enabled = await receipt(
+      'PATCH',
+      base + '/sources/' + sourceId,
+      200,
+      button('Включить выбранный источник'),
+    );
+    assert.equal(enabled.id, sourceId);
+    await savedNotice().waitFor();
+    await sourceJourney.saved(sourceId, 4, 'ENABLED', 42);
+
+    const run = await receipt(
+      'POST',
+      base + '/runs',
+      201,
+      button('Запустить выбранный источник'),
+    );
+    await page
+      .getByText(
+        'Запуск поставлен в очередь. Обновите данные после обработки.',
+        {
+          exact: true,
+        },
+      )
+      .waitFor();
+    const rowIds = await sourceJourney.finish(sourceId, run.id);
+    assert.equal(rowIds.length, 2);
+
+    // Refresh through the ordinary workspace and find the exact saved run.
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.request().method() === 'GET' &&
+          new URL(response.url()).origin === origin &&
+          new URL(response.url()).pathname === base + '/runs',
+      ),
+      button('Обновить данные').click(),
+    ]);
+    const target = page.getByTestId('run-' + run.id);
+    const runs = page.locator('[data-testid^="run-"]');
+    const loading = page.getByText('Загрузка запусков…', { exact: true });
+    await loading.waitFor({ state: 'hidden' });
+    await runs.first().waitFor();
+    for (let index = 0; index < 8 && !(await target.isVisible()); index++) {
+      const next = button('Следующие запуски');
+      if (!(await next.isEnabled())) break;
+      const previous = await runs.first().getAttribute('data-testid');
+      await next.click();
+      if (previous)
+        await page.getByTestId(previous).waitFor({ state: 'detached' });
+      await loading.waitFor({ state: 'hidden' });
+      await runs.first().waitFor();
+    }
+    await target.getByText('Завершён', { exact: true }).waitFor();
+    await target
+      .getByText('Кандидатов 2 · ошибок 0', { exact: true })
+      .waitFor();
+    await target.click();
+    for (const id of rowIds) await page.getByTestId('row-' + id).waitFor();
+    assert.deepEqual(errors, []);
+    await page.screenshot({
+      path: resolve(screenshots, 'source-complete-1440.png'),
+      fullPage: true,
+    });
+    console.log(
+      'PASS M3-UI-SOURCE-01 real HTTPS browser → Nest → worker → PG: create/edit/disable/enable/manual run, COMPLETE with two staged candidates',
+    );
+  } finally {
+    await page.close();
   }
 }
 
