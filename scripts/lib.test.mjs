@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { spawn } from 'node:child_process';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { run } from './lib.mjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { requireLocalDocker, run } from './lib.mjs';
 
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal()),
@@ -68,5 +68,42 @@ describe('child process completion', () => {
       { capture: true },
     );
     expect(output).toBe(payload);
+  });
+});
+
+describe('effective local Docker target', () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  function dockerResponse(output) {
+    const child = fakeChild();
+    setImmediate(() => {
+      child.stdout.end(output);
+      child.stderr.end();
+      child.emit('close', 0);
+    });
+  }
+
+  it('refuses a remote DOCKER_HOST when no explicit context overrides it', async () => {
+    vi.stubEnv('APP_ENV', 'development');
+    vi.stubEnv('DOCKER_CONTEXT', undefined);
+    vi.stubEnv('DOCKER_HOST', 'tcp://remote.example:2376');
+    dockerResponse('default');
+    await expect(requireLocalDocker()).rejects.toThrow(
+      'requires a local Docker context',
+    );
+    expect(spawn).toHaveBeenCalledOnce();
+  });
+
+  it('uses the named context in preference to DOCKER_HOST', async () => {
+    vi.stubEnv('APP_ENV', 'development');
+    vi.stubEnv('DOCKER_CONTEXT', 'local');
+    vi.stubEnv('DOCKER_HOST', 'tcp://remote.example:2376');
+    dockerResponse('local');
+    dockerResponse('unix:///var/run/docker.sock');
+    await expect(requireLocalDocker()).resolves.toEqual({
+      context: 'local',
+      endpoint: 'unix:///var/run/docker.sock',
+      flags: ['--context', 'local'],
+    });
   });
 });
