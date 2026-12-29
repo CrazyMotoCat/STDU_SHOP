@@ -298,14 +298,21 @@ const m46Gate = lines(
   '          M46_RESULT: ${{ needs.m46-admission.result }}',
   '        run: test "$M46_RESULT" = success',
 );
+const m46Needs = lines(
+  '    needs:',
+  '      [',
+  '        plan,',
+  '        full,',
+  '        m46-admission,',
+  '        m46-pdf-dry,',
+  '        m46-pdf-db-dry,',
+  '        m46-pdf-db-controlled,',
+  '      ]',
+).trimEnd();
 function assertM46Coverage(source) {
   assert.equal(section(source, '\n  m46-admission:\n', '\n  plan:'), m46Trial);
   assert.equal(source.split(m46Gate).length, 2);
-  assert(
-    source.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
-    ),
-  );
+  assert(source.includes('if: ${{ always() }}\n' + m46Needs));
 }
 test('M4.6 requires the actual isolated pipeline on the exact candidate before the FULL gate', () => {
   assertM46Coverage(full);
@@ -317,10 +324,7 @@ test('M4.6 requires the actual isolated pipeline on the exact candidate before t
     ],
     ['M46_RESULT: ${{ needs.m46-admission.result }}', 'M46_RESULT: success'],
     ['run: test "$M46_RESULT" = success', 'run: true'],
-    [
-      'needs: [plan, full, m46-admission, m46-pdf-dry]',
-      'needs: [plan, full, m46-pdf-dry]',
-    ],
+    [m46Needs, m46Needs.replace('        m46-admission,\n', '')],
   ])
     assert.throws(() => assertM46Coverage(replaceOnce(full, before, after)));
 });
@@ -371,7 +375,7 @@ const pdfDryTrial = lines(
 const fullMergeGate = lines(
   "    name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}",
   '    if: ${{ always() }}',
-  '    needs: [plan, full, m46-admission, m46-pdf-dry]',
+  m46Needs,
   '    runs-on: ubuntu-24.04',
   '    timeout-minutes: 5',
   '    steps:',
@@ -390,6 +394,14 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_DRY_RESULT: ${{ needs.m46-pdf-dry.result }}',
   '        run: test "$M46_PDF_DRY_RESULT" = success',
+  '      - name: Require actual DB-bound PDF dry evidence without admission',
+  '        env:',
+  '          M46_PDF_DB_DRY_RESULT: ${{ needs.m46-pdf-db-dry.result }}',
+  '        run: test "$M46_PDF_DB_DRY_RESULT" = success',
+  '      - name: Require separate controlled PDF DB contract evidence',
+  '        env:',
+  '          M46_PDF_DB_CONTROLLED_RESULT: ${{ needs.m46-pdf-db-controlled.result }}',
+  '        run: test "$M46_PDF_DB_CONTROLLED_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -458,10 +470,7 @@ test('PDF dry evidence is mandatory, exact, bounded and separate from admission'
     assertPdfDryCoverage(replaceOnce(full, pdfDryTrial, '    if: false')),
   );
   for (const [before, after] of [
-    [
-      'needs: [plan, full, m46-admission, m46-pdf-dry]',
-      'needs: [plan, full, m46-admission]',
-    ],
+    [m46Needs, m46Needs.replace('        m46-pdf-dry,\n', '')],
     [
       'M46_PDF_DRY_RESULT: ${{ needs.m46-pdf-dry.result }}',
       'M46_PDF_DRY_RESULT: success',
@@ -482,6 +491,126 @@ test('PDF dry evidence is mandatory, exact, bounded and separate from admission'
     assert.throws(() =>
       assertPdfDryCoverage(replaceOnce(full, fullMergeGate, badGate)),
     );
+  }
+});
+
+const pdfDbTrial = (mode, name, timeout, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${timeout}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-db-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-db-owned-run.py --${mode}`,
+    `          python3 -B scripts/m46-pdf-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const pdfDbGenuineTrial = pdfDbTrial(
+  'genuine',
+  'M4.6 PDF-TEXT-1 real isolated DB-bound dry evidence (no admission)',
+  40,
+  'Real uploaded sealed PDF, raw and independent decoded observations and negative DB closure',
+);
+const pdfDbControlledTrial = pdfDbTrial(
+  'controlled',
+  'M4.6 PDF DB dry controlled contract (separate fresh isolated PostgreSQL)',
+  25,
+  'Controlled isolated PostgreSQL role, generation, replay, expiry and rollback regressions (no scanner evidence)',
+);
+function assertPdfDbCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-pdf-db-dry:\n', '\n  m46-pdf-db-controlled:'),
+    pdfDbGenuineTrial,
+  );
+  assert.equal(
+    section(source, '\n  m46-pdf-db-controlled:\n', '\n  m46-pdf-dry:'),
+    pdfDbControlledTrial,
+  );
+  assertPdfDryCoverage(source);
+  assertM46Coverage(source);
+}
+test('PDF DB dry requires both genuine bounded evidence and separate controlled SQL on the exact candidate', () => {
+  assertPdfDbCoverage(full);
+  for (const [mode, job] of [
+    ['genuine', pdfDbGenuineTrial],
+    ['controlled', pdfDbControlledTrial],
+  ]) {
+    for (const [before, after] of [
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      [
+        'if: $' +
+          "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+        'if: false',
+      ],
+      [
+        `scripts/m46-pdf-db-owned-run.py --${mode}`,
+        `scripts/m46-pdf-db-owned-run.py --${mode} || true`,
+      ],
+      [`scripts/m46-pdf-db-owned-run.py --${mode}`, 'echo skipped'],
+      [
+        `scripts/m46-pdf-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        'echo skipped',
+      ],
+      [
+        `scripts/m46-pdf-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        `scripts/m46-pdf-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA" || true`,
+      ],
+    ]) {
+      assert.throws(() =>
+        assertPdfDbCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+    }
+  }
+  for (const [job, variable] of [
+    ['m46-pdf-db-dry', 'M46_PDF_DB_DRY_RESULT'],
+    ['m46-pdf-db-controlled', 'M46_PDF_DB_CONTROLLED_RESULT'],
+  ]) {
+    const needs = m46Needs;
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [needs, needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ]) {
+      assert.throws(() =>
+        assertPdfDbCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    }
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = state === undefined ? {} : { [variable]: state };
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
   }
 });
 
@@ -604,11 +733,7 @@ test('PDF dry merger condition rejects every non-success or missing result', () 
 });
 
 test('gate always runs, explicit required success and main groups are unique', () => {
-  assert(
-    full.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
-    ),
-  );
+  assert(full.includes('if: ${{ always() }}\n' + m46Needs));
   assert(full.includes('run: test "$M46_RESULT" = success'));
   assert(full.includes('github.event.pull_request.number || github.run_id'));
   assert(
@@ -789,11 +914,7 @@ test('FULL is cancellable while failed planning still requests full acceptance',
     ),
   );
   assert(!job.includes('if: ${{ always() &&'));
-  assert(
-    full.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
-    ),
-  );
+  assert(full.includes('if: ${{ always() }}\n' + m46Needs));
   assert(full.includes('run: test "$M46_RESULT" = success'));
   assert(job.includes('if: always()\n        run: pnpm compose:stop'));
 });

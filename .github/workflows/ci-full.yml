@@ -30,6 +30,44 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m46-pdf-db-dry:
+    name: M4.6 PDF-TEXT-1 real isolated DB-bound dry evidence (no admission)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real uploaded sealed PDF, raw and independent decoded observations and negative DB closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-db-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-db-owned-run.py --genuine
+          python3 -B scripts/m46-pdf-db-ledger-check.py "$task_temp" genuine "$GITHUB_SHA"
+
+  m46-pdf-db-controlled:
+    name: M4.6 PDF DB dry controlled contract (separate fresh isolated PostgreSQL)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Controlled isolated PostgreSQL role, generation, replay, expiry and rollback regressions (no scanner evidence)
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-db-controlled-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-db-owned-run.py --controlled
+          python3 -B scripts/m46-pdf-db-ledger-check.py "$task_temp" controlled "$GITHUB_SHA"
+
   m46-pdf-dry:
     name: M4.6 PDF-TEXT-1 real isolated component evidence (no admission)
     needs: plan
@@ -245,7 +283,15 @@ jobs:
   merge-gate:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}
     if: ${{ always() }}
-    needs: [plan, full, m46-admission, m46-pdf-dry]
+    needs:
+      [
+        plan,
+        full,
+        m46-admission,
+        m46-pdf-dry,
+        m46-pdf-db-dry,
+        m46-pdf-db-controlled,
+      ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -264,6 +310,14 @@ jobs:
         env:
           M46_PDF_DRY_RESULT: ${{ needs.m46-pdf-dry.result }}
         run: test "$M46_PDF_DRY_RESULT" = success
+      - name: Require actual DB-bound PDF dry evidence without admission
+        env:
+          M46_PDF_DB_DRY_RESULT: ${{ needs.m46-pdf-db-dry.result }}
+        run: test "$M46_PDF_DB_DRY_RESULT" = success
+      - name: Require separate controlled PDF DB contract evidence
+        env:
+          M46_PDF_DB_CONTROLLED_RESULT: ${{ needs.m46-pdf-db-controlled.result }}
+        run: test "$M46_PDF_DB_CONTROLLED_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}
