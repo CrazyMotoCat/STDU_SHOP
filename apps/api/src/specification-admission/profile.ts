@@ -37,3 +37,22 @@ export function localM46Database(raw: string | undefined, principal: string) {
     throw new Error('M46_ISOLATED_DATABASE_REQUIRED');
   return url;
 }
+
+/** Separate 09 positive PDF extraction. Installation guard only, never byte or
+ * processing authority. The database independently verifies every fence. */
+export function isolatedPdfExtraction(env = process.env) {
+  return (
+    isolatedM46(env) &&
+    env.M46_PDF_POSITIVE === 'sealed-synthetic-v1' &&
+    env.M46_PDF_EXTRACTION === 'sealed-synthetic-v1' &&
+    env.M46_PDF_POSITIVE_CONTRACT_TEST === undefined &&
+    env.M46_PDF_DB_DRY === undefined &&
+    env.M46_PDF_DB_CONTRACT_TEST === undefined &&
+    env.M46_HANDOFF_ISOLATED === undefined &&
+    env.M46_FINAL_ISOLATED === undefined &&
+    [undefined, 'false'].includes(env.SEC_API_02_SYNTHETIC_SCAN_ENABLED) &&
+    !Object.keys(env).some(
+      (key) => /^PG[A-Z0-9_]+$/.test(key) && env[key] !== undefined,
+    )
+  );
+}

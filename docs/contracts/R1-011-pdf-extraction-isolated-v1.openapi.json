@@ -1,0 +1,2236 @@
+{
+  "openapi": "3.0.3",
+  "paths": {
+    "/v1/staff/specifications/inquiries/{inquiryId}/documents/{documentId}/pdf-extractions": {
+      "post": {
+        "operationId": "startPdfSpecificationExtraction",
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"(0|[1-9][0-9]{0,8})\"$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "description": "Session/challenge-bound HMAC, not staff credential; no logs/storage."
+            }
+          },
+          {
+            "in": "path",
+            "name": "inquiryId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "documentId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SpecPdfRun"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": ["requestId"]
+                    }
+                  },
+                  "required": ["data", "meta"]
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": ["staff-pdf-extractions-isolated"],
+        "x-audit": "specification.extraction.started",
+        "x-csrf": "STAFF_BOUND",
+        "x-permission": "specifications.process",
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "x-invariants": [
+          "Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.",
+          "Explicit current scoped staff command with UUID idempotency; start compares inquiry version and independent positive proof; cancel revokes only the scoped active attempt."
+        ],
+        "x-errors-before-object-lookup": [
+          "AUTH_REQUIRED",
+          "PASSWORD_CHANGE_REQUIRED",
+          "FORBIDDEN",
+          "ORIGIN_FORBIDDEN",
+          "CSRF_INVALID",
+          "VALIDATION_ERROR"
+        ]
+      }
+    },
+    "/v1/staff/specifications/inquiries/{inquiryId}/pdf-extractions": {
+      "get": {
+        "operationId": "listPdfSpecificationExtractions",
+        "parameters": [
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "in": "path",
+            "name": "inquiryId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SpecPdfRun"
+                      },
+                      "maxItems": 50
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "nextCursor": {
+                          "type": "string",
+                          "format": "uuid",
+                          "nullable": true
+                        }
+                      },
+                      "required": ["requestId", "nextCursor"]
+                    }
+                  },
+                  "required": ["data", "meta"]
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": ["staff-pdf-extractions-isolated"],
+        "x-audit": "specification.extraction.read",
+        "x-csrf": "NONE",
+        "x-permission": "specifications.read",
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "x-invariants": [
+          "Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.",
+          "Current read permission and inquiry scope; immutable scoped historical candidates with exact physical page-local coordinates and warnings."
+        ],
+        "x-errors-before-object-lookup": [
+          "AUTH_REQUIRED",
+          "PASSWORD_CHANGE_REQUIRED",
+          "FORBIDDEN"
+        ]
+      }
+    },
+    "/v1/staff/specifications/inquiries/{inquiryId}/pdf-extractions/{runId}": {
+      "get": {
+        "operationId": "getPdfSpecificationExtraction",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "inquiryId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SpecPdfRun"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": ["requestId"]
+                    }
+                  },
+                  "required": ["data", "meta"]
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": ["staff-pdf-extractions-isolated"],
+        "x-audit": "specification.extraction.read",
+        "x-csrf": "NONE",
+        "x-permission": "specifications.read",
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "x-invariants": [
+          "Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.",
+          "Current read permission and inquiry scope; immutable scoped historical candidates with exact physical page-local coordinates and warnings."
+        ],
+        "x-errors-before-object-lookup": [
+          "AUTH_REQUIRED",
+          "PASSWORD_CHANGE_REQUIRED",
+          "FORBIDDEN"
+        ]
+      }
+    },
+    "/v1/staff/specifications/inquiries/{inquiryId}/pdf-extractions/{runId}/candidates": {
+      "get": {
+        "operationId": "listPdfSpecificationCandidates",
+        "parameters": [
+          {
+            "name": "after",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 64
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "in": "path",
+            "name": "inquiryId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/SpecPdfCandidate"
+                      },
+                      "maxItems": 50
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "nextCursor": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "nullable": true
+                        }
+                      },
+                      "required": ["requestId", "nextCursor"]
+                    }
+                  },
+                  "required": ["data", "meta"]
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": ["staff-pdf-extractions-isolated"],
+        "x-audit": "specification.extraction.read",
+        "x-csrf": "NONE",
+        "x-permission": "specifications.read",
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "x-invariants": [
+          "Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.",
+          "Current read permission and inquiry scope; immutable scoped historical candidates with exact physical page-local coordinates and warnings."
+        ],
+        "x-errors-before-object-lookup": [
+          "AUTH_REQUIRED",
+          "PASSWORD_CHANGE_REQUIRED",
+          "FORBIDDEN"
+        ]
+      }
+    },
+    "/v1/staff/specifications/inquiries/{inquiryId}/pdf-extractions/{runId}/cancel": {
+      "post": {
+        "operationId": "cancelPdfSpecificationExtraction",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uri"
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 43,
+              "maxLength": 43,
+              "pattern": "^[A-Za-z0-9_-]{43}$",
+              "description": "Session/challenge-bound HMAC, not staff credential; no logs/storage."
+            }
+          },
+          {
+            "in": "path",
+            "name": "inquiryId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "in": "path",
+            "name": "runId",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {}
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "data": {
+                      "$ref": "#/components/schemas/SpecPdfRun"
+                    },
+                    "meta": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "requestId": {
+                          "type": "string",
+                          "format": "uuid"
+                        }
+                      },
+                      "required": ["requestId"]
+                    }
+                  },
+                  "required": ["data", "meta"]
+                }
+              }
+            },
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              },
+              "Retry-After": {
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Stable scoped error; no private content or credentials.",
+            "headers": {
+              "X-Request-Id": {
+                "description": "Generated server request UUID; never trusted caller identity.",
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "enum": ["no-store"]
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SpecError"
+                }
+              }
+            }
+          }
+        },
+        "summary": "",
+        "tags": ["staff-pdf-extractions-isolated"],
+        "x-audit": "specification.extraction.cancelled",
+        "x-csrf": "STAFF_BOUND",
+        "x-permission": "specifications.process",
+        "security": [
+          {
+            "staffCookie": []
+          }
+        ],
+        "x-invariants": [
+          "Sealed PDF-TEXT-1 synthetic-only exact receipt and manifest binding. No source bytes, storage descriptor, permission inference from CLEAN, approval, handoff, quote or M5.",
+          "Explicit current scoped staff command with UUID idempotency; start compares inquiry version and independent positive proof; cancel revokes only the scoped active attempt."
+        ],
+        "x-errors-before-object-lookup": [
+          "AUTH_REQUIRED",
+          "PASSWORD_CHANGE_REQUIRED",
+          "FORBIDDEN",
+          "ORIGIN_FORBIDDEN",
+          "CSRF_INVALID",
+          "VALIDATION_ERROR"
+        ]
+      }
+    }
+  },
+  "info": {
+    "title": "STDU isolated R1-011 sealed PDF extraction API",
+    "version": "1.0.0",
+    "description": "Synthetic sealed PDF-TEXT-1 only; separate profile-specific candidate extraction and immutable history. No approval or quote authority."
+  },
+  "tags": [],
+  "servers": [
+    {
+      "url": "http://127.0.0.1:3001",
+      "description": "Explicitly isolated development/test profile only."
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "staffCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-stdu_staff",
+        "description": "Existing authorized staff session; explicit development cookie profile is used in the isolated fixture."
+      }
+    },
+    "schemas": {
+      "SpecPdfCoordinate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["row_start", "row_end", "sheet", "page"],
+        "properties": {
+          "row_start": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "row_end": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 4
+          },
+          "sheet": {
+            "type": "string",
+            "nullable": true,
+            "enum": [null]
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 16
+          }
+        }
+      },
+      "SpecPdfCell": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["column", "coordinate", "value", "kind"],
+        "properties": {
+          "column": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 3
+          },
+          "coordinate": {
+            "type": "string",
+            "pattern": "^P([1-9]|1[0-6]):L[1-4]:C[1-3]$"
+          },
+          "value": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["TEXT"]
+          }
+        }
+      },
+      "SpecPdfCandidate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "ordinal",
+          "coordinate",
+          "row_kind",
+          "hierarchy",
+          "original_text",
+          "original_cells",
+          "parsed_fields",
+          "mapping_confidence",
+          "warnings"
+        ],
+        "properties": {
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 64
+          },
+          "coordinate": {
+            "$ref": "#/components/schemas/SpecPdfCoordinate"
+          },
+          "row_kind": {
+            "type": "string",
+            "enum": ["HEADER", "DATA"]
+          },
+          "hierarchy": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 0
+          },
+          "original_text": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "original_cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SpecPdfCell"
+            },
+            "minItems": 3,
+            "maxItems": 3
+          },
+          "parsed_fields": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "sku", "unit", "quantity_decimal", "notes"],
+            "properties": {
+              "name": {
+                "type": "string",
+                "nullable": true,
+                "enum": [null]
+              },
+              "sku": {
+                "type": "string",
+                "maxLength": 128,
+                "nullable": true
+              },
+              "unit": {
+                "type": "string",
+                "maxLength": 128,
+                "nullable": true
+              },
+              "quantity_decimal": {
+                "type": "string",
+                "maxLength": 128,
+                "nullable": true
+              },
+              "notes": {
+                "type": "string",
+                "nullable": true,
+                "enum": [null]
+              }
+            }
+          },
+          "mapping_confidence": {
+            "type": "string",
+            "enum": ["NOT_DATA", "EXPLICIT_COLUMNS"]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 0
+          }
+        }
+      },
+      "SpecPdfExtractionHeader": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contract_version",
+          "parser_version",
+          "original",
+          "status",
+          "warnings",
+          "csv_encoding",
+          "csv_delimiter",
+          "decimal_separator",
+          "sheet_names",
+          "page_count"
+        ],
+        "properties": {
+          "contract_version": {
+            "type": "string",
+            "enum": ["R1-011-synthetic-candidates-draft.1"]
+          },
+          "parser_version": {
+            "type": "string",
+            "enum": ["specification-extraction/0.1.0"]
+          },
+          "original": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["sha256", "size_bytes", "format"],
+            "properties": {
+              "sha256": {
+                "type": "string",
+                "pattern": "^[a-f0-9]{64}$"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "enum": [967, 8351]
+              },
+              "format": {
+                "type": "string",
+                "enum": ["PDF"]
+              }
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": ["CANDIDATES_ONLY", "NEEDS_MANUAL_REVIEW"]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["PDF_OVERLAPPING_STREAMS"]
+            },
+            "maxItems": 1
+          },
+          "csv_encoding": {
+            "type": "string",
+            "nullable": true,
+            "enum": [null]
+          },
+          "csv_delimiter": {
+            "type": "string",
+            "nullable": true,
+            "enum": [null]
+          },
+          "decimal_separator": {
+            "type": "string",
+            "enum": ["."]
+          },
+          "sheet_names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "maxItems": 0
+          },
+          "page_count": {
+            "type": "integer",
+            "enum": [2, 16]
+          }
+        }
+      },
+      "SpecPdfRun": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "runId",
+          "documentId",
+          "profile",
+          "scanReceiptSha256",
+          "manifestSha256",
+          "state",
+          "candidateCount",
+          "createdAt",
+          "result"
+        ],
+        "properties": {
+          "runId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "documentId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["PDF-TEXT-1"]
+          },
+          "scanReceiptSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "manifestSha256": {
+            "type": "string",
+            "pattern": "^[a-f0-9]{64}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "COMPLETE",
+              "NEEDS_MANUAL_REVIEW",
+              "FAILED",
+              "CANCELLED",
+              "REVOKED",
+              "EXPIRED",
+              "IN_PROGRESS"
+            ]
+          },
+          "candidateCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 64
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SpecPdfExtractionHeader"
+              },
+              {
+                "type": "string",
+                "nullable": true,
+                "enum": [null]
+              }
+            ]
+          }
+        }
+      },
+      "SpecError": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "security": [
+    {
+      "staffCookie": []
+    }
+  ]
+}
