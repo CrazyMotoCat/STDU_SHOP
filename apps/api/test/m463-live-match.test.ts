@@ -29,7 +29,8 @@ const fixture = (
 ).find((f) => f.name === 'positive')!;
 function catalog(
   name: string,
-  modification: string | null = null,
+  modification: string | null,
+  productId: string,
 ): CatalogRecord {
   const identity = {
     brandId: randomUUID(),
@@ -38,7 +39,7 @@ function catalog(
     modification,
   };
   return {
-    productId: randomUUID(),
+    productId,
     publishedRevisionId: randomUUID(),
     publicationState: 'PUBLISHED',
     activeBrand: true,
@@ -48,17 +49,35 @@ function catalog(
     confirmationRef: randomUUID(),
   };
 }
+// The live DB's catalog_for_skus JSON aggregates records ORDER BY id.
+// UUIDv4 strings emitted by PostgreSQL are lowercase hexadecimal; this is the
+// same order used by matching when it retains its canonical snapshot.
+function orderedRecords(...records: CatalogRecord[]) {
+  return records.sort((a, b) =>
+    a.productId < b.productId ? -1 : a.productId > b.productId ? 1 : 0,
+  );
+}
 function sample(extraction = fixture.extraction) {
   const run = randomUUID(),
     actor = randomUUID(),
-    product = catalog('Synthetic Manufacturer A'),
-    other = catalog('Synthetic Manufacturer B', 'B2');
+    // Deliberately create the higher UUID first. An unsorted fixture would
+    // deterministically disagree with the restored snapshot's exact digest.
+    product = catalog(
+      'Synthetic Manufacturer A',
+      null,
+      'f0000000-0000-4000-8000-000000000001',
+    ),
+    other = catalog(
+      'Synthetic Manufacturer B',
+      'B2',
+      '10000000-0000-4000-8000-000000000002',
+    );
   const ctx: MatchContext = {
     inquiryVersion: 4,
     catalog: {
       snapshot: {
         snapshotId: 'catalog:' + randomUUID(),
-        records: [product, other],
+        records: orderedRecords(product, other),
       },
       facts: [],
     },
@@ -164,6 +183,50 @@ describe('M4.6.3 live catalog adapter; synthetic candidate domain only, no grant
     );
     expect(second.projection.plan.groups[0]?.quantityDecimal).toBe('3.375');
   });
+  it('refuses noncanonical or changed trusted snapshots on reversible group commands', () => {
+    const { ctx, build, identify, product, other } = sample();
+    const original = ctx.catalog.snapshot;
+    expect(original.records.map((r) => r.productId)).toEqual([
+      other.productId,
+      product.productId,
+    ]);
+    build('REFRESH', {});
+    build('MANUAL_IDENTIFICATION', identify(2));
+    const { id } = build('MANUAL_IDENTIFICATION', identify(3)).projection.plan
+      .groups[0]!;
+    // An adapter input which violates the database's canonical order must not
+    // weaken the exact snapshot check, even if its record set is unchanged.
+    ctx.catalog.snapshot = {
+      ...original,
+      records: [...original.records].reverse(),
+    };
+    expect(() => build('GROUP', { groupId: id })).toThrow(
+      'SPECIFICATION_MATCH_COMMAND_INVALID',
+    );
+    // Even retaining the snapshot identifier cannot hide a changed fact.
+    ctx.catalog.snapshot = {
+      ...original,
+      records: orderedRecords(
+        { ...product, publishedRevisionId: randomUUID() },
+        other,
+      ),
+    };
+    expect(() => build('GROUP', { groupId: id })).toThrow(
+      'SPECIFICATION_MATCH_COMMAND_INVALID',
+    );
+    ctx.catalog.snapshot = original;
+    expect(build('GROUP', { groupId: id }).projection.selectedGroupIds).toEqual(
+      [id],
+    );
+    ctx.catalog.snapshot = { ...original, snapshotId: 'stale-catalogue' };
+    expect(() => build('UNGROUP', { groupId: id })).toThrow(
+      'SPECIFICATION_MATCH_COMMAND_INVALID',
+    );
+    ctx.catalog.snapshot = original;
+    expect(
+      build('UNGROUP', { groupId: id }).projection.selectedGroupIds,
+    ).toEqual([]);
+  });
   it('rejects forged row, unit, catalogue revision, and unknown modification; stale revision is never auto-followed', () => {
     const { build, identify, other, ctx, product } = sample();
     build('REFRESH', {});
@@ -179,7 +242,10 @@ describe('M4.6.3 live catalog adapter; synthetic candidate domain only, no grant
     build('MANUAL_IDENTIFICATION', valid);
     ctx.catalog.snapshot = {
       snapshotId: 'republished',
-      records: [{ ...product, publishedRevisionId: randomUUID() }, other],
+      records: orderedRecords(
+        { ...product, publishedRevisionId: randomUUID() },
+        other,
+      ),
     };
     const refreshed = build('REFRESH', {});
     expect(ungroup(refreshed.projection.plan).rows[1]?.status).toBe(
