@@ -1,10 +1,11 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
+  symlink,
   utimes,
   writeFile,
 } from 'node:fs/promises';
@@ -31,6 +32,30 @@ describe('PrivateFileStorage inquiry quarantine', () => {
       root = undefined;
     }
   });
+
+  it.skipIf(process.platform === 'win32')(
+    'does not follow even a same-content symlink as a scan original',
+    async () => {
+      previousRoot = process.env.FILE_STORAGE_ROOT;
+      root = await mkdtemp(resolve(tmpdir(), 'stdu-inquiry-storage-test-'));
+      process.env.FILE_STORAGE_ROOT = root;
+      const directory = join(root, 'inquiry-quarantine');
+      await mkdir(directory);
+      const bytes = Buffer.from('synthetic'),
+        key = 'f'.repeat(64),
+        target = join(directory, 'e'.repeat(64));
+      await writeFile(target, bytes);
+      await symlink(target, join(directory, key));
+      const store = new PrivateFileStorage();
+      await expect(
+        store.openInquiryQuarantineForScan(
+          key,
+          createHash('sha256').update(bytes).digest(),
+          BigInt(bytes.length),
+        ),
+      ).rejects.toThrow();
+    },
+  );
 
   it('cleans only quarantine temporaries and unreferenced keys older than 24 hours', async () => {
     previousRoot = process.env.FILE_STORAGE_ROOT;

@@ -1,0 +1,123 @@
+# Merge this file into the disposable M4.6 Compose project; never use the
+# production stack. No original, worker DSN or private key reaches freshclam.
+services:
+  m46-signatures:
+    image: ${M46_CLAM_IMAGE:?Set unique task-owned scanner image tag}
+    build:
+      context: ${M46_REPO_ROOT:?Set absolute test repo root}
+      dockerfile: infra/isolated-clam/Dockerfile
+    platform: linux/amd64
+    user: '0:0'
+    entrypoint: [/bin/sh, -ec]
+    command:
+      - |
+        set -eu
+        test -n "$$M46_RUN_ID"
+        stamp=/var/lib/clamav/.m46-update-ok
+        attempt=/var/lib/clamav/.m46-update-at
+        now=$$(date +%s)
+        if test -f "$$attempt"; then
+          previous=$$(cat "$$attempt")
+          case "$$previous" in ''|*[!0-9]*) exit 1;; esac
+          if test "$$((now - previous))" -lt 3600; then
+            test -s "$$stamp"
+            case "$$(cat "$$stamp")" in ''|*[!0-9]*) exit 1;; esac
+            exit 0
+          fi
+        fi
+        printf '%s\n' updating >"$$stamp"
+        printf '%s\n' "$$now" >"$$attempt"
+        chown clamav:clamav /var/lib/clamav
+        freshclam --config-file=/etc/clamav/freshclam.conf --foreground --stdout
+        test -s /var/lib/clamav/main.cvd || test -s /var/lib/clamav/main.cld
+        test -s /var/lib/clamav/daily.cvd || test -s /var/lib/clamav/daily.cld
+        test -s /var/lib/clamav/bytecode.cvd || test -s /var/lib/clamav/bytecode.cld
+        date +%s >"$$stamp"
+    environment:
+      M46_RUN_ID: ${M46_RUN_ID:?Unique test run ID required}
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}
+    read_only: true
+    security_opt: ['no-new-privileges:true']
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=128m']
+    volumes: [m46-signatures:/var/lib/clamav]
+    mem_limit: 4g
+    cpus: 1.0
+    pids_limit: 64
+    restart: 'no'
+    networks: [m46-signature-egress]
+
+  m46-clamd:
+    image: ${M46_CLAM_IMAGE:?Set unique task-owned scanner image tag}
+    depends_on:
+      m46-signatures:
+        condition: service_completed_successfully
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}
+    platform: linux/amd64
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    environment: { TZ: UTC }
+    mem_reservation: 4g
+    mem_limit: 6g
+    cpus: 1.0
+    cgroup: private
+    pids_limit: 128
+    volumes: [m46-signatures:/var/lib/clamav:ro]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=536870912,mode=1777']
+    healthcheck:
+      test:
+        [
+          CMD-SHELL,
+          'wget -qO /dev/null http://127.0.0.1:3311/ready && clamdscan --ping=1 --no-summary',
+        ]
+      timeout: 4s
+      interval: 5s
+      retries: 12
+      start_period: 10m
+    restart: 'no'
+    networks: [m46-scan]
+
+  m46-scanner-smoke:
+    profiles: [scanner-smoke]
+    image: ${M46_API_IMAGE:?Set unique task-owned API test image}
+    build:
+      context: ${M46_REPO_ROOT:?Set absolute test repo root}
+      dockerfile: apps/api/Dockerfile
+    command: [node, dist/scan-worker/m46-smoke.js]
+    environment:
+      NODE_ENV: test
+      APP_ENV: development
+      M46_ISOLATED_SCAN: v1
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}
+    depends_on:
+      m46-clamd:
+        condition: service_healthy
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+    mem_limit: 256m
+    cpus: 0.5
+    pids_limit: 64
+    restart: 'no'
+    networks: [m46-scan]
+networks:
+  m46-scan:
+    internal: true
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}
+  m46-signature-egress:
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}
+volumes:
+  m46-signatures:
+    labels:
+      com.stdu.task: M4.6
+      com.stdu.run: ${M46_RUN_ID}

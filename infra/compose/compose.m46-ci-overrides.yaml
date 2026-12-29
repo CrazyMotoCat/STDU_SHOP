@@ -1,0 +1,10 @@
+# Isolated synthetic trial only. Keep official signatures in a unique, initially
+# empty scratch bind; never allocate/delete a retained Docker volume.
+services:
+  m46-signatures:
+    volumes:
+      - ${M46_SIG_DIR:?}:/var/lib/clamav
+  m46-clamd:
+    volumes:
+      - ${M46_SIG_DIR:?}:/var/lib/clamav:ro
+volumes: !reset {}

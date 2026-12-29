@@ -1,3 +1,5 @@
+import { SpecificationAdmissionService } from '../specification-admission/admission.service.js';
+import { SpecificationProcessingBroker } from '../specification-admission/processing-broker.js';
 import { Module } from '@nestjs/common';
 import { IdentityModule } from '../identity/identity.module.js';
 import { PrivateFileStorage } from '../storage/private-file-storage.js';
@@ -16,7 +18,17 @@ import { InquiryScanStreamServer } from './scan-stream.server.js';
     PublicInquiryAttachmentsController,
     StaffInquiriesController,
   ],
-  providers: [InquiriesService, PrivateFileStorage, InquiryScanStreamServer],
-  exports: [InquiriesService],
+  providers: [
+    InquiriesService,
+    PrivateFileStorage,
+    InquiryScanStreamServer,
+    SpecificationAdmissionService,
+    SpecificationProcessingBroker,
+  ],
+  exports: [
+    InquiriesService,
+    SpecificationAdmissionService,
+    SpecificationProcessingBroker,
+  ],
 })
 export class InquiriesModule {}
