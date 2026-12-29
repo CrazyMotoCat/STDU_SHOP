@@ -54,6 +54,15 @@ HEX = re.compile(r"[0-9a-f]{64}")
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 IDENT = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 MAX_DUMP = 32 * 1024 * 1024
+CLI_STAGES = {
+    "SOURCE_STORAGE_CAPTURE",
+    "SOURCE_DATABASE_DUMP",
+    "RESTORE_DATABASE_IMPORT",
+    "RESTORE_STORAGE_REJECT_CONTROL",
+    "RESTORE_STORAGE_WRITE",
+    "RESTORE_STORAGE_CAPTURE",
+    "RESTORE_API_CHECK",
+}
 
 
 def check(ok, stage):
@@ -61,9 +70,10 @@ def check(ok, stage):
         raise RuntimeError("M46 restore: " + stage)
 
 
-def cli(args, *, data=None, env=None, timeout=30, expect=0, limit=MAX_DUMP):
+def cli(args, *, data=None, env=None, timeout=30, expect=0, limit=MAX_DUMP, stage=None):
     # Concurrent bounded pipe I/O; no post-hoc limit after collecting an
     # arbitrarily large dump/stdout/stderr. Child CLI is always reaped.
+    check(stage is None or stage in CLI_STAGES, "invalid CLI stage")
     check(data is None or len(data) <= MAX_DUMP, "input bound")
     p = subprocess.Popen(
         args,
@@ -130,7 +140,26 @@ def cli(args, *, data=None, env=None, timeout=30, expect=0, limit=MAX_DUMP):
                 ]
                 if safe:
                     print(safe[-1], flush=True)
-            check(False, f"{Path(args[0]).name} {args[1]} failed")
+            if stage in {
+                "SOURCE_STORAGE_CAPTURE",
+                "RESTORE_STORAGE_WRITE",
+                "RESTORE_STORAGE_CAPTURE",
+                "RESTORE_STORAGE_REJECT_CONTROL",
+            }:
+                allowed = r"M46_STORAGE_REJECTED:(?:BOUNDARY|MANIFEST|ROOT_MODE|ROOT_INVENTORY|QUARANTINE_MODE|FILE_INVENTORY|FILE_INTEGRITY)"
+                safe = [
+                    x
+                    for x in err.decode("utf-8", errors="replace").splitlines()
+                    if re.fullmatch(allowed, x)
+                ]
+                if safe:
+                    print(safe[-1], flush=True)
+            check(
+                False,
+                f"{stage} exit {exit_code}"
+                if stage
+                else f"{Path(args[0]).name} {args[1]} failed",
+            )
         if expect == 0 and data is not None:
             check(sent == len(data), "partial input")
         return bytes(out)
@@ -848,6 +877,11 @@ class RestoreTrial:
             data=compact(body),
             expect=expect,
             timeout=50,
+            stage="RESTORE_STORAGE_REJECT_CONTROL"
+            if expect != 0
+            else "RESTORE_STORAGE_CAPTURE"
+            if mode == "capture"
+            else "RESTORE_STORAGE_WRITE",
         )
 
     def clean(self):
@@ -1004,6 +1038,7 @@ def restore_acceptance(source, proof):
         data=compact({"manifest": manifest}),
         limit=12 * 1024 * 1024,
         timeout=50,
+        stage="SOURCE_STORAGE_CAPTURE",
     )
     snapshot = json.loads(data)
     dump = cli(
@@ -1020,6 +1055,7 @@ def restore_acceptance(source, proof):
             DB,
         ],
         timeout=120,
+        stage="SOURCE_DATABASE_DUMP",
     )
     check(
         dump.startswith(b"PGDMP") and len(dump) > 1024,
@@ -1051,6 +1087,7 @@ def restore_acceptance(source, proof):
             ],
             data=dump,
             timeout=150,
+            stage="RESTORE_DATABASE_IMPORT",
         )
         check(
             role_facts(restore.sql) == roles and db_facts(restore.sql) == facts,
@@ -1172,6 +1209,7 @@ COMMIT;
                 ],
                 data=compact({**proof, **scan_job}),
                 timeout=80,
+                stage="RESTORE_API_CHECK",
             ).endswith("M46_RESTORE_HTTP_PASS"),
             "restored authorized history/grant checks",
         )

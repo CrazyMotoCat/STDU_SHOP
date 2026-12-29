@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { startBrowserRelay } from './m46-browser-relay.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
+import { access, readFile, writeFile } from 'node:fs/promises';
+import { prepareSourceStorage } from './m46-restore-storage.mjs';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -635,9 +636,10 @@ try {
   assert.equal(process.env.MIGRATION_DATABASE_URL, undefined);
   assert.equal(process.env.M46_WORKER_DATABASE_URL, undefined);
   assert.equal(process.env.M46_VERIFIER_DATABASE_URL, undefined);
-  await mkdir(resolve(process.env.FILE_STORAGE_ROOT, 'inquiry-quarantine'), {
-    recursive: true,
-  });
+  // The actual storage writer's recursive mkdir never tightens an already
+  // existing directory. Create the fresh private namespace at mode 0700,
+  // and verify ownership/realpath before accepting any upload.
+  await prepareSourceStorage(resolve(process.env.FILE_STORAGE_ROOT));
   await app.listen(3001, '127.0.0.1');
   const db = app.get(DATABASE),
     grants = app.get(SpecificationAdmissionService),

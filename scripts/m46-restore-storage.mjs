@@ -45,12 +45,39 @@ export function validateManifest(manifest) {
   );
   return manifest;
 }
+class StorageRejection extends Error {
+  constructor(stage) {
+    super(stage);
+    this.stage = stage;
+  }
+}
+async function verifyStage(stage, operation) {
+  try {
+    return await operation();
+  } catch {
+    // Closed category only; never include assertions, paths, hashes or bytes.
+    throw new StorageRejection(stage);
+  }
+}
 async function ownerDirectory(path) {
   const stat = await lstat(path);
   assert.ok(stat.isDirectory() && !stat.isSymbolicLink());
   assert.equal(await realpath(path), path);
   assert.equal(stat.uid, process.getuid());
   assert.equal(stat.mode & 0o777, 0o700);
+}
+// Used only by the fresh disposable source harness. Never repair/chmod a
+// pre-existing namespace; fail closed if its exact identity is not pristine.
+export async function prepareSourceStorage(root) {
+  await verifyStage('ROOT_MODE', () => ownerDirectory(root));
+  await verifyStage('ROOT_INVENTORY', async () => {
+    assert.deepEqual(await readdir(root), []);
+  });
+  const dir = join(root, 'inquiry-quarantine');
+  await verifyStage('QUARANTINE_MODE', async () => {
+    await mkdir(dir, { mode: 0o700 });
+    await ownerDirectory(dir);
+  });
 }
 async function exactFile(path, row) {
   const file = await open(path, C.O_RDONLY | C.O_NOFOLLOW | C.O_NONBLOCK);
@@ -86,18 +113,24 @@ async function exactFile(path, row) {
   }
 }
 export async function collectStorage(root, expected) {
-  validateManifest(expected);
-  await ownerDirectory(root);
-  assert.deepEqual(await readdir(root), ['inquiry-quarantine']);
+  await verifyStage('MANIFEST', () => validateManifest(expected));
+  await verifyStage('ROOT_MODE', () => ownerDirectory(root));
+  await verifyStage('ROOT_INVENTORY', async () => {
+    assert.deepEqual(await readdir(root), ['inquiry-quarantine']);
+  });
   const dir = join(root, 'inquiry-quarantine');
-  await ownerDirectory(dir);
-  assert.deepEqual(
-    (await readdir(dir)).sort(),
-    expected.map((x) => x.key).sort(),
-  );
+  await verifyStage('QUARANTINE_MODE', () => ownerDirectory(dir));
+  await verifyStage('FILE_INVENTORY', async () => {
+    assert.deepEqual(
+      (await readdir(dir)).sort(),
+      expected.map((x) => x.key).sort(),
+    );
+  });
   const files = [];
   for (const row of expected) {
-    const bytes = await exactFile(join(dir, row.key), row);
+    const bytes = await verifyStage('FILE_INTEGRITY', () =>
+      exactFile(join(dir, row.key), row),
+    );
     files.push({ id: row.id, key: row.key, bytes: bytes.toString('base64') });
   }
   return { schema: 'M46-private-synthetic-v1', files };
@@ -184,8 +217,11 @@ if (
 ) {
   try {
     await main();
-  } catch {
-    console.error('M46_STORAGE_REJECTED');
+  } catch (error) {
+    console.error(
+      'M46_STORAGE_REJECTED:' +
+        (error instanceof StorageRejection ? error.stage : 'BOUNDARY'),
+    );
     process.exitCode = 1;
   }
 }
