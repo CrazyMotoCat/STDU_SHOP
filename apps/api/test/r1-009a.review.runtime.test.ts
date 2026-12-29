@@ -1353,20 +1353,52 @@ describe.skipIf(!enabled)(
       ).toBe(0);
     });
 
-    it('REV-11: real browser review reaches the same API and PostgreSQL staging on desktop and mobile', async () => {
-      const { rows, runId } = await stage();
+    it('REV-11: one browser-started TEST run reaches individual ACCEPT, APPLY and sibling REJECT', async () => {
       const offer = await createOffer();
+      const offerId = String(offer.id);
+      const baseRevisionId = String(offer.revisionId);
+      const originalRevision =
+        await owner.supplierOfferRevision.findUniqueOrThrow({
+          where: { id: baseRevisionId },
+        });
+      const catalog = async () => {
+        const response = await new Agent().request(
+          'GET',
+          '/v1/public/catalog/products',
+        );
+        expect(response.status).toBe(200);
+        expect(Array.isArray(response.body.data)).toBe(true);
+        const total = (response.body.meta as Json).total;
+        expect(total).toBeTypeOf('number');
+        const heads = await owner.catalogProduct.findMany({
+          orderBy: { id: 'asc' },
+          select: {
+            id: true,
+            version: true,
+            publicationState: true,
+            publishedRevisionId: true,
+          },
+        });
+        return { data: response.body.data, total, heads };
+      };
+      const catalogBefore = await catalog();
+      const trace = {
+        sourceId: '',
+        runId: '',
+        rowId: '',
+        siblingId: '',
+        sourceHash: '',
+        decisionId: '',
+        revisionId: '',
+      };
       const offerCount = await owner.supplierOffer.count();
       const offerRevisionCount = await owner.supplierOfferRevision.count();
-      let sourceJourneyCompleted = false;
       const { reviewUiAcceptance } =
         await import('../../../scripts/r1-009a-ui-acceptance.mjs');
       await reviewUiAcceptance({
         api,
         cookies: [...full.cookies],
-        runId,
-        rowId: rows[0]!.id,
-        offerId: String(offer.id),
+        offerId,
         sourceJourney: {
           supplierId,
           saved: async (
@@ -1467,21 +1499,111 @@ describe.skipIf(!enabled)(
             expect(await owner.supplierOfferRevision.count()).toBe(
               offerRevisionCount,
             );
-            sourceJourneyCompleted = true;
+            expect(await catalog()).toEqual(catalogBefore);
+            trace.sourceId = sourceId;
+            trace.runId = requestedRunId;
+            trace.rowId = staged[0]!.id;
+            trace.siblingId = staged[1]!.id;
+            trace.sourceHash = staged[0]!.sourceHash;
             return staged.map((row) => row.id);
+          },
+          accepted: async (rowId) => {
+            expect(rowId).toBe(trace.rowId);
+            const decision = await owner.ingestionDecision.findUniqueOrThrow({
+              where: { rowId },
+            });
+            expect(decision).toMatchObject({
+              decision: 'ACCEPT',
+              actorId: full.userId,
+            });
+            trace.decisionId = decision.id;
+            expect(
+              await owner.ingestionApplication.count({
+                where: { runId: trace.runId },
+              }),
+            ).toBe(0);
+            expect(
+              await owner.supplierOfferRevision.count({ where: { offerId } }),
+            ).toBe(1);
+            expect(await catalog()).toEqual(catalogBefore);
+          },
+          applied: async (rowId, siblingId) => {
+            expect([rowId, siblingId]).toEqual([trace.rowId, trace.siblingId]);
+            const receipt = await owner.ingestionApplication.findUniqueOrThrow({
+              where: { rowId },
+            });
+            expect(receipt).toMatchObject({
+              sourceId: trace.sourceId,
+              runId: trace.runId,
+              rowId,
+              sourceHash: trace.sourceHash,
+              decisionId: trace.decisionId,
+              actorId: full.userId,
+              offerId,
+              baseRevisionId,
+              operation: 'UPDATE',
+            });
+            const result = await owner.supplierOffer.findUniqueOrThrow({
+              where: { id: offerId },
+              include: { currentRevision: true },
+            });
+            expect(result.version).toBe(2);
+            expect(result.currentRevisionId).toBe(receipt.revisionId);
+            expect(result.currentRevision.purchaseCost?.toString()).toBe(
+              '1250',
+            );
+            expect(result.currentRevision.currency).toBe('RUB');
+            trace.revisionId = receipt.revisionId;
+            const sibling = await owner.ingestionRow.findUniqueOrThrow({
+              where: { id: siblingId },
+              include: { decisions: true, application: true },
+            });
+            expect(sibling).toMatchObject({
+              runId: trace.runId,
+              reviewState: 'PENDING',
+              decisions: [],
+              application: null,
+            });
+            expect(await catalog()).toEqual(catalogBefore);
           },
         },
       });
-      expect(sourceJourneyCompleted).toBe(true);
-      const applied = await owner.ingestionApplication.findUniqueOrThrow({
-        where: { rowId: rows[0]!.id },
+      const rejected = await owner.ingestionRow.findUniqueOrThrow({
+        where: { id: trace.siblingId },
+        include: { decisions: true, application: true },
       });
-      expect(applied.offerId).toBe(offer.id);
+      expect(rejected).toMatchObject({
+        runId: trace.runId,
+        reviewState: 'REJECTED',
+        decisions: [
+          { rowId: trace.siblingId, decision: 'REJECT', actorId: full.userId },
+        ],
+        application: null,
+      });
       expect(
-        await owner.supplierOfferRevision.count({
-          where: { offerId: String(offer.id) },
+        await owner.ingestionApplication.count({
+          where: { runId: trace.runId },
         }),
-      ).toBe(2);
+      ).toBe(1);
+      expect(await owner.supplierOffer.count()).toBe(offerCount);
+      expect(await owner.supplierOfferRevision.count()).toBe(
+        offerRevisionCount + 1,
+      );
+      expect(
+        await owner.supplierOfferRevision.findUniqueOrThrow({
+          where: { id: baseRevisionId },
+        }),
+      ).toEqual(originalRevision);
+      expect(
+        await owner.supplierOffer.findUniqueOrThrow({ where: { id: offerId } }),
+      ).toMatchObject({
+        version: 2,
+        currentRevisionId: trace.revisionId,
+      });
+      expect(await catalog()).toEqual(catalogBefore);
+      console.log(
+        'PASS M3-E2E-04: same browser-started TEST run → individual ACCEPT → explicit APPLY → separate sibling REJECT; one offer revision, unchanged public catalog',
+      );
     }, 120000);
   },
 );

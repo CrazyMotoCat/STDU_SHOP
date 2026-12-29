@@ -13,8 +13,8 @@ import { root } from './lib.mjs';
 export async function reviewUiAcceptance({
   api,
   cookies,
-  runId,
-  rowId,
+  runId: fixtureRunId,
+  rowId: fixtureRowId,
   offerId,
   brandId,
   clear,
@@ -174,8 +174,17 @@ export async function reviewUiAcceptance({
               secure: true,
             })),
           );
-          if (sourceJourney)
-            await sourceUiFlow({ context, origin, sourceJourney, screenshots });
+          // Fresh source runs and pre-staged fixture runs are mutually exclusive.
+          const sourceRows = sourceJourney
+            ? await sourceUiFlow({
+                context,
+                origin,
+                sourceJourney,
+                screenshots,
+              })
+            : null;
+          const runId = sourceRows?.runId ?? fixtureRunId;
+          const rowId = sourceRows?.rowId ?? fixtureRowId;
           const page = await context.newPage();
           const errors = [];
           page.on('pageerror', (error) => errors.push(error.message));
@@ -325,6 +334,15 @@ export async function reviewUiAcceptance({
               exact: true,
             })
             .click();
+          if (sourceJourney) {
+            await page
+              .getByText(
+                'Строка одобрена. Применение выполняется отдельным действием.',
+                { exact: true },
+              )
+              .waitFor();
+            await sourceJourney.accepted(rowId);
+          }
           await page
             .getByRole('button', {
               name: 'Сравнить с предложением',
@@ -346,6 +364,27 @@ export async function reviewUiAcceptance({
               { exact: true },
             )
             .waitFor();
+          if (sourceRows) {
+            // Observe the sibling still pending BEFORE giving its own decision.
+            await sourceJourney.applied(rowId, sourceRows.siblingId);
+            await page.getByTestId('row-' + sourceRows.siblingId).click();
+            const sibling = page.getByRole('region', {
+              name: 'Проверка строки 2',
+              exact: true,
+            });
+            await sibling
+              .getByLabel('Причина решения')
+              .fill('TEST individual rejection of the second supplier row');
+            await sibling
+              .getByRole('button', {
+                name: 'Отклонить строку (REJECT)',
+                exact: true,
+              })
+              .click();
+            await page
+              .getByText('Строка отклонена.', { exact: true })
+              .waitFor();
+          }
           assert.deepEqual(errors, []);
           await context.close();
         } finally {
@@ -493,6 +532,7 @@ async function sourceUiFlow({ context, origin, sourceJourney, screenshots }) {
     console.log(
       'PASS M3-UI-SOURCE-01 real HTTPS browser → Nest → worker → PG: create/edit/disable/enable/manual run, COMPLETE with two staged candidates',
     );
+    return { runId: run.id, rowId: rowIds[0], siblingId: rowIds[1] };
   } finally {
     await page.close();
   }
