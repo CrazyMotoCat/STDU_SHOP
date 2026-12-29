@@ -1356,6 +1356,9 @@ describe.skipIf(!enabled)(
     it('REV-11: real browser review reaches the same API and PostgreSQL staging on desktop and mobile', async () => {
       const { rows, runId } = await stage();
       const offer = await createOffer();
+      const offerCount = await owner.supplierOffer.count();
+      const offerRevisionCount = await owner.supplierOfferRevision.count();
+      let sourceJourneyCompleted = false;
       const { reviewUiAcceptance } =
         await import('../../../scripts/r1-009a-ui-acceptance.mjs');
       await reviewUiAcceptance({
@@ -1364,7 +1367,112 @@ describe.skipIf(!enabled)(
         runId,
         rowId: rows[0]!.id,
         offerId: String(offer.id),
+        sourceJourney: {
+          supplierId,
+          saved: async (
+            sourceId: string,
+            version: number,
+            state: 'ENABLED' | 'DISABLED',
+            maxRows: number,
+          ) => {
+            const source = await owner.ingestionSource.findUniqueOrThrow({
+              where: { id: sourceId },
+            });
+            expect(source).toMatchObject({
+              supplierId,
+              actorId: full.userId,
+              fixtureKey: 'offers-v1',
+              adapterVersion: 'fixture-json/1',
+              version,
+              state,
+              maxRows,
+              maxAttempts: 1,
+              timeoutMs: 3000,
+            });
+            const revisions = await owner.ingestionSourceRevision.findMany({
+              where: { sourceId },
+              orderBy: { version: 'asc' },
+            });
+            expect(revisions.map((revision) => revision.version)).toEqual(
+              Array.from({ length: version }, (_, index) => index + 1),
+            );
+            expect(revisions.at(-1)?.snapshot).toMatchObject({
+              state,
+              maxRows,
+              version,
+            });
+            expect(
+              await owner.ingestionRun.count({ where: { sourceId } }),
+            ).toBe(0);
+          },
+          finish: async (sourceId: string, requestedRunId: string) => {
+            const queued = await owner.ingestionRun.findUniqueOrThrow({
+              where: { id: requestedRunId },
+            });
+            expect(queued).toMatchObject({
+              sourceId,
+              sourceVersion: 4,
+              actorId: full.userId,
+              state: 'QUEUED',
+            });
+            expect(queued.sourceSnapshot).toMatchObject({
+              version: 4,
+              state: 'ENABLED',
+              maxRows: 42,
+              maxAttempts: 1,
+              timeoutMs: 3000,
+            });
+            expect(
+              await owner.ingestionRun.count({ where: { sourceId } }),
+            ).toBe(1);
+            let completed = queued;
+            for (let index = 0; index < 40; index++) {
+              await worker.tick();
+              completed = await owner.ingestionRun.findUniqueOrThrow({
+                where: { id: requestedRunId },
+              });
+              if (['COMPLETE', 'PARTIAL', 'FAILED'].includes(completed.state))
+                break;
+              await new Promise((resolve) => setTimeout(resolve, 100));
+            }
+            expect(completed).toMatchObject({
+              state: 'COMPLETE',
+              processed: 2,
+              candidateCount: 2,
+              errorCount: 0,
+            });
+            expect(completed.rawSnapshot?.length).toBeGreaterThan(0);
+            expect(completed.sourceHash).toMatch(/^[a-f0-9]{64}$/);
+            expect(
+              (
+                await owner.ingestionOutbox.findUniqueOrThrow({
+                  where: { runId: requestedRunId },
+                })
+              ).dispatches,
+            ).toBeGreaterThan(0);
+            const staged = await owner.ingestionRow.findMany({
+              where: { runId: requestedRunId },
+              orderBy: { rowNumber: 'asc' },
+            });
+            expect(staged).toHaveLength(2);
+            expect(staged.map((row) => row.reviewState)).toEqual([
+              'PENDING',
+              'PENDING',
+            ]);
+            expect(staged.map((row) => row.sourceHash)).toEqual([
+              completed.sourceHash,
+              completed.sourceHash,
+            ]);
+            expect(await owner.supplierOffer.count()).toBe(offerCount);
+            expect(await owner.supplierOfferRevision.count()).toBe(
+              offerRevisionCount,
+            );
+            sourceJourneyCompleted = true;
+            return staged.map((row) => row.id);
+          },
+        },
       });
+      expect(sourceJourneyCompleted).toBe(true);
       const applied = await owner.ingestionApplication.findUniqueOrThrow({
         where: { rowId: rows[0]!.id },
       });
