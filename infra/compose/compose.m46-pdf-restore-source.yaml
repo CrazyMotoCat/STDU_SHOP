@@ -1,0 +1,197 @@
+# Fresh source for independently paired PDF restore (11); no browser/quote.
+# The API child is quiesced without stopping its private tmpfs namespace.
+x-labels: &labels
+  com.stdu.task: M4.6
+  com.stdu.run: ${M46_RUN_ID:?}
+x-service: &service
+  labels: *labels
+  restart: 'no'
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  ipc: none
+  tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777']
+  pids_limit: 64
+x-isolated: &isolated
+  M46_ISOLATED_SCAN: v1
+  APP_ENV: development
+  NODE_ENV: test
+  M46_PDF_POSITIVE: sealed-synthetic-v1
+services:
+  m46-postgres:
+    image: postgres:18.6-bookworm
+    labels: *labels
+    restart: 'no'
+    environment:
+      POSTGRES_DB: stdu_m46_isolated
+      POSTGRES_PASSWORD: ${M46_PG_PASSWORD:?}
+    tmpfs: ['/var/lib/postgresql:rw,noexec,nosuid,size=768m']
+    networks: [m46-db]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, stdu_m46_isolated]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+  m46-redis:
+    image: redis:8.10.1-alpine3.23
+    labels: *labels
+    restart: 'no'
+    environment:
+      REDIS_PASSWORD: ${M46_REDIS_PASSWORD:?}
+    command:
+      [
+        sh,
+        -ec,
+        'exec redis-server --requirepass "$$REDIS_PASSWORD" --save "" --appendonly no',
+      ]
+    tmpfs: ['/data:rw,noexec,nosuid,size=32m']
+    networks: [m46-cache]
+  m46-init:
+    <<: *service
+    image: ${M46_BUILD_IMAGE:?}
+    command: [node, /repo/scripts/m46-pdf-technical-init.mjs]
+    networks: [m46-db]
+    environment:
+      <<: *isolated
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      MIGRATION_DATABASE_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      STDU_RUNTIME_PASSWORD: ${M46_APP_PASSWORD:?}
+      M46_SCANNER_PASSWORD: ${M46_SCANNER_PASSWORD:?}
+      M46_VERIFIER_PASSWORD: ${M46_VERIFIER_PASSWORD:?}
+      M46_PROCESSOR_PASSWORD: ${M46_PROCESSOR_PASSWORD:?}
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+      M46_PDF_POS_RAW_PASSWORD: ${M46_PDF_POS_RAW_PASSWORD:?}
+      M46_PDF_POS_VERIFIER_PASSWORD: ${M46_PDF_POS_VERIFIER_PASSWORD:?}
+      M46_PDF_POS_MONITOR_PASSWORD: ${M46_PDF_POS_MONITOR_PASSWORD:?}
+      M46_PDF_EXTRACTION: sealed-synthetic-v1
+      M46_PDF_TECHNICAL: sealed-synthetic-v1
+      M46_PDF_PROCESSOR_PASSWORD: ${M46_PDF_PROCESSOR_PASSWORD:?}
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-positive-init.mjs:/repo/scripts/m46-pdf-positive-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-extraction-init.mjs:/repo/scripts/m46-pdf-extraction-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-technical-init.mjs:/repo/scripts/m46-pdf-technical-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-init.mjs:/repo/scripts/m46-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/repo/scripts/m46-synthetic.mjs:ro
+  m46-api:
+    <<: *service
+    user: '1000:1000'
+    image: ${M46_API_IMAGE:?}
+    command: [sleep, infinity]
+    networks:
+      m46-db: {}
+      m46-stream: { aliases: [m46-api-stream] }
+      m46-cache: {}
+      m46-pdf-parse: {}
+    environment:
+      M46_ISOLATED_SCAN: v1
+      APP_ENV: development
+      NODE_ENV: test
+      M46_PDF_POSITIVE: sealed-synthetic-v1
+      M46_PDF_EXTRACTION: sealed-synthetic-v1
+      M46_PDF_TECHNICAL: sealed-synthetic-v1
+      M46_PDF_PROCESSOR_DATABASE_URL: postgresql://stdu_m46_pdf_processor_test:${M46_PDF_PROCESSOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PDF_PARSER_URL: http://m46-pdf-parser:8000
+      M46_PDF_PARSER_TOKEN: ${M46_PDF_PARSER_TOKEN:?}
+      COOKIE_PROFILE: loopback
+      HOST: 127.0.0.1
+      PORT: '3001'
+      STAFF_ORIGINS: http://127.0.0.1:3000
+      SESSION_HMAC_KEY: ${M46_SESSION_KEY:?}
+      RATE_LIMIT_KEY: ${M46_RATE_KEY:?}
+      STAFF_DATABASE_URL: postgresql://stdu_runtime:${M46_APP_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      REDIS_URL: redis://default:${M46_REDIS_PASSWORD:?}@m46-redis:6379/0
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+      INQUIRY_PUBLIC_ENABLED: 'true'
+      INQUIRY_UPLOAD_PROFILE: MVP_SAFE
+      FILE_STORAGE_ROOT: /data/files
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
+      - /data/files:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-positive-http.mjs:/app/m46-pdf-positive-http.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-extraction-http.mjs:/app/m46-pdf-extraction-http.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-technical-http.mjs:/app/m46-pdf-technical-http.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-restore-http.mjs:/app/m46-pdf-restore-http.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-restore-storage.mjs:/app/m46-pdf-restore-storage.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-restore-storage.mjs:/app/m46-restore-storage.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-public-fixture.mjs:/app/m46-public-fixture.mjs:ro
+  m46-pdf-monitor:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [node, dist/scan-worker/m46-pdf-positive-monitor.js]
+    user: '1000:1000'
+    networks: [m46-db, m46-scan]
+    environment:
+      <<: *isolated
+      M46_PDF_POS_MONITOR_DATABASE_URL: postgresql://stdu_m46_pdf_pos_monitor_test:${M46_PDF_POS_MONITOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+    mem_limit: 256m
+    cpus: 0.5
+  m46-pdf-raw:
+    <<: *service
+    image: ${M46_API_IMAGE:?}
+    command: [sleep, infinity]
+    user: '1000:1000'
+    networks: [m46-db, m46-scan, m46-stream]
+    environment:
+      <<: *isolated
+      M46_PDF_POS_RAW_DATABASE_URL: postgresql://stdu_m46_pdf_pos_scan_test:${M46_PDF_POS_RAW_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+    mem_limit: 256m
+    cpus: 0.5
+  m46-pdf-verifier:
+    <<: *service
+    image: ${M46_PDF_POSITIVE_IMAGE:?}
+    platform: linux/amd64
+    entrypoint: [sleep, infinity]
+    command: []
+    user: '65532:65532'
+    networks: [m46-db, m46-scan]
+    environment:
+      <<: *isolated
+      HOME: /tmp
+      M46_PDF_POS_VERIFIER_DATABASE_URL: postgresql://stdu_m46_pdf_pos_verifier_test:${M46_PDF_POS_VERIFIER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 16
+  m46-pdf-fixtures:
+    <<: *service
+    image: ${M46_PDF_IMAGE:?}
+    platform: linux/amd64
+    entrypoint: [python, -B, /opt/m46/generate.py]
+    command: []
+    user: '65532:65532'
+    network_mode: none
+    environment:
+      HOME: /tmp
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 16
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-db-fixtures.py:/opt/m46/generate.py:ro
+  # Service key preserves existing exact-ID paused parser cleanup policy.
+  m46-parser:
+    <<: *service
+    image: ${M46_PDF_PARSER_IMAGE:?}
+    platform: linux/amd64
+    command: []
+    user: '65532:65532'
+    networks:
+      m46-pdf-parse: { aliases: [m46-pdf-parser] }
+    environment:
+      <<: *isolated
+      M46_PDF_PARSER_TOKEN: ${M46_PDF_PARSER_TOKEN:?}
+      HOME: /tmp
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    pids_limit: 16
+networks:
+  m46-pdf-parse: { internal: true, labels: *labels }
+  m46-db: { internal: true, labels: *labels }
+  m46-stream: { internal: true, labels: *labels }
+  m46-cache: { internal: true, labels: *labels }
