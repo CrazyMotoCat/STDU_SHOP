@@ -1,5 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { composeArgs, requireLocalDocker, root, run } from './lib.mjs';
 
 const docker = (args, ms = 10000) =>
@@ -109,6 +110,35 @@ export async function withSmokeProject(project, services, operation) {
         `label=com.stdu.run=${project}`,
       ]),
     );
+  const startHealthy = async (serviceNames, timeoutMs) => {
+    const signal = AbortSignal.any([
+      controller.signal,
+      AbortSignal.timeout(timeoutMs),
+    ]);
+    await compose(['start', ...serviceNames], { signal });
+    const format =
+      '{{index .Config.Labels "com.docker.compose.service"}} {{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}';
+    while (!signal.aborted) {
+      const inventory = await query([
+        'inspect',
+        '--format',
+        format,
+        ...ledger.resources.containers,
+      ]);
+      const states = new Map(ids(inventory).map((line) => line.split(' ')));
+      if (serviceNames.every((name) => states.get(name) === 'healthy')) return;
+      if (
+        serviceNames.some((name) =>
+          ['exited', 'dead', 'unhealthy'].includes(states.get(name)),
+        )
+      )
+        throw new Error(
+          `Smoke services failed to become healthy: ${serviceNames.map((name) => `${name}=${states.get(name) ?? 'missing'}`).join(', ')}.`,
+        );
+      await delay(500, undefined, { signal });
+    }
+    signal.throwIfAborted();
+  };
   let operationError;
   let cleanupError;
   const cleanup = async () => {
@@ -157,7 +187,7 @@ export async function withSmokeProject(project, services, operation) {
     ledger.creation.status = 'CONFIRMED';
     save();
     controller.signal.throwIfAborted();
-    await operation(controller.signal, dir, compose);
+    await operation(controller.signal, dir, compose, startHealthy);
     controller.signal.throwIfAborted();
   } catch (error) {
     operationError = error;

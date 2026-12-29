@@ -4,6 +4,8 @@
 
 **Сейчас:** инфраструктурный каркас R1-001. Next.js, NestJS, FastAPI, PostgreSQL и Redis; бизнес-функции следующих задач ещё не реализованы.
 
+> Исторический снимок Stage B. Актуальный запуск и эксплуатация описаны в [корневом README](../../../README.md).
+
 ## Локальный запуск (Windows PowerShell)
 
 Нужны Git, Docker Desktop с Linux engine, Node.js **24.19.0**, pnpm **11.25.0**, Python **3.14.3**, uv **0.13.3**. На Linux используются те же версии. Установка uv через Python также поддерживается корневыми командами, если `uv` отсутствует в PATH.
@@ -66,9 +68,9 @@ pnpm smoke
 
 Корневые lint/format/typecheck/test/build проверяют TypeScript **и** Python. `test` выполняет Vitest и pytest; `build` — компиляцию NestJS, production-сборку Next.js и Python wheel/sdist. `smoke` запускает полный Compose, проверяет настоящие `SELECT 1`/`PING`, останавливает PostgreSQL и Redis по очереди, проверяет readiness 503 при сохранении liveness 200 и восстанавливает зависимости. Запускайте smoke только в локальном development Docker context: он временно останавливает сервисы этого проекта. Тома не удаляются.
 
-У всех приложений есть `/health/live` и `/health/ready`; [контракт](docs/contracts/R1-001-foundation.md) описывает точные ответы. Никакие секреты и строки подключения не возвращаются. При проблемах смотрите `pnpm compose:status` и логи конкретного контейнера; не публикуйте полный `docker compose config`, содержащий подставленные значения окружения.
+У всех приложений есть `/health/live` и `/health/ready`; [контракт](../../../docs/contracts/R1-001-foundation.md) описывает точные ответы. Никакие секреты и строки подключения не возвращаются. При проблемах смотрите `pnpm compose:status` и логи конкретного контейнера; не публикуйте полный `docker compose config`, содержащий подставленные значения окружения.
 
-GitHub Actions выполняет locked install, проверки обеих экосистем, сборки и оба smoke-сценария в чистом Ubuntu runner. Фактические результаты и ограничения — [отчёт R1-001](docs/plans/R1-001-verification.md).
+GitHub Actions выполняет locked install, проверки обеих экосистем, сборки и оба smoke-сценария в чистом Ubuntu runner. Фактические результаты и ограничения — [отчёт R1-001](../../../docs/plans/R1-001-verification.md).
 
 ## Структура
 
@@ -87,19 +89,19 @@ docs/plans/                  фактическая проверка и шабл
 
 ## Один VDS
 
-Базовый Compose публикует web/API только на loopback, остальные сервисы доступны внутри Docker-сети. Для реального запуска нужен HTTPS reverse proxy на VDS, собственная конфигурация секретов и проверенное внешнее резервное копирование PostgreSQL + `private-files`. Это конфигурационные шаги развёртывания; локальный запуск не доказывает их выполнение. [ADR-004](docs/adr/ADR-004-file-storage.md) описывает файловый том и восстановление. Миграции не запускаются автоматически. `pnpm db:migrate:deploy` применяет обычную историю без отдельно разрешаемой scan migration. Default `db:migrate:dev` временно заблокирован до согласования безопасного authoring workflow для разделённой истории. Явное применение scan migration поддерживается только в disposable-тестах; см. [migration approval gate](docs/plans/R1-010D-migration-approval-gate.md). Production migration требует отдельного разрешения.
+Базовый Compose публикует web/API только на loopback, остальные сервисы доступны внутри Docker-сети. Для реального запуска нужен HTTPS reverse proxy на VDS, собственная конфигурация секретов и проверенное внешнее резервное копирование PostgreSQL + `private-files`. Это конфигурационные шаги развёртывания; локальный запуск не доказывает их выполнение. [ADR-004](../../../docs/adr/ADR-004-file-storage.md) описывает файловый том и восстановление. Миграции не запускаются автоматически. `pnpm db:migrate:deploy` применяет обычную историю без отдельно разрешаемой scan migration. Default `db:migrate:dev` временно заблокирован до согласования безопасного authoring workflow для разделённой истории. Явное применение scan migration поддерживается только в disposable-тестах; см. [migration approval gate](docs/plans/R1-010D-migration-approval-gate.md). Production migration требует отдельного разрешения.
 
-После приёмки R1-001 используйте [ограниченное задание R1-002](docs/plans/R1-002-task.md).
+После приёмки R1-001 используйте [ограниченное задание R1-002](../../../docs/plans/R1-002-task.md).
 
 ## Начните отсюда
 
-- [Быстрый старт](README_START_HERE.md)
-- [Утверждённые границы R1](docs/spec/02_RELEASE_SCOPE.md)
-- [Основное ТЗ](docs/spec/03_MASTER_TZ_R1.md)
-- [Архитектура](docs/spec/04_ARCHITECTURE.md)
-- [Реестр решений №1–108](docs/spec/01_DECISION_REGISTER.md)
-- [Дорожная карта Codex](docs/spec/09_ROADMAP_BACKLOG.md)
-- [Первый промпт Codex](docs/spec/INITIAL_CODEX_PROMPT.md)
-- [Правила агентов](AGENTS.md)
+- [Быстрый старт](../../../README_START_HERE.md)
+- [Утверждённые границы R1](../../../docs/spec/02_RELEASE_SCOPE.md)
+- [Основное ТЗ](../../../docs/spec/03_MASTER_TZ_R1.md)
+- [Архитектура](../../../docs/spec/04_ARCHITECTURE.md)
+- [Реестр решений №1–108](../../../docs/spec/01_DECISION_REGISTER.md)
+- [Дорожная карта Codex](../../../docs/spec/09_ROADMAP_BACKLOG.md)
+- [Первый промпт Codex](../../../docs/spec/INITIAL_CODEX_PROMPT.md)
+- [Правила агентов](../../../AGENTS.md)
 
 Не реализуйте заказы, склад, закупки и производство как функционал R1; они запланированы для последующих релизов.

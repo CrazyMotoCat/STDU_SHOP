@@ -62,6 +62,8 @@ test('local links in foundation architecture and operations documents resolve', 
   const docs = [
     matrix,
     'docs/architecture/R1_RUNTIME.md',
+    'docs/operations/R1_CONFIGURATION.md',
+    '.agent/archive/R1-010D-stage-b/README.md',
     'docs/plans/M0_M1_FINAL_ACCEPTANCE_REPORT.md',
   ];
   for (const file of docs) {

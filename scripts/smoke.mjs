@@ -165,12 +165,9 @@ async function main() {
   await withSmokeProject(
     process.env.STDU_COMPOSE_PROJECT,
     services,
-    async (signal, dir, compose) => {
+    async (signal, dir, compose, startHealthy) => {
       process.env.FILE_STORAGE_ROOT = resolve(dir, 'files');
-      await compose(
-        ['start', '--wait', '--wait-timeout', '90', 'postgres', 'redis'],
-        { signal: AbortSignal.timeout(105000) },
-      );
+      await startHealthy(['postgres', 'redis'], 90000);
       signal.throwIfAborted();
       await run('pnpm', ['db:runtime-role:init'], {
         signal: AbortSignal.timeout(60000),
@@ -181,9 +178,7 @@ async function main() {
       });
       signal.throwIfAborted();
       if (mode === 'compose') {
-        await compose(['start', '--wait', '--wait-timeout', '180'], {
-          signal: AbortSignal.timeout(195000),
-        });
+        await startHealthy(['api', 'web', 'ingestion'], 180000);
         await checks(compose, signal);
       } else {
         if (
