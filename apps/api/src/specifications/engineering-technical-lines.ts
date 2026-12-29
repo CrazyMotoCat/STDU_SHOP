@@ -228,6 +228,7 @@ function checkCurrent(
   line: TechnicalLine,
   initial: TechnicalLine,
   catalog: ReadonlyMap<string, CatalogMatch>,
+  historicalPrior: ReadonlySet<string> = new Set(),
 ): void {
   shape(
     line,
@@ -259,7 +260,8 @@ function checkCurrent(
       line.originGroupId === initial.originGroupId &&
       fieldsValid(line) &&
       targetIsValid(line.catalog, catalog) &&
-      targetIsValid(witness.priorCatalog, catalog) &&
+      (targetIsValid(witness.priorCatalog, catalog) ||
+        historicalPrior.has(canonicalDigest(witness.priorCatalog))) &&
       (line.catalog === null
         ? line.resolution === 'UNRESOLVED'
         : (line.resolution === 'EXACT_STAGE_PROPOSAL' &&
@@ -407,6 +409,8 @@ export function applyTechnicalChanges(
   changes: readonly LineChange[],
   matching: MatchingResult,
   context: TechnicalContext,
+  liveTargets: readonly CatalogMatch[] = [],
+  historicalPrior: ReadonlySet<string> = new Set(),
 ): readonly TechnicalLine[] {
   check(
     Array.isArray(current) &&
@@ -429,7 +433,30 @@ export function applyTechnicalChanges(
   const plan = proposeDuplicates(matching); // Full source, evidence, catalog and projection replay.
   const baseline = project(plan, matching);
   check(baseline.length === current.length, BAD_LINE);
-  const catalog = availableCatalog(matching);
+  const catalog = new Map(availableCatalog(matching));
+  // Add only explicitly named, separately verified target records supplied by
+  // the trusted isolated server. The immutable source matching snapshot stays
+  // unchanged. The fixture callers supply no additional targets.
+  check(liveTargets.length <= MAX_CANDIDATES, BAD_TARGET);
+  for (const target of liveTargets) {
+    canonicalDigest(target);
+    check(
+      ref(target.productId) &&
+        ref(target.revisionId) &&
+        ref(target.confirmationRef) &&
+        target.identity &&
+        ref(target.identity.brandId) &&
+        plain(target.identity.manufacturerName) &&
+        plain(target.identity.originalPartNumber),
+      BAD_TARGET,
+    );
+    check(
+      !catalog.has(target.productId) ||
+        same(catalog.get(target.productId), target),
+      BAD_TARGET,
+    );
+    catalog.set(target.productId, target);
+  }
   const editByOrdinal = new Map<number, LineChange>();
   for (const change of changes) {
     const ordinal = change?.row?.ordinal;
@@ -442,7 +469,7 @@ export function applyTechnicalChanges(
     editByOrdinal.set(ordinal, change);
   }
   const updated = current.map((line, i) => {
-    checkCurrent(line, baseline[i]!, catalog);
+    checkCurrent(line, baseline[i]!, catalog, historicalPrior);
     const change = editByOrdinal.get(line.row.ordinal);
     if (!change) return line;
     editByOrdinal.delete(line.row.ordinal);

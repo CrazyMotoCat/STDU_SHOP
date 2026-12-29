@@ -35,6 +35,7 @@ SERVICES = {
     "m46-db-proof",
     "m46-api",
     "m46-parser",
+    "m46-browser",
     "m46-verifier",
     "m46-worker",
     "m46-readiness",
@@ -46,6 +47,7 @@ NETS = {
     "m46-db",
     "m46-cache",
     "m46-parse",
+    "m46-web",
 }
 LABEL = "com.stdu.run"
 TASK = "M4.6"
@@ -152,7 +154,7 @@ class Trial:
             M46_SIG_DIR=str(self.sig),
         )
         self.owned_tags = {}
-        for role in ["API", "BUILD", "CLAM", "PARSER"]:
+        for role in ["API", "BUILD", "CLAM", "PARSER", "BROWSER"]:
             self.env["M46_" + role + "_IMAGE"] = f"{self.project}-{role.lower()}:trial"
             self.owned_tags[role] = self.env["M46_" + role + "_IMAGE"]
         for name in [
@@ -247,7 +249,8 @@ class Trial:
         priv = {
             "m46-worker": {"m46-db", "m46-scan", "m46-stream"},
             "m46-readiness": {"m46-db", "m46-scan"},
-            "m46-api": {"m46-db", "m46-stream", "m46-cache", "m46-parse"},
+            "m46-api": {"m46-db", "m46-stream", "m46-cache", "m46-parse", "m46-web"},
+            "m46-browser": {"m46-web"},
             "m46-parser": {"m46-parse"},
             "m46-verifier": {"m46-db"},
             "m46-init": {"m46-db"},
@@ -267,6 +270,9 @@ class Trial:
             },
             "m46-api": {
                 "/app/m46-api-check.mjs": str(ROOT / "scripts/m46-api-check.mjs"),
+                "/app/m46-browser-relay.mjs": str(
+                    ROOT / "scripts/m46-browser-relay.mjs"
+                ),
                 "/app/m46-synthetic.mjs": str(ROOT / "scripts/m46-synthetic.mjs"),
             },
             "m46-clamd": {"/var/lib/clamav": str(self.sig)},
@@ -292,6 +298,25 @@ class Trial:
                 s.get("labels", {}).get(LABEL) == self.id,
                 "missing container ownership label",
             )
+            if name == "m46-browser":
+                check(
+                    s.get("environment")
+                    == {"M46_ENGINEER_PASSWORD": self.env["M46_ENGINEER_PASSWORD"]}
+                    and s.get("read_only") is True
+                    and s.get("cap_drop") == ["ALL"]
+                    and s.get("security_opt") == ["no-new-privileges:true"]
+                    and s.get("user") == "1000:1000"
+                    and s.get("pids_limit") == 192
+                    and int(s.get("mem_limit", 0)) == 3 * 1024**3
+                    and int(s.get("shm_size", 0)) == 1024**3
+                    and float(s.get("cpus", 0)) == 2
+                    and s.get("tmpfs")
+                    == [
+                        "/tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777",
+                        "/repo/apps/web/.next/standalone/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000",
+                    ],
+                    "browser boundary or resource limits changed",
+                )
             if name == "m46-scanner-smoke":
                 check(
                     s.get("environment")
@@ -324,6 +349,10 @@ class Trial:
                     "parser boundary or resource limits changed",
                 )
             elif name == "m46-api":
+                check(
+                    s["networks"]["m46-web"].get("aliases") == ["m46-api-web"],
+                    "invalid fixed private browser alias",
+                )
                 check(
                     s.get("environment", {}).get("M46_PARSER_TOKEN")
                     == self.env["M46_PARSER_TOKEN"]
@@ -450,6 +479,7 @@ class Trial:
         self.build("API", "apps/api/Dockerfile", "runtime")
         self.build("CLAM", "infra/isolated-clam/Dockerfile")
         self.build("PARSER", "infra/compose/Dockerfile.m46-parser")
+        self.build("BROWSER", "infra/compose/Dockerfile.m46-browser")
         for s in ["m46-postgres", "m46-redis"]:
             ref = self.config["services"][s]["image"]
             self.intent("pull-shared-image", ref)
@@ -976,6 +1006,353 @@ class Trial:
             "actual HTTP catalogue/revision publication, unresolved SKU ambiguity, scoped manual identity, exact decimal grouping with reversible immutable versions, source rows and ACL retained"
         )
 
+    def engineering_acceptance(self, fixture, result):
+        run_id = fixture["runId"]
+        expected = {
+            "runId",
+            "firstRevisionId",
+            "firstDigest",
+            "secondRevisionId",
+            "secondDigest",
+            "staleRevisionId",
+            "managerId",
+            "questionId",
+            "alternateProductId",
+            "alternateOldRevisionId",
+            "alternateNewRevisionId",
+        }
+        check(
+            set(result) == expected
+            and result["runId"] == run_id
+            and all(
+                (HEX_ID if field.endswith("Digest") else DOC).fullmatch(value)
+                for field, value in result.items()
+            ),
+            "invalid actual browser identities",
+        )
+        first = result["firstRevisionId"]
+        second = result["secondRevisionId"]
+        stale = result["staleRevisionId"]
+        first_digest = result["firstDigest"]
+        second_digest = result["secondDigest"]
+        runner = "46000000-0000-4000-8000-000000000022"
+        check(
+            self.sql(
+                f"""SELECT count(*) FROM m46.technical_event e JOIN m46.technical_revision r ON r.id=e.revision_id AND r.digest=e.revision_digest WHERE e.run_id='{run_id}' AND e.action='APPROVE' AND e.actor_id='{runner}' AND ((r.id='{first}' AND encode(r.digest,'hex')='{first_digest}') OR (r.id='{second}' AND encode(r.digest,'hex')='{second_digest}'));"""
+            )
+            == "2",
+            "approvals did not bind exact responsible engineer and revision digest",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_revision WHERE run_id='{run_id}' AND ((id='{second}' AND predecessor_id='{first}') OR (id='{stale}' AND predecessor_id='{second}'));"
+            )
+            == "2",
+            "technical predecessor chain lost",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND revision_id='{stale}' AND action='APPROVE';"
+            )
+            == "0",
+            "new stale revision inherited approval",
+        )
+        manager = result["managerId"]
+        question = result["questionId"]
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND request_id='{question}';"
+            )
+            == "1",
+            "cross-actor discussion UUID duplicated",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND actor_id='{manager}';"
+            )
+            == "1",
+            "missing actual distinct assigned manager comment",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND payload->>'text' LIKE 'Synthetic concurrent comment %';"
+            )
+            == "1",
+            "same-head race appended twice",
+        )
+        alt = result["alternateProductId"]
+        new = result["alternateNewRevisionId"]
+        check(
+            self.sql(
+                f"SELECT count(*) FROM public.catalog_product WHERE id='{alt}' AND published_revision_id='{new}';"
+            )
+            == "1"
+            and result["alternateOldRevisionId"] != new,
+            "actual alternate catalogue republish absent",
+        )
+        warning = fixture["warningRunId"]
+        check(
+            self.sql(
+                f"SELECT count(DISTINCT revision_digest) FROM m46.technical_event WHERE run_id='{run_id}' AND action='APPROVE';"
+            )
+            == "2",
+            "two explicit immutable approvals not persisted",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{warning}' AND action='APPROVE';"
+            )
+            == "0",
+            "warning run approved",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.extraction_candidate WHERE run_id='{run_id}';"
+            )
+            == "3",
+            "source candidates not conserved",
+        )
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.technical_revision; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.technical_event SET action=action WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        self.observed(
+            "actual existing Next browser, manual approvals, immutable revisions, warning denial and isolated PostgreSQL ACL"
+        )
+
+    def browser_marker(self, process, name, timeout):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid browser marker")
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            check(process.poll() is None, "browser exited before " + name)
+            value = run(
+                [
+                    "docker",
+                    "exec",
+                    self.service("m46-browser"),
+                    "cat",
+                    "/tmp/m46-browser-" + name,
+                ],
+                check_code=False,
+            )
+            if value:
+                return value
+            time.sleep(0.1)
+        raise Error("browser marker timed out: " + name)
+
+    def mark_browser(self, name):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid browser marker")
+        run(
+            [
+                "docker",
+                "exec",
+                self.service("m46-browser"),
+                "touch",
+                "/tmp/m46-browser-" + name,
+            ]
+        )
+
+    def browser_rollback(self, fixture, process):
+        command = json.loads(self.browser_marker(process, "rollback-ready", 240))
+        check(
+            set(command) == {"runId", "revisionId", "head", "number", "key"}
+            and command["runId"] == fixture["runId"]
+            and all(DOC.fullmatch(command[k]) for k in ["runId", "revisionId", "key"])
+            and type(command["head"]) is int
+            and type(command["number"]) is int
+            and 0 < command["head"] <= 256
+            and 0 < command["number"] <= 32,
+            "invalid browser rollback receipt",
+        )
+        rid = command["runId"]
+        revision = command["revisionId"]
+        key = command["key"]
+        counters = f"SELECT (SELECT count(*) FROM m46.technical_revision WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}')::text;"
+        before = self.sql(counters)
+        check(
+            before == f"{command['number']}|{command['head']}"
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND revision_id='{revision}' AND seq={command['head']} AND action='APPROVE';"
+            )
+            == "1",
+            "rollback scenario not at exact approved head",
+        )
+        self.assert_target()
+        run(
+            [
+                "docker",
+                "exec",
+                "-d",
+                "-e",
+                "PGAPPNAME=m46-browser-lock",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+                "-c",
+                "BEGIN; LOCK TABLE m46.technical_event IN SHARE MODE; SELECT pg_sleep(20); ROLLBACK;",
+            ],
+            timeout=10,
+        )
+        held = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='m46-browser-lock' AND l.relation='m46.technical_event'::regclass AND l.mode='ShareLock' AND l.granted;"""
+        self.wait_sql(held, "1", timeout=5, description="technical event table lock")
+        self.mark_browser("event-locked")
+        blocked = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.usename='stdu_runtime' AND l.relation='m46.technical_event'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted;"""
+        self.wait_sql(
+            blocked, "1", timeout=14, description="actual engineering append blocked"
+        )
+        self.browser_marker(process, "rollback-done", 20)
+        check(
+            self.sql(counters) == before
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND request_id='{key}';"
+            )
+            == "0",
+            "partial revision/event survived actual transaction rollback",
+        )
+        self.wait_sql(
+            held, "0", timeout=25, description="technical event lock natural expiry"
+        )
+        self.mark_browser("event-unlocked")
+        self.observed(
+            "actual PostgreSQL technical-event append blocked, HTTP 503, no partial revision/event, old approval intact before retry"
+        )
+
+    def attest_browser(self):
+        cid = self.service("m46-browser")
+        actual = self.get("container", cid)
+        image = self.get("image", self.owned_tags["BROWSER"])
+        expected_env = {
+            entry.split("=", 1)[0]: entry.split("=", 1)[1]
+            for entry in image["Config"].get("Env", [])
+        }
+        expected_env["M46_ENGINEER_PASSWORD"] = self.env["M46_ENGINEER_PASSWORD"]
+        supplied = actual["Config"].get("Env", [])
+        host = actual["HostConfig"]
+        net = self.project + "_m46-web"
+        check(
+            actual["Image"] == self.images[self.owned_tags["BROWSER"]]
+            and actual["Config"].get("User") == "1000:1000"
+            and len(supplied) == len(expected_env)
+            and set(supplied)
+            == {key + "=" + value for key, value in expected_env.items()}
+            and host.get("ReadonlyRootfs") is True
+            and host.get("CapDrop") == ["ALL"]
+            and not host.get("CapAdd")
+            and host.get("SecurityOpt") == ["no-new-privileges:true"]
+            and not host.get("Privileged")
+            and not host.get("Binds")
+            and not host.get("PortBindings")
+            and not host.get("Devices")
+            and not host.get("DeviceRequests")
+            and not host.get("PidMode")
+            and host.get("IpcMode") != "host"
+            and host.get("Memory") == 3 * 1024**3
+            and host.get("NanoCpus") == 2_000_000_000
+            and host.get("ShmSize") == 1024**3
+            and host.get("PidsLimit") == 192
+            and host.get("NetworkMode") == net
+            and set(actual["NetworkSettings"]["Networks"]) == {net}
+            and all(m["Type"] == "tmpfs" for m in actual.get("Mounts", [])),
+            "actual browser boundary, image or credential mismatch",
+        )
+        api = self.get("container", self.service("m46-api"))
+        network = self.get("network", self.networks["m46-web"])
+        check(
+            network.get("Internal") is True
+            and set(network.get("Containers", {})) == {cid, self.service("m46-api")}
+            and "m46-api-web"
+            in api["NetworkSettings"]["Networks"][net].get("Aliases", []),
+            "actual browser network membership changed",
+        )
+        self.observed(
+            "actual browser image, isolated two-service network, exact synthetic-only environment, readonly resources, no host mounts or published ports verified"
+        )
+
+    def run_browser(self, fixture):
+        self.start("m46-browser")
+        self.assert_target()
+        self.attest_browser()
+        check(
+            self.sql(
+                f"""SELECT count(*) FROM m46.extraction_run r JOIN m46.processing_grant g ON g.id=r.grant_id AND g.state='COMPLETE' JOIN m46.extraction_result z ON z.run_id=r.id WHERE r.inquiry_id='{fixture["inquiryId"]}' AND ((r.id='{fixture["runId"]}' AND z.status='CANDIDATES_ONLY') OR (r.id='{fixture["warningRunId"]}' AND z.status='NEEDS_MANUAL_REVIEW'));"""
+            )
+            == "2",
+            "browser fixtures not committed actual extraction runs",
+        )
+        input_path = self.scratch / "browser-fixture.json"
+        input_path.write_text(json.dumps(fixture), encoding="utf-8")
+        log = self.scratch / "browser-check.log"
+        with (
+            input_path.open("r", encoding="utf-8") as source,
+            log.open("w", encoding="utf-8") as output,
+        ):
+            process = subprocess.Popen(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    self.service("m46-browser"),
+                    "node",
+                    "/repo/scripts/m46-browser-check.mjs",
+                ],
+                stdin=source,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                cwd=ROOT,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 480
+                self.browser_rollback(fixture, process)
+                process.wait(timeout=max(1, deadline - time.monotonic()))
+                check(process.returncode == 0, "browser exited unsuccessfully")
+            except BaseException:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                safe = [
+                    line
+                    for line in log.read_text(encoding="utf-8").splitlines()
+                    if re.fullmatch(
+                        r"M46_BROWSER_(?:STAGE|FAILURE):[A-Za-z0-9 ,:_-]{1,180}", line
+                    )
+                ]
+                print(
+                    "browser last safe stage: " + (safe[-1] if safe else "none"),
+                    file=sys.stderr,
+                )
+                raise
+        observed = log.read_text(encoding="utf-8").splitlines()
+        check(
+            "PASS actual engineering browser" in observed,
+            "browser completion not observed",
+        )
+        result_lines = [
+            line[len("M46_BROWSER_RESULT:") :]
+            for line in observed
+            if line.startswith("M46_BROWSER_RESULT:")
+        ]
+        check(len(result_lines) == 1, "missing actual browser result")
+        self.engineering_acceptance(fixture, json.loads(result_lines[0]))
+        self.mark("browser-done")
+
     def test(self):
         self.start("m46-postgres", "m46-redis", "m46-signatures", "m46-parser")
         self.healthy("m46-parser", 50)
@@ -1039,6 +1416,13 @@ class Trial:
         self.mark("negative-scanned")
         self.extraction_persistence(doc, bad)
         self.matching_acceptance()
+        fixture = json.loads(self.wait_marker("browser-fixtures", timeout=155))
+        check(
+            set(fixture) == {"inquiryId", "runId", "warningRunId"}
+            and all(DOC.fullmatch(v) for v in fixture.values()),
+            "invalid browser fixture identity",
+        )
+        self.run_browser(fixture)
         self.wait_marker("await-readiness-loss", timeout=155)
         self.assert_target()
         run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)

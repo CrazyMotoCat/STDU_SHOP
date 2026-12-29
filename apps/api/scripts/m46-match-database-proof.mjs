@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { buildMatchProjection } from '../dist/specifications/live-match.js';
 import { ungroup } from '../dist/specifications/specification-grouping.js';
+import { proveEngineeringDenials } from './m46-engineering-database-proof.mjs';
 export async function proveSpecificationWorkflowDenials(
   owner,
   { staff, session, inquiry, doc, run },
@@ -247,6 +248,13 @@ export async function proveSpecificationWorkflowDenials(
     mutate(bad);
     assert.equal(await groupOk(bad), false);
   }
+  await proveEngineeringDenials(owner, {
+    staff,
+    session,
+    inquiry,
+    run,
+    projection,
+  });
   console.log(
     'PASS pure PostgreSQL group inventory on exact synthetic adapter projection + tampered total/member/section/unit controls; no stored plan.',
   );

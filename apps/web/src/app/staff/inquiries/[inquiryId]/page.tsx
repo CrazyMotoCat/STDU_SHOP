@@ -6,5 +6,5 @@ export default async function InquiryDetailPage({
   params: Promise<{ inquiryId: string }>;
 }) {
   const { inquiryId } = await params;
-  return <InquiryWorkspace inquiryId={inquiryId} />;
+  return <InquiryWorkspace key={inquiryId} inquiryId={inquiryId} />;
 }

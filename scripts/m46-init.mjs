@@ -17,6 +17,7 @@ import {
   catalogAdminEmail,
   specReaderEmail,
   assignedReaderEmail,
+  noApproveEmail,
 } from './m46-synthetic.mjs';
 
 const root = process.cwd();
@@ -66,6 +67,7 @@ try {
     '02-admission.sql',
     '03-specification-persistence.sql',
     '04-specification-api-match.sql',
+    '05-engineering-review.sql',
   ]) {
     await client.query(
       await readFile(resolve(api, 'prisma/m46-isolated', file), 'utf8'),
@@ -105,6 +107,7 @@ try {
     'specifications.process',
     'specifications.read',
     'specifications.review',
+    'specifications.approve',
   ];
   const role = randomUUID();
   await client.query(
@@ -139,6 +142,17 @@ try {
   const extraRoles = [];
   for (const [code, email, codes] of [
     [
+      'm46-review-only',
+      noApproveEmail,
+      [
+        'inquiries.read_assigned',
+        'inquiries.documents.read',
+        'specifications.read',
+        'specifications.process',
+        'specifications.review',
+      ],
+    ],
+    [
       'm46-catalog-admin',
       catalogAdminEmail,
       [
@@ -166,6 +180,11 @@ try {
       ],
     ],
   ]) {
+    assert.ok(
+      Array.isArray(codes) &&
+        codes.length > 0 &&
+        codes.every((code) => typeof code === 'string'),
+    );
     const id = randomUUID();
     await client.query(
       "INSERT INTO role(id,code,name,state) VALUES($1,$2,'M46 synthetic scoped role','ACTIVE')",

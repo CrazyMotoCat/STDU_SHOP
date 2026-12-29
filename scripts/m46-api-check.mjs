@@ -2,6 +2,7 @@
 // assignments, extraction, catalogue matching and group decisions use real Nest
 // routes. Direct service calls remain only for the existing .1/.2 fault controls.
 import assert from 'node:assert/strict';
+import { startBrowserRelay } from './m46-browser-relay.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -48,6 +49,7 @@ app.use((req, res, next) => {
   next();
 });
 let stage = 'start';
+let closeBrowserRelay;
 const setStage = (value) => {
   stage = value;
   console.log('M46 runtime:', value);
@@ -1204,6 +1206,19 @@ try {
     /NOT_AUTHORIZED/,
   );
   assert.equal(delivered, 1);
+  setStage('real authenticated engineering browser review');
+  closeBrowserRelay = await startBrowserRelay('api');
+  await mark(
+    'browser-fixtures',
+    JSON.stringify({
+      inquiryId,
+      runId: receipt.runId,
+      warningRunId: manual.runId,
+    }),
+  );
+  await waitFor('browser-done', 540000);
+  await closeBrowserRelay();
+  closeBrowserRelay = undefined;
   setStage('readiness loss invalidates existing and new processing rights');
   const beforeStop = await issue();
   await mark('await-readiness-loss');
@@ -1233,5 +1248,6 @@ try {
   );
   process.exitCode = 1;
 } finally {
+  await closeBrowserRelay?.();
   await app.close();
 }
