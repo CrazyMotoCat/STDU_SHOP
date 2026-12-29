@@ -131,6 +131,240 @@ function approved(h) {
   assert.equal(h.approval.revisionDigest, h.revisionDigest);
   assert.ok(Number.isFinite(Date.parse(h.approval.at)));
 }
+// Failure-only diagnostics from genuine browser responses. Never log any
+// IDs, request/response values, URLs, cookies, tokens, free text or documents.
+let diagnosticPage;
+const diagnosticRecords = [];
+const diagnosticUuid = (v) =>
+  typeof v === 'string' &&
+  /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i.test(
+    v,
+  );
+const diagnosticObject = (v) =>
+  !!v && typeof v === 'object' && !Array.isArray(v);
+const diagnosticShape = (v, keys) =>
+  diagnosticObject(v) &&
+  Object.keys(v).length === keys.length &&
+  keys.every((k) => Object.hasOwn(v, k));
+const diagnosticNum = (v) => Number.isSafeInteger(v) && v >= 0;
+function diagnosticRecord(line) {
+  // All components below use closed labels or bounded numeric facts.
+  if (/^[A-Za-z0-9 ,:_-]{1,180}$/.test(line)) diagnosticRecords.push(line);
+  if (diagnosticRecords.length > 30) diagnosticRecords.shift();
+}
+function diagnosticPath(raw) {
+  const u = new URL(raw);
+  if (u.origin !== API) return null;
+  if (u.pathname === '/v1/staff/auth/csrf') return 'csrf';
+  if (u.pathname === '/v1/staff/auth/login') return 'login';
+  if (u.pathname === '/v1/staff/auth/me') return 'me';
+  if (u.pathname === '/v1/staff/auth/me/permissions') return 'permissions';
+  if (u.pathname === spec + '/extractions') return 'list';
+  if (u.pathname.startsWith(spec + '/extractions/')) return 'extraction-detail';
+  return null;
+}
+function diagnosticList(body, expected, label) {
+  const data = body?.data,
+    meta = body?.meta;
+  if (!Array.isArray(data)) {
+    diagnosticRecord(label + ':data-not-array');
+    return false;
+  }
+  diagnosticRecord(
+    label +
+      ':count:' +
+      Math.min(data.length, 100) +
+      ':target:' +
+      Number(data.some((x) => x?.runId === expected)) +
+      ':meta-id:' +
+      Number(diagnosticUuid(meta?.requestId)) +
+      ':cursor:' +
+      Number(
+        meta?.nextCursor === null ||
+          diagnosticNum(meta?.nextCursor) ||
+          (typeof meta?.nextCursor === 'string' &&
+            meta.nextCursor.length > 0 &&
+            meta.nextCursor.length <= 128),
+      ),
+  );
+  const wrong = new Set();
+  for (const row of data.slice(0, 50)) {
+    if (
+      !diagnosticShape(row, [
+        'runId',
+        'documentId',
+        'state',
+        'candidateCount',
+        'createdAt',
+        'result',
+      ])
+    ) {
+      wrong.add('run-keys');
+      continue;
+    }
+    if (!diagnosticUuid(row.runId)) wrong.add('run-id');
+    if (!diagnosticUuid(row.documentId)) wrong.add('document-id');
+    if (
+      ![
+        'COMPLETE',
+        'NEEDS_MANUAL_REVIEW',
+        'IN_PROGRESS',
+        'FAILED',
+        'CANCELLED',
+        'REVOKED',
+        'EXPIRED',
+      ].includes(row.state)
+    )
+      wrong.add('run-state');
+    if (!diagnosticNum(row.candidateCount)) wrong.add('candidate-count');
+    if (typeof row.createdAt !== 'string') wrong.add('created-at');
+    const h = row.result;
+    if (h === null) continue;
+    if (
+      !diagnosticShape(h, [
+        'contract_version',
+        'parser_version',
+        'original',
+        'status',
+        'warnings',
+        'csv_encoding',
+        'csv_delimiter',
+        'decimal_separator',
+        'sheet_names',
+        'page_count',
+      ])
+    ) {
+      wrong.add('header-keys');
+      continue;
+    }
+    if (
+      typeof h.contract_version !== 'string' ||
+      typeof h.parser_version !== 'string'
+    )
+      wrong.add('version');
+    if (
+      !diagnosticShape(h.original, ['sha256', 'size_bytes', 'format']) ||
+      !/^[a-f0-9]{64}$/.test(h.original?.sha256 ?? '') ||
+      !diagnosticNum(h.original?.size_bytes) ||
+      h.original?.format !== 'CSV'
+    )
+      wrong.add('original');
+    if (!['CANDIDATES_ONLY', 'NEEDS_MANUAL_REVIEW'].includes(h.status))
+      wrong.add('header-status');
+    if (
+      !Array.isArray(h.warnings) ||
+      !h.warnings.every((x) => typeof x === 'string')
+    )
+      wrong.add('warnings');
+    if (
+      h.csv_encoding !== 'UTF-8' ||
+      h.csv_delimiter !== ',' ||
+      h.decimal_separator !== '.'
+    )
+      wrong.add('csv-format');
+    if (
+      !Array.isArray(h.sheet_names) ||
+      !h.sheet_names.every((x) => typeof x === 'string') ||
+      !(h.page_count === null || diagnosticNum(h.page_count))
+    )
+      wrong.add('coordinates');
+  }
+  diagnosticRecord(
+    label + ':invalid:' + (wrong.size ? [...wrong].join(',') : 'none'),
+  );
+  return wrong.size === 0 && diagnosticUuid(meta?.requestId);
+}
+function observeDiagnostics(page) {
+  diagnosticPage = page;
+  diagnosticRecords.length = 0;
+  let lastStaffToken;
+  page.on('response', async (response) => {
+    const label = diagnosticPath(response.url());
+    if (!label) return;
+    diagnosticRecord(label + ':http:' + response.status());
+    if (response.status() !== 200 || !['csrf', 'list'].includes(label)) return;
+    try {
+      const body = await response.json();
+      if (label === 'list') diagnosticList(body, runId, 'browser-list');
+      else {
+        const context = body?.data?.context;
+        const token = body?.data?.token;
+        diagnosticRecord(
+          'csrf:context:' +
+            (context === 'STAFF' || context === 'LOGIN' ? context : 'invalid') +
+            ':token-string:' +
+            Number(typeof token === 'string') +
+            ':same-staff:' +
+            (lastStaffToken === undefined
+              ? 'first'
+              : Number(lastStaffToken === token)),
+        );
+        if (context === 'STAFF' && typeof token === 'string')
+          lastStaffToken = token;
+      }
+    } catch {
+      diagnosticRecord(label + ':unreadable');
+    }
+  });
+  page.on('requestfailed', (request) => {
+    const label = diagnosticPath(request.url());
+    if (label) diagnosticRecord(label + ':request-failed');
+  });
+}
+async function failureDiagnostics(expectedId) {
+  if (diagnosticPage && !diagnosticPage.isClosed()) {
+    const page = diagnosticPage;
+    try {
+      const workbench = tid(page, 'spec-workbench');
+      diagnosticRecord(
+        'dom:workbench:' +
+          Number((await workbench.count()) > 0) +
+          ':runs:' +
+          Math.min(
+            await workbench.locator('[data-testid^="spec-run-"]').count(),
+            100,
+          ) +
+          ':target:' +
+          Number((await tid(workbench, 'spec-run-' + expectedId).count()) > 0) +
+          ':alerts:' +
+          Math.min(await workbench.getByRole('alert').count(), 100) +
+          ':loading:' +
+          Math.min(await workbench.getByRole('status').count(), 100),
+      );
+      const alerts = await workbench.getByRole('alert').allTextContents();
+      const categories = new Set(
+        alerts.slice(0, 10).map((text) => {
+          if (text.startsWith('Связь с сервером прервана.')) return 'transport';
+          if (text.startsWith('Не удалось подтвердить ответ сервера.'))
+            return 'unverified';
+          if (text.startsWith('Сеанс завершён.')) return 'session';
+          if (text.startsWith('Данные недоступны для этого сеанса.'))
+            return 'not-found';
+          if (text.startsWith('Сервис временно недоступен.'))
+            return 'dependency';
+          if (text.startsWith('Недостаточно прав.')) return 'forbidden';
+          return 'other';
+        }),
+      );
+      diagnosticRecord('dom-alert:' + ([...categories].join(',') || 'none'));
+      // Independent, real request through the same authenticated browser
+      // context only after a failed UI operation; not a retry or acceptance.
+      const response = await page
+        .context()
+        .request.get(API + spec + '/extractions?limit=20', {
+          headers: { Origin: WEB },
+          timeout: 3000,
+        });
+      diagnosticRecord('direct-list:http:' + response.status());
+      if (response.status() === 200)
+        diagnosticList(await response.json(), expectedId, 'direct-list');
+    } catch {
+      diagnosticRecord('diagnostic-request-unavailable');
+    }
+  }
+  for (const line of diagnosticRecords.slice(-12))
+    console.error('M46_BROWSER_DIAG:' + line);
+}
 const tid = (scope, id) => scope.getByTestId(id);
 const marker = (name, value = 'ready') =>
   writeFileSync('/tmp/m46-browser-' + name, value, { flag: 'wx', mode: 0o600 });
@@ -214,6 +448,7 @@ async function login(email, mobile = false) {
     acceptDownloads: false,
   });
   const page = await c.newPage();
+  observeDiagnostics(page);
   page.setDefaultTimeout(30_000);
   page.on('pageerror', () => pageErrors.push('pageerror'));
   page.on('download', () => downloads.push('unexpected'));
@@ -367,6 +602,24 @@ try {
   step('actual engineer desktop login and reversible matching');
   const { page, c } = await login(engineerEmail);
   await visible(tid(page, 'spec-workbench'));
+  // The actual final inventory (including failed/revoked/rolled back attempts)
+  // must be valid via this exact browser's authenticated HTTP context, too.
+  const inventory = await c.request.get(API + spec + '/extractions?limit=20', {
+    headers: { Origin: WEB },
+  });
+  diagnosticRecord('preflight-list:http:' + inventory.status());
+  status(inventory, 200);
+  const inventoryBody = await inventory.json();
+  assert.ok(diagnosticList(inventoryBody, runId, 'preflight-list'));
+  assert.ok(
+    Array.isArray(inventoryBody.data) &&
+      inventoryBody.data.length <= 20 &&
+      inventoryBody.meta.nextCursor === null,
+  );
+  assert.ok(
+    inventoryBody.data.some((r) => r.runId === runId) &&
+      inventoryBody.data.some((r) => r.runId === warningRunId),
+  );
   await selectRun(page, runId);
   const original = await get(c, ex() + '/candidates?limit=50&afterOrdinal=0');
   assert.equal(
@@ -810,6 +1063,7 @@ try {
       }),
   );
 } catch (e) {
+  await failureDiagnostics(runId);
   console.error(
     'M46_BROWSER_FAILURE:' +
       stage +

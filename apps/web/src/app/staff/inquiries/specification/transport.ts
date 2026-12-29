@@ -61,7 +61,9 @@ export function attempt<T>(
 export class SpecTransport {
   constructor(
     private readonly access: Access,
-    private readonly send: typeof fetch = fetch,
+    // Window.fetch has a browser-specific receiver; do not invoke it as
+    // SpecTransport.send on the default native path.
+    private readonly send: typeof fetch = (...args) => fetch(...args),
   ) {}
   // Capture the session before its first IO. This binding never follows a later
   // token, including when a previously unacknowledged write is retried.

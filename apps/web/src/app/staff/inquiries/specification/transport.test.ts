@@ -49,6 +49,43 @@ function harness(
   };
 }
 describe('isolated specification transport (not acceptance evidence)', () => {
+  it('does not invoke the default browser fetch with a transport receiver', async () => {
+    // Chromium rejects Window.fetch when invoked as another object's method.
+    // Reproduce that receiver constraint without replacing HTTP/session checks.
+    const browserFetch = async function (
+      this: unknown,
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ) {
+      if (this !== undefined && this !== globalThis)
+        throw new TypeError('Illegal invocation');
+      const path = new URL(String(input)).pathname;
+      expect(init?.credentials).toBe('include');
+      if (path.endsWith('/csrf'))
+        return ok({ token: 'csrf-a', context: 'STAFF' });
+      if (path.endsWith('/me'))
+        return ok({ id: a, passwordChangeRequired: false });
+      return init?.method === 'POST' ? ok('saved') : ok(['row'], null);
+    };
+    vi.stubGlobal('fetch', browserFetch);
+    try {
+      const http = new SpecTransport({
+        url: (path) => new URL(path, 'http://127.0.0.1:7777'),
+        actorId: a,
+        token: () => 'csrf-a',
+        endSession: vi.fn(),
+      });
+      expect(await http.list(base, str, signal())).toEqual({
+        data: ['row'],
+        next: null,
+      });
+      expect(await http.post(attempt(base, {}, 0, str), signal())).toBe(
+        'saved',
+      );
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it('serializes immutable retry, exact UUID and If-Match "0"; no caller authority', async () => {
     let n = 0;
     const { http, calls } = harness(() =>

@@ -1334,6 +1334,13 @@ class Trial:
                         r"M46_BROWSER_(?:STAGE|FAILURE):[A-Za-z0-9 ,:_-]{1,180}", line
                     )
                 ]
+                diagnostics = [
+                    line
+                    for line in log.read_text(encoding="utf-8").splitlines()
+                    if re.fullmatch(r"M46_BROWSER_DIAG:[A-Za-z0-9 ,:_-]{1,180}", line)
+                ]
+                for line in diagnostics[-12:]:
+                    print(line, file=sys.stderr)
                 print(
                     "browser last safe stage: " + (safe[-1] if safe else "none"),
                     file=sys.stderr,
