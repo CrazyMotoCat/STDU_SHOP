@@ -279,18 +279,23 @@ test('FULL runs the isolated R1-009B CREATE acceptance suite', () => {
 });
 
 const m46Trial = lines(
-  '    name: M4.6 real isolated engineering workflow',
+  '    name: M4.6 real isolated final engineering and recovery',
   '    needs: plan',
   "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
   '    runs-on: ubuntu-24.04',
-  '    timeout-minutes: 40',
+  '    timeout-minutes: 60',
   '    steps:',
   '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
   '        with:',
   '          ref: ${{ github.sha }}',
   '          persist-credentials: false',
-  '      - name: Exercise guest upload, real ClamD, private parser and engineering browser',
-  '        run: python3 -B scripts/m46-owned-run.py',
+  '      - name: Exercise actual public RFQ, engineering, handoff and paired recovery',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-final-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-owned-run.py',
+  '          python3 -B scripts/m46-final-ledger-check.py "$task_temp" "$GITHUB_SHA"',
 ).trimEnd();
 const m46Gate = lines(
   '      - name: Require actual M4.6 hosted admission evidence',
@@ -317,10 +322,21 @@ function assertM46Coverage(source) {
 test('M4.6 requires the actual isolated pipeline on the exact candidate before the FULL gate', () => {
   assertM46Coverage(full);
   for (const [before, after] of [
-    ['run: python3 -B scripts/m46-owned-run.py', 'run: echo skipped'],
     [
-      'run: python3 -B scripts/m46-owned-run.py',
-      'run: python3 -B scripts/m46-owned-run.py || true',
+      'RUNNER_TEMP="$task_temp" python3 -B scripts/m46-owned-run.py',
+      'echo skipped',
+    ],
+    [
+      'RUNNER_TEMP="$task_temp" python3 -B scripts/m46-owned-run.py',
+      'RUNNER_TEMP="$task_temp" python3 -B scripts/m46-owned-run.py || true',
+    ],
+    [
+      'python3 -B scripts/m46-final-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'echo skipped',
+    ],
+    [
+      'python3 -B scripts/m46-final-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'python3 -B scripts/m46-final-ledger-check.py "$task_temp" "$GITHUB_SHA" || true',
     ],
     ['M46_RESULT: ${{ needs.m46-admission.result }}', 'M46_RESULT: success'],
     ['run: test "$M46_RESULT" = success', 'run: true'],
@@ -951,9 +967,7 @@ function assertHandoffRuntimeCoverage(
     'independent approved handoff stale solely after authorized inquiry status change',
   ])
     assert(browser.includes(call), call);
-  assert(
-    compose.includes('command: [node, /repo/scripts/m46-handoff-init.mjs]'),
-  );
+  assert(compose.includes('command: [node, /repo/scripts/m46-final-init.mjs]'));
   assert(
     compose.includes(
       '/scripts/m46-handoff-init.mjs:/repo/scripts/m46-handoff-init.mjs:ro',
@@ -1004,7 +1018,7 @@ test('required real isolated handoff rollback, scoped current/stale history and 
       browser,
       replaceOnce(
         compose,
-        'command: [node, /repo/scripts/m46-handoff-init.mjs]',
+        'command: [node, /repo/scripts/m46-final-init.mjs]',
         'command: [node, /repo/scripts/m46-init.mjs]',
       ),
       pdfCompose,
@@ -1020,4 +1034,121 @@ test('required real isolated handoff rollback, scoped current/stale history and 
       controlCompose,
     ),
   );
+});
+
+// M4.6.6 extends, never replaces, the required real hosted CSV path.
+// Existing independent PDF and prior .1–.5 coverage checks above remain required.
+function assertFinalRuntimeCoverage(
+  runner,
+  api,
+  compose,
+  init,
+  publicRun,
+  restore,
+  target,
+  pdfCompose,
+  controlledCompose,
+) {
+  const ordered = [
+    'self.run_browser(fixture)',
+    'proof = run_public_acceptance(self)',
+    'self.wait_marker("await-readiness-loss"',
+    'self.wait_marker("restore-quiesced"',
+    'restore_acceptance(self, proof)',
+    'self.mark("restore-done")',
+    'self.start("m46-db-proof")',
+    'self.ledger["result"] = "PASS_M46_ISOLATED_FINAL"',
+  ];
+  let position = -1;
+  for (const step of ordered) {
+    const next = runner.indexOf(step, position + 1);
+    assert(next > position, step);
+    position = next;
+  }
+  assert(api.includes("await mark('restore-quiesced')"));
+  assert(api.includes('await app.close()'));
+  assert(compose.includes('command: [node, /repo/scripts/m46-final-init.mjs]'));
+  assert(
+    compose.includes(
+      '/scripts/m46-final-init.mjs:/repo/scripts/m46-final-init.mjs:ro',
+    ),
+  );
+  assert(
+    compose.includes(
+      '/scripts/m46-handoff-init.mjs:/repo/scripts/m46-handoff-init.mjs:ro',
+    ),
+  );
+  assert.equal(compose.split('M46_FINAL_ISOLATED: v1').length, 2);
+  assert(!pdfCompose.includes('M46_FINAL_ISOLATED'));
+  assert(!controlledCompose.includes('M46_FINAL_ISOLATED'));
+  assert(init.includes("await import('./m46-handoff-init.mjs')"));
+  assert(init.includes("'NEGATIVE-SCAN-1'"));
+  assert(
+    init.includes(
+      '6abdf443f62f726c3805d7bd8bf934e4e0045f2eba8068412eac66c3ba1b295b',
+    ),
+  );
+  assert(publicRun.includes('PASS_REAL_PUBLIC_TO_TECHNICAL_ONLY'));
+  assert(publicRun.includes('"pdf_scan_state": "SCAN_ERROR"'));
+  for (const check of [
+    '"pg_dump"',
+    '"pg_restore"',
+    '"--single-transaction"',
+    'PASS_PAIRED_SYNTHETIC_RESTORE',
+    'pre_restore_active_sessions_revoked=True',
+    'previously_active_cookie_denied=True',
+    'restored_public_creation_denied=True',
+    'no_live_scan_lease=True',
+    'wrong_and_missing_rejected=True',
+  ])
+    assert(restore.includes(check), check);
+  assert(target.includes('m46-api-stream'));
+  assert(!target.includes('M46_PARSER_TOKEN'));
+  assert(!target.includes('m46-worker:'));
+  assert(!target.includes('m46-clamd:'));
+  assert(!target.includes('m46-parser:'));
+}
+
+test('final mandatory hosted chain preserves earlier acceptance and requires actual new RFQ plus paired independent restore', () => {
+  const paths = [
+    'scripts/m46-owned-run.py',
+    'scripts/m46-api-check.mjs',
+    'infra/compose/compose.m46-admission.yaml',
+    'scripts/m46-final-init.mjs',
+    'scripts/m46_public_final.py',
+    'scripts/m46_restore.py',
+    'infra/compose/compose.m46-restore.yaml',
+    'infra/compose/compose.m46-pdf-db-dry.yaml',
+    'infra/compose/compose.m46-pdf-db-control.yaml',
+  ];
+  const sources = paths.map(read);
+  assertFinalRuntimeCoverage(...sources);
+  for (const [index, before, after] of [
+    [0, 'proof = run_public_acceptance(self)', 'proof = {}'],
+    [0, 'restore_acceptance(self, proof)', 'pass'],
+    [0, 'self.start("m46-db-proof")', 'pass'],
+    [0, 'self.ledger["result"] = "PASS_M46_ISOLATED_FINAL"', 'pass'],
+    [1, "await mark('restore-quiesced')", 'void 0'],
+    [
+      2,
+      'command: [node, /repo/scripts/m46-final-init.mjs]',
+      'command: [node, /repo/scripts/m46-init.mjs]',
+    ],
+    [3, "await import('./m46-handoff-init.mjs')", 'void 0'],
+    [4, '"pdf_scan_state": "SCAN_ERROR"', '"pdf_scan_state": "CLEAN"'],
+    [
+      5,
+      'previously_active_cookie_denied=True',
+      'previously_active_cookie_denied=False',
+    ],
+    [5, 'wrong_and_missing_rejected=True', 'wrong_and_missing_rejected=False'],
+    [6, 'm46-api-stream', 'another-host'],
+  ]) {
+    const changed = [...sources];
+    changed[index] = replaceOnce(changed[index], before, after);
+    assert.throws(() => assertFinalRuntimeCoverage(...changed));
+  }
+  const crossed = [...sources];
+  crossed[7] += '\nM46_FINAL_ISOLATED: v1\n';
+  assert.throws(() => assertFinalRuntimeCoverage(...crossed));
 });

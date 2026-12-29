@@ -1206,6 +1206,7 @@ try {
     /NOT_AUTHORIZED/,
   );
   assert.equal(delivered, 1);
+  await mark('restore-expired-grant', expiring);
   setStage('real authenticated engineering browser review');
   closeBrowserRelay = await startBrowserRelay('api');
   await mark(
@@ -1216,7 +1217,7 @@ try {
       warningRunId: manual.runId,
     }),
   );
-  await waitFor('browser-done', 540000);
+  await waitFor('browser-done', 1380000);
   await closeBrowserRelay();
   closeBrowserRelay = undefined;
   setStage('readiness loss invalidates existing and new processing rights');
@@ -1229,6 +1230,12 @@ try {
     /NOT_AUTHORIZED/,
   );
   assert.equal(delivered, 1);
+  // Real original engineer session still active before the paired snapshot.
+  // This synthetic token is only placed in the private source tmpfs; no logs.
+  ok(await req('GET', '/v1/staff/auth/me', { jar }), 200);
+  const oldActive = jar.get('stdu_staff_dev');
+  assert.match(oldActive ?? '', /^[A-Za-z0-9_-]{43}$/);
+  await mark('restore-active-cookie', oldActive);
   console.log(
     'PASS guest upload, real scanner evidence, exact authorized processing, persisted parser candidates, all-state download denial, no replay, wrong actor/inquiry, revoke, abort, unsupported file, stale readiness',
   );
@@ -1250,4 +1257,15 @@ try {
 } finally {
   await closeBrowserRelay?.();
   await app.close();
+}
+// Source Nest, private stream, DB and Redis clients are closed. Keep only the
+// exact owned container and its private tmpfs alive for paired snapshot.
+if (!process.exitCode) {
+  await mark('restore-quiesced');
+  try {
+    await waitFor('restore-done', 600000);
+  } catch {
+    console.error('M46 paired restore coordination failed');
+    process.exitCode = 1;
+  }
 }

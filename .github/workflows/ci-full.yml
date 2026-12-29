@@ -112,18 +112,23 @@ jobs:
           PY
 
   m46-admission:
-    name: M4.6 real isolated engineering workflow
+    name: M4.6 real isolated final engineering and recovery
     needs: plan
     if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Exercise guest upload, real ClamD, private parser and engineering browser
-        run: python3 -B scripts/m46-owned-run.py
+      - name: Exercise actual public RFQ, engineering, handoff and paired recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-final-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-owned-run.py
+          python3 -B scripts/m46-final-ledger-check.py "$task_temp" "$GITHUB_SHA"
 
   plan:
     name: Classify revision
