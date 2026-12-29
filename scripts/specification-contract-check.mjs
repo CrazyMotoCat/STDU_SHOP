@@ -4,13 +4,28 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadLocalEnv, root, run } from './lib.mjs';
 
-const priorContract = 'docs/contracts/R1-011-012-specifications.openapi.json';
+const priorContracts = [
+  'docs/contracts/R1-011-012-specifications.openapi.json',
+  'docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json',
+];
 const contract =
-  'docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json';
+  'docs/contracts/R1-011-013-specifications-isolated-v1.2.openapi.json';
 const generated = '.local/contracts/generated-specification.openapi.json';
 const client = 'packages/staff-client/src/specification-schema.d.ts';
 const base = '/v1/staff/specifications/inquiries/{inquiryId}';
 const routes = [
+  [
+    'post',
+    '/extractions/{runId}/engineering/handoff',
+    'issueSpecificationTechnicalHandoff',
+    'specifications.approve',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/handoff',
+    'getSpecificationTechnicalHandoff',
+    'specifications.approve',
+  ],
   [
     'get',
     '/extractions/{runId}/engineering/current',
@@ -152,20 +167,24 @@ const routes = [
   ],
 ];
 export function assertSpecificationContract(document) {
-  assert.equal(document.info.version, '1.1.0');
-  const prior = JSON.parse(readFileSync(resolve(root, priorContract), 'utf8'));
-  for (const [path, operation] of Object.entries(prior.paths))
-    assert.deepEqual(
-      document.paths[path],
-      operation,
-      'Earlier 1.0.0 operation changed: ' + path,
+  assert.equal(document.info.version, '1.2.0');
+  for (const priorContract of priorContracts) {
+    const prior = JSON.parse(
+      readFileSync(resolve(root, priorContract), 'utf8'),
     );
-  for (const [name, schema] of Object.entries(prior.components.schemas))
-    assert.deepEqual(
-      document.components.schemas[name],
-      schema,
-      'Earlier 1.0.0 schema changed: ' + name,
-    );
+    for (const [path, operation] of Object.entries(prior.paths))
+      assert.deepEqual(
+        document.paths[path],
+        operation,
+        'Earlier ' + prior.info.version + ' operation changed: ' + path,
+      );
+    for (const [name, schema] of Object.entries(prior.components.schemas))
+      assert.deepEqual(
+        document.components.schemas[name],
+        schema,
+        'Earlier ' + prior.info.version + ' schema changed: ' + name,
+      );
+  }
   const actual = Object.entries(document.paths).flatMap(([path, ops]) =>
     Object.keys(ops).map((method) => method + ' ' + path),
   );
@@ -234,6 +253,86 @@ export function assertSpecificationContract(document) {
   assert.ok(
     schemas.SpecEngineeringHead.properties.capabilities.properties.approve,
   );
+  const exact = (name, keys) => {
+    const schema = schemas[name];
+    assert.equal(schema.additionalProperties, false);
+    assert.deepEqual(Object.keys(schema.properties).sort(), [...keys].sort());
+    assert.deepEqual([...schema.required].sort(), [...keys].sort());
+  };
+  exact('SpecHandoffRequest', [
+    'revisionId',
+    'revisionDigest',
+    'planId',
+    'eventHeadDigest',
+    'inquiryVersion',
+  ]);
+  exact('SpecHandoffSource', [
+    'sha256',
+    'sizeBytes',
+    'format',
+    'profile',
+    'policy',
+    'extractionDigest',
+    'candidateCount',
+  ]);
+  exact('SpecHandoffLine', [
+    'ordinal',
+    'rowRefDigest',
+    'candidateDigest',
+    'originGroupId',
+    'productId',
+    'productRevisionId',
+    'quantityDecimal',
+    'unitLiteral',
+  ]);
+  exact('SpecTechnicalHandoff', [
+    'schema',
+    'scope',
+    'wholeInquiryCoverage',
+    'eligibleForQuote',
+    'handoffId',
+    'inquiryId',
+    'inquiryVersion',
+    'runId',
+    'documentId',
+    'source',
+    'planId',
+    'planDigest',
+    'catalogDigest',
+    'revisionId',
+    'revisionNumber',
+    'revisionDigest',
+    'approvalEventDigest',
+    'eventHeadDigest',
+    'eventSequence',
+    'issuedAt',
+    'lines',
+    'handoffDigest',
+  ]);
+  const handoff = schemas.SpecTechnicalHandoff.properties;
+  assert.deepEqual(handoff.schema.enum, [
+    'R1-013-technical-handoff-isolated-v1',
+  ]);
+  assert.deepEqual(handoff.scope.enum, ['SINGLE_EXTRACTION_RUN']);
+  assert.deepEqual(handoff.wholeInquiryCoverage.enum, ['NOT_ESTABLISHED']);
+  assert.deepEqual(handoff.eligibleForQuote.enum, [false]);
+  assert.equal(handoff.lines.minItems, 1);
+  assert.equal(handoff.lines.maxItems, 2048);
+  assert.equal(
+    schemas.SpecHandoffLine.properties.quantityDecimal.maxLength,
+    193,
+  );
+  assert.deepEqual(schemas.SpecHandoffSource.properties.profile.enum, [
+    'CSV-ASCII-1',
+  ]);
+  assert.equal(schemas.SpecHandoffSource.properties.sizeBytes.maximum, 262144);
+  const handoffPath = base + '/extractions/{runId}/engineering/handoff';
+  assert.equal(
+    document.paths[handoffPath].post.parameters.find(
+      (p) => p.name === 'If-Match',
+    ).schema.pattern,
+    '^"([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8])"$',
+  );
   for (const schema of ['SpecRun', 'SpecMatchRow', 'SpecPlan', 'SpecGroup']) {
     const keys = Object.keys(schemas[schema].properties);
     for (const forbidden of [
@@ -282,7 +381,7 @@ async function main() {
     '--check',
   ]);
   console.log(
-    'PASS isolated specification API: exact 23 guarded operations, path params, DTOs and reproducible client.',
+    'PASS isolated specification API: exact 25 guarded operations, path params, DTOs and reproducible client.',
   );
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))

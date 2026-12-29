@@ -918,3 +918,106 @@ test('FULL is cancellable while failed planning still requests full acceptance',
   assert(full.includes('run: test "$M46_RESULT" = success'));
   assert(job.includes('if: always()\n        run: pnpm compose:stop'));
 });
+
+// The .5 acceptance is part of the same mandatory real CSV/engineering job;
+// do not substitute a pure DTO test or either separate PDF dry evidence mode.
+function assertHandoffRuntimeCoverage(
+  runner,
+  browser,
+  compose,
+  pdfCompose,
+  controlCompose,
+) {
+  assertM46Coverage(full);
+  for (const step of [
+    'self.browser_rollback(fixture, process)',
+    'self.handoff_rollback(fixture, process)',
+    'self.engineering_acceptance(fixture, result)',
+    'self.handoff_acceptance(fixture, result)',
+    'm46-handoff-lock',
+    'RowExclusiveLock',
+    'SELECT count(*) FROM m46.technical_handoff;',
+  ])
+    assert(runner.includes(step), step);
+  assert.equal(browser.split('await approvedHandoffControl(').length, 4);
+  for (const call of [
+    'await handoffReceipt(c, first,',
+    'await handoffReceipt(c, second,',
+    'await currentHandoffDenied(',
+    'handoff-rollback-ready',
+    'handoff-rollback-done',
+    'independent approved handoff stale solely after catalog republish',
+    'independent approved handoff stale solely after actual assignment',
+    'independent approved handoff stale solely after authorized inquiry status change',
+  ])
+    assert(browser.includes(call), call);
+  assert(
+    compose.includes('command: [node, /repo/scripts/m46-handoff-init.mjs]'),
+  );
+  assert(
+    compose.includes(
+      '/scripts/m46-handoff-init.mjs:/repo/scripts/m46-handoff-init.mjs:ro',
+    ),
+  );
+  assert.equal(compose.split('M46_HANDOFF_ISOLATED: v1').length, 3);
+  assert(!pdfCompose.includes('M46_HANDOFF_ISOLATED'));
+  assert(!controlCompose.includes('M46_HANDOFF_ISOLATED'));
+}
+test('required real isolated handoff rollback, scoped current/stale history and receipt readback stay in hosted CSV engineering job', () => {
+  const runner = read('scripts/m46-owned-run.py');
+  const browser = read('scripts/m46-browser-check.mjs');
+  const compose = read('infra/compose/compose.m46-admission.yaml');
+  const pdfCompose = read('infra/compose/compose.m46-pdf-db-dry.yaml');
+  const controlCompose = read('infra/compose/compose.m46-pdf-db-control.yaml');
+  assertHandoffRuntimeCoverage(
+    runner,
+    browser,
+    compose,
+    pdfCompose,
+    controlCompose,
+  );
+  for (const step of [
+    'self.handoff_rollback(fixture, process)',
+    'self.handoff_acceptance(fixture, result)',
+  ])
+    assert.throws(() =>
+      assertHandoffRuntimeCoverage(
+        replaceOnce(runner, step, 'pass'),
+        browser,
+        compose,
+        pdfCompose,
+        controlCompose,
+      ),
+    );
+  assert.throws(() =>
+    assertHandoffRuntimeCoverage(
+      runner,
+      browser.replace('await approvedHandoffControl(', 'await skipControl('),
+      compose,
+      pdfCompose,
+      controlCompose,
+    ),
+  );
+  assert.throws(() =>
+    assertHandoffRuntimeCoverage(
+      runner,
+      browser,
+      replaceOnce(
+        compose,
+        'command: [node, /repo/scripts/m46-handoff-init.mjs]',
+        'command: [node, /repo/scripts/m46-init.mjs]',
+      ),
+      pdfCompose,
+      controlCompose,
+    ),
+  );
+  assert.throws(() =>
+    assertHandoffRuntimeCoverage(
+      runner,
+      browser,
+      compose,
+      pdfCompose + '\nM46_HANDOFF_ISOLATED: v1\n',
+      controlCompose,
+    ),
+  );
+});

@@ -9,6 +9,15 @@ export function isolatedM46(env = process.env) {
     env.M46_ISOLATED_SCAN === 'v1'
   );
 }
+/** Separate optional 07 installation; 06 PDF dry/API does not mount handoff. */
+export function isolatedTechnicalHandoff(env = process.env) {
+  return (
+    isolatedM46(env) &&
+    env.M46_HANDOFF_ISOLATED === 'v1' &&
+    env.M46_PDF_DB_DRY === undefined &&
+    env.M46_PDF_DB_CONTRACT_TEST === undefined
+  );
+}
 export function localM46Database(raw: string | undefined, principal: string) {
   let url: URL;
   try {
