@@ -181,3 +181,55 @@
   gap: 0.75rem;
   margin-block: 0.75rem;
 }
+
+.sourceBox {
+  margin-block: 18px;
+  padding-block: 16px;
+  border-block: 1px solid #34443e;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sourceBox h3 {
+  margin: 0;
+  font-size: 17px;
+}
+.sourceBox p {
+  margin: 8px 0 12px;
+}
+.sourceFields {
+  margin: 12px 0 0;
+  padding: 12px;
+  border: 1px solid #455c51;
+  border-radius: 8px;
+  min-width: 0;
+}
+.sourceFields legend {
+  padding-inline: 5px;
+  font-size: 14px;
+}
+.sourceFields small,
+.sourceState small {
+  color: #b6c9c1;
+  line-height: 1.5;
+}
+.sourceState {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.supplierIdentity {
+  display: grid;
+  gap: 5px;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.supplierIdentity summary {
+  color: #b6c9c1;
+  cursor: pointer;
+}
+.supplierIdentity code {
+  display: block;
+  margin-top: 5px;
+}

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { ReconcileOffer } from './reconcile-offer';
+import { SourceControls } from './source-controls';
 import { EditHistory, EditOffer } from './edit-offer';
 import {
   useCallback,
@@ -24,6 +25,7 @@ import {
   display,
   fieldLabels,
   freshnessLabels,
+  sourceReceipt,
   stateLabels,
   uuid,
   type Application,
@@ -38,6 +40,7 @@ import {
   type Run,
   type Session,
   type Source,
+  type SourceCommand,
 } from './model';
 
 const base = '/v1/staff/ingestion';
@@ -109,6 +112,13 @@ export default function IngestionWorkspace({
   const [runCursor, setRunCursor] = useState('');
   const [afterRow, setAfterRow] = useState(0);
   const [source, setSource] = useState<Source | null>(null);
+  const [sourceDirty, setSourceDirty] = useState(false);
+  const [sourceEditorOpen, setSourceEditorOpen] = useState(false);
+  const [sourceRetry, setSourceRetry] = useState<{
+    intent: SourceCommand;
+    key: string;
+  } | null>(null);
+  const [sourceFormVersion, setSourceFormVersion] = useState(0);
   const [run, setRun] = useState<Run | null>(null);
   const [row, setRow] = useState<Row | null>(null);
   const [reason, setReason] = useState('');
@@ -155,6 +165,9 @@ export default function IngestionWorkspace({
       setCreatePlan(null);
       setProvenance(null);
       setSource(null);
+      setSourceRetry(null);
+      setSourceDirty(false);
+      setSourceEditorOpen(false);
       setRun(null);
       setRow(null);
       setPreview(null);
@@ -191,13 +204,13 @@ export default function IngestionWorkspace({
   }, [failed]);
 
   useEffect(() => {
-    if (!reason.trim()) return;
+    if (!reason.trim() && !sourceDirty && !sourceRetry) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
-  }, [reason]);
+  }, [reason, sourceDirty, sourceRetry]);
 
   const sources = usePage<Source>(
     readable
@@ -221,6 +234,24 @@ export default function IngestionWorkspace({
     failed,
   );
 
+  function discardSource() {
+    return (
+      (!sourceDirty && !sourceRetry) ||
+      window.confirm(
+        sourceRetry
+          ? 'Результат сохранения не подтверждён. Покинуть форму без повтора?'
+          : 'Отбросить несохранённые настройки источника?',
+      )
+    );
+  }
+  function selectSource(next: Source | null) {
+    if (busy || sourceRetry || !discardSource()) return false;
+    setSourceDirty(false);
+    setSourceEditorOpen(false);
+    setSourceFormVersion((value) => value + 1);
+    setSource(next);
+    return true;
+  }
   function discard() {
     return (
       !reason.trim() ||
@@ -287,6 +318,60 @@ export default function IngestionWorkspace({
     });
     attempt.current = null;
     return result.data;
+  }
+  function writeSource(intent: SourceCommand, key: string) {
+    if (!readable || !has('ingestion.sources.write')) return;
+    void execute(async () => {
+      try {
+        const {
+          data: { token },
+        } = await request<{ data: { token: string } }>(auth + '/csrf');
+        const response = await request<unknown>(intent.path, {
+          method: intent.method,
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': token,
+            'Idempotency-Key': key,
+          },
+          body: JSON.stringify(intent.body),
+        });
+        const data = sourceReceipt(response, intent, source);
+        if (!data)
+          throw new Error('Ответ сервера не подтвердил сохранение источника.');
+        setSourceRetry(null);
+        setSourceDirty(false);
+        setSourceEditorOpen(false);
+        setSource(data);
+        setSourceFormVersion((value) => value + 1);
+        setRefresh((value) => value + 1);
+        setNotice(
+          intent.method === 'POST'
+            ? 'TEST-источник создан. Обработка не запускалась.'
+            : 'Настройки источника сохранены. Обработка не запускалась.',
+        );
+      } catch (caught) {
+        if (
+          caught instanceof StaffRequestError &&
+          caught.status >= 400 &&
+          caught.status < 500
+        ) {
+          setSourceRetry(null);
+          if (caught.status === 409) {
+            setSource(null);
+            setSourceDirty(false);
+            setSourceEditorOpen(false);
+            setSourceFormVersion((value) => value + 1);
+            setRefresh((value) => value + 1);
+            setNotice(
+              'Состояние изменилось. Список обновлён: выберите источник и проверьте новую версию. Изменения не повторяются автоматически.',
+            );
+          }
+        } else {
+          setSourceRetry({ intent, key });
+        }
+        throw caught;
+      }
+    });
   }
   function login(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -612,12 +697,14 @@ export default function IngestionWorkspace({
             className={styles.secondary}
             disabled={busy}
             onClick={() => {
-              if (!discard()) return;
+              if (!discard() || !discardSource()) return;
               void execute(async () => {
                 await mutate(auth + '/logout', 'POST', {});
                 resetDetail();
                 attempt.current = null;
                 setSession(null);
+                setSourceRetry(null);
+                setSourceDirty(false);
                 setSource(null);
                 setRun(null);
               });
@@ -640,7 +727,7 @@ export default function IngestionWorkspace({
             key={href}
             href={href}
             onNavigate={(event) => {
-              if (!discard()) event.preventDefault();
+              if (!discard() || !discardSource()) event.preventDefault();
             }}
           >
             {label}
@@ -700,9 +787,15 @@ export default function IngestionWorkspace({
           <div className={styles.actions}>
             <button
               className={styles.secondary}
-              disabled={busy || sources.loading || runs.loading || rows.loading}
+              disabled={
+                busy ||
+                Boolean(sourceRetry) ||
+                sources.loading ||
+                runs.loading ||
+                rows.loading
+              }
               onClick={() => {
-                if (!discard()) return;
+                if (!discard() || !selectSource(null)) return;
                 resetDetail();
                 setRefresh((value) => value + 1);
               }}
@@ -726,9 +819,9 @@ export default function IngestionWorkspace({
                     <li key={item.id}>
                       <button
                         className={layout.item}
-                        disabled={busy}
+                        disabled={busy || Boolean(sourceRetry)}
                         aria-pressed={source?.id === item.id}
-                        onClick={() => setSource(item)}
+                        onClick={() => selectSource(item)}
                         type="button"
                       >
                         <strong>
@@ -748,8 +841,15 @@ export default function IngestionWorkspace({
                 <div className={styles.actions}>
                   <button
                     className={styles.secondary}
-                    disabled={!sourceCursor || busy || sources.loading}
-                    onClick={() => setSourceCursor('')}
+                    disabled={
+                      !sourceCursor ||
+                      busy ||
+                      Boolean(sourceRetry) ||
+                      sources.loading
+                    }
+                    onClick={() => {
+                      if (selectSource(null)) setSourceCursor('');
+                    }}
                     type="button"
                   >
                     Первая страница
@@ -757,22 +857,56 @@ export default function IngestionWorkspace({
                   <button
                     className={styles.secondary}
                     disabled={
-                      !sources.result?.nextCursor || busy || sources.loading
+                      !sources.result?.nextCursor ||
+                      busy ||
+                      Boolean(sourceRetry) ||
+                      sources.loading
                     }
-                    onClick={() =>
-                      setSourceCursor(sources.result?.nextCursor ?? '')
-                    }
+                    onClick={() => {
+                      if (selectSource(null))
+                        setSourceCursor(sources.result?.nextCursor ?? '');
+                    }}
                     type="button"
                   >
                     Следующие источники
                   </button>
                 </div>
+                {has('ingestion.sources.write') && (
+                  <SourceControls
+                    key={sourceFormVersion}
+                    source={source}
+                    busy={busy}
+                    pending={Boolean(sourceRetry)}
+                    canReadSuppliers={has('suppliers.read')}
+                    failed={failed}
+                    dirtyChanged={setSourceDirty}
+                    openChanged={setSourceEditorOpen}
+                    save={(intent) => {
+                      if (!sourceRetry)
+                        writeSource(
+                          intent,
+                          'ingestion-source-ui-' + crypto.randomUUID(),
+                        );
+                    }}
+                    repeat={() => {
+                      if (sourceRetry)
+                        writeSource(sourceRetry.intent, sourceRetry.key);
+                    }}
+                  />
+                )}
                 {has('ingestion.run') && (
                   <button
                     className={styles.primary}
-                    disabled={busy || !source || source.state !== 'ENABLED'}
+                    disabled={
+                      busy ||
+                      sourceDirty ||
+                      sourceEditorOpen ||
+                      Boolean(sourceRetry) ||
+                      !source ||
+                      source.state !== 'ENABLED'
+                    }
                     onClick={() => {
-                      if (!source || !discard()) return;
+                      if (!source || sourceEditorOpen || !discard()) return;
                       const selected = source;
                       void execute(async () => {
                         const created = await command<Run>(base + '/runs', {
