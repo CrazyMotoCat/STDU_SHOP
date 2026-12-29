@@ -48,9 +48,11 @@ services:
   m46-init:
     <<: *service
     image: ${M46_BUILD_IMAGE:?}
-    command: [node, /repo/scripts/m46-init.mjs]
+    command: [node, /repo/scripts/m46-handoff-init.mjs]
     networks: [m46-db]
     environment:
+      <<: *isolated
+      M46_HANDOFF_ISOLATED: v1
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/cache
       MIGRATION_DATABASE_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
@@ -60,6 +62,7 @@ services:
       M46_PROCESSOR_PASSWORD: ${M46_PROCESSOR_PASSWORD:?}
       M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
     volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-handoff-init.mjs:/repo/scripts/m46-handoff-init.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-init.mjs:/repo/scripts/m46-init.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/repo/scripts/m46-synthetic.mjs:ro
   m46-db-proof:
@@ -85,6 +88,7 @@ services:
       - /data/files:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
     environment:
       <<: *isolated
+      M46_HANDOFF_ISOLATED: v1
       COOKIE_PROFILE: loopback
       HOST: 127.0.0.1
       PORT: '3001'

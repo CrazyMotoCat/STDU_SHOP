@@ -370,3 +370,69 @@ Object.assign(SPEC_SCHEMAS, {
 });
 export const ENG_COMMAND = ref('SpecEngineeringCommand');
 export const ENG_APPROVAL = ref('SpecEngineeringApproval');
+
+// Additive 1.2 technical-only handoff. Prior 23 operations and component
+// schemas remain exact; no quote-ready inference or original download.
+const range = (minimum: number, maximum: number): SchemaObject => ({
+  type: 'integer',
+  minimum,
+  maximum,
+});
+Object.assign(SPEC_SCHEMAS, {
+  SpecHandoffRequest: obj({
+    revisionId: uuid,
+    revisionDigest: hash,
+    planId: uuid,
+    eventHeadDigest: hash,
+    inquiryVersion: range(1, 999999999),
+  }),
+  SpecHandoffSource: obj({
+    sha256: hash,
+    sizeBytes: range(1, 262144),
+    format: e(['CSV']),
+    profile: e(['CSV-ASCII-1']),
+    policy: e(['spec-processing-v1']),
+    extractionDigest: hash,
+    candidateCount: range(1, 2048),
+  }),
+  SpecHandoffLine: obj({
+    ordinal: range(1, 2048),
+    rowRefDigest: hash,
+    candidateDigest: hash,
+    originGroupId: nullable(hash),
+    productId: uuid,
+    productRevisionId: uuid,
+    quantityDecimal: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 193,
+      pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,95})(?:[.][0-9]{1,96})?$',
+    },
+    unitLiteral: { type: 'string', minLength: 1, maxLength: 160 },
+  }),
+  SpecTechnicalHandoff: obj({
+    schema: e(['R1-013-technical-handoff-isolated-v1']),
+    scope: e(['SINGLE_EXTRACTION_RUN']),
+    wholeInquiryCoverage: e(['NOT_ESTABLISHED']),
+    eligibleForQuote: { type: 'boolean', enum: [false] },
+    handoffId: uuid,
+    inquiryId: uuid,
+    inquiryVersion: range(1, 999999999),
+    runId: uuid,
+    documentId: uuid,
+    source: ref('SpecHandoffSource'),
+    planId: uuid,
+    planDigest: hash,
+    catalogDigest: hash,
+    revisionId: uuid,
+    revisionNumber: range(1, 32),
+    revisionDigest: hash,
+    approvalEventDigest: hash,
+    eventHeadDigest: hash,
+    eventSequence: range(1, 128),
+    issuedAt: dt,
+    lines: { ...arr(ref('SpecHandoffLine'), 2048), minItems: 1 },
+    handoffDigest: hash,
+  }),
+});
+export const HANDOFF_REQUEST = ref('SpecHandoffRequest');

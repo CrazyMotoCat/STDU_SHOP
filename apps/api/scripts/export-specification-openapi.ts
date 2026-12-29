@@ -5,6 +5,7 @@ import { resolve } from 'node:path';
 process.env.APP_ENV = 'development';
 process.env.NODE_ENV = 'test';
 process.env.M46_ISOLATED_SCAN = 'v1';
+process.env.M46_HANDOFF_ISOLATED = 'v1';
 const { createSpecificationRuntimeOpenApi } =
   await import('../src/openapi/export.js');
 const document = await createSpecificationRuntimeOpenApi();

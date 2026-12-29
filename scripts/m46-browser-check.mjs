@@ -1,7 +1,7 @@
 // Actual production Next / real Nest / PostgreSQL browser acceptance.
 // IDs come only from the actual synthetic upload, scanner, parser and DB run.
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -112,6 +112,336 @@ const common = (h, kind) => ({
   planId: h.planId,
   revisionDigest: h.revisionDigest,
 });
+// M4.6.5 is a restricted per-run receipt, never a quote or whole-inquiry
+// readiness assertion. All calls use the actual browser's authenticated session.
+const handoffPath = (id = runId) => eng(id) + '/handoff';
+const handoffHash = /^[a-f0-9]{64}$/;
+// Independent canonical digest, only closed synthetic receipt/line objects,
+// never original bytes or hidden technical/customer text.
+function canonicalHandoff(value) {
+  if (value === null || typeof value === 'boolean' || typeof value === 'string')
+    return JSON.stringify(value);
+  if (typeof value === 'number') {
+    assert.ok(Number.isSafeInteger(value));
+    return String(value);
+  }
+  if (Array.isArray(value))
+    return '[' + value.map(canonicalHandoff).join(',') + ']';
+  assert.ok(value && typeof value === 'object');
+  return (
+    '{' +
+    Object.keys(value)
+      .sort()
+      .map((key) => JSON.stringify(key) + ':' + canonicalHandoff(value[key]))
+      .join(',') +
+    '}'
+  );
+}
+const hashHandoff = (value) =>
+  createHash('sha256').update(canonicalHandoff(value)).digest('hex');
+async function handoffInput(c, h) {
+  const detail = await get(c, iq);
+  assert.ok(Number.isInteger(detail.version) && detail.version > 0);
+  return {
+    detail,
+    body: {
+      revisionId: h.revisionId,
+      revisionDigest: h.revisionDigest,
+      planId: h.planId,
+      eventHeadDigest: h.eventHeadDigest,
+      inquiryVersion: detail.version,
+    },
+  };
+}
+function closedKeys(value, keys) {
+  assert.ok(value && typeof value === 'object' && !Array.isArray(value));
+  assert.deepEqual(Object.keys(value).sort(), keys.slice().sort());
+}
+async function handoffReceipt(c, h, binding, receipt, id = runId) {
+  closedKeys(receipt, [
+    'schema',
+    'scope',
+    'wholeInquiryCoverage',
+    'eligibleForQuote',
+    'handoffId',
+    'inquiryId',
+    'inquiryVersion',
+    'runId',
+    'documentId',
+    'source',
+    'planId',
+    'planDigest',
+    'catalogDigest',
+    'revisionId',
+    'revisionNumber',
+    'revisionDigest',
+    'approvalEventDigest',
+    'eventHeadDigest',
+    'eventSequence',
+    'issuedAt',
+    'lines',
+    'handoffDigest',
+  ]);
+  assert.equal(receipt.schema, 'R1-013-technical-handoff-isolated-v1');
+  assert.equal(receipt.scope, 'SINGLE_EXTRACTION_RUN');
+  assert.equal(receipt.wholeInquiryCoverage, 'NOT_ESTABLISHED');
+  assert.equal(receipt.eligibleForQuote, false);
+  const { handoffDigest, ...receiptBody } = receipt;
+  assert.equal(handoffDigest, hashHandoff(receiptBody));
+  assert.match(receipt.handoffId, uuid);
+  assert.equal(receipt.inquiryId, inquiryId);
+  assert.equal(receipt.inquiryVersion, binding.body.inquiryVersion);
+  assert.equal(receipt.runId, id);
+  assert.equal(receipt.planId, h.planId);
+  assert.equal(receipt.revisionId, h.revisionId);
+  assert.equal(receipt.revisionNumber, h.revisionNumber);
+  assert.equal(receipt.revisionDigest, h.revisionDigest);
+  assert.equal(receipt.approvalEventDigest, h.eventHeadDigest);
+  assert.equal(receipt.eventHeadDigest, h.eventHeadDigest);
+  assert.equal(receipt.eventSequence, h.version);
+  assert.ok(Number.isFinite(Date.parse(receipt.issuedAt)));
+  for (const key of [
+    'planDigest',
+    'catalogDigest',
+    'revisionDigest',
+    'approvalEventDigest',
+    'eventHeadDigest',
+    'handoffDigest',
+  ])
+    assert.match(receipt[key], handoffHash);
+  const extraction = await get(c, ex(id));
+  const docs = await get(c, iq + '/documents');
+  assert.ok(
+    docs.length > 1 && binding.detail.equipmentLines.length > 0,
+    'synthetic inquiry must contain multiple documents and direct requirements',
+  );
+  assert.equal(receipt.documentId, extraction.documentId);
+  assert.ok(docs.some((x) => x.id === receipt.documentId));
+  closedKeys(receipt.source, [
+    'sha256',
+    'sizeBytes',
+    'format',
+    'profile',
+    'policy',
+    'extractionDigest',
+    'candidateCount',
+  ]);
+  assert.equal(receipt.source.sha256, extraction.result.original.sha256);
+  assert.equal(receipt.source.sizeBytes, extraction.result.original.size_bytes);
+  assert.equal(receipt.source.format, 'CSV');
+  assert.equal(receipt.source.profile, 'CSV-ASCII-1');
+  assert.equal(receipt.source.policy, 'spec-processing-v1');
+  assert.match(receipt.source.extractionDigest, handoffHash);
+  assert.equal(receipt.source.candidateCount, extraction.candidateCount);
+  const technical = await lines(c, id, h.revisionId);
+  assert.deepEqual(
+    technical.map((x) => x.row.ordinal),
+    [2, 3],
+  );
+  assert.deepEqual(
+    receipt.lines.map((x) => x.ordinal),
+    [2, 3],
+  );
+  for (const [line, prior] of receipt.lines.map((value, i) => [
+    value,
+    technical[i],
+  ])) {
+    closedKeys(line, [
+      'ordinal',
+      'rowRefDigest',
+      'candidateDigest',
+      'originGroupId',
+      'productId',
+      'productRevisionId',
+      'quantityDecimal',
+      'unitLiteral',
+    ]);
+    assert.match(line.rowRefDigest, handoffHash);
+    assert.equal(line.rowRefDigest, hashHandoff(prior.row));
+    assert.equal(line.candidateDigest, prior.row.candidateDigest);
+    assert.equal(line.originGroupId, prior.originGroupId);
+    assert.equal(line.productId, prior.catalog.productId);
+    assert.equal(line.productRevisionId, prior.catalog.revisionId);
+    assert.equal(line.quantityDecimal, prior.quantityDecimal);
+    assert.equal(line.unitLiteral, prior.unitLiteral);
+    assert.equal(line.unitLiteral, 'pcs');
+    assert.match(line.productId, uuid);
+    assert.match(line.productRevisionId, uuid);
+  }
+  // Issuing a receipt must not alter any inquiry, technical state or version.
+  assert.deepEqual(await get(c, iq), binding.detail);
+  assert.deepEqual(await current(c, id), h);
+  assert.deepEqual(await get(c, handoffPath(id)), receipt);
+}
+async function expectHandoffDenied(
+  c,
+  url,
+  body,
+  version,
+  expected,
+  codes,
+  key = randomUUID(),
+) {
+  const result = await write(c, url, body, {
+    version,
+    key,
+    expected,
+    raw: true,
+  });
+  assert.ok(
+    codes.includes((await result.json()).code),
+    'unexpected safe handoff refusal code',
+  );
+}
+async function currentHandoffDenied(
+  c,
+  id,
+  h,
+  code = 'INVALID_STATE_TRANSITION',
+) {
+  await get(c, handoffPath(id), 404);
+  const binding = await handoffInput(c, h);
+  await expectHandoffDenied(c, handoffPath(id), binding.body, h.version, 409, [
+    code,
+  ]);
+}
+// Extra genuine controls reuse the actual authorized CSV original via a fresh
+// real HTTP extraction/Clam proof/isolated FastAPI parser, and make explicit
+// synthetic manual identity and technical approvals through guarded routes.
+// This keeps the original .4 GUI chain intact while changing one freshness
+// factor at a time on a genuinely still-approved handoff, never a fake row.
+async function approvedHandoffControl(c, selectedProductId, kind) {
+  const original = await get(c, ex());
+  const detail = await get(c, iq);
+  const extracted = await write(
+    c,
+    spec + '/documents/' + original.documentId + '/extractions',
+    {},
+    { version: detail.version },
+  );
+  assert.equal(extracted.state, 'COMPLETE');
+  assert.equal(extracted.candidateCount, 3);
+  assert.equal(extracted.documentId, original.documentId);
+  assert.notEqual(extracted.runId, runId);
+  const id = extracted.runId;
+  assert.match(id, uuid);
+  const base = ex(id) + '/match-plans';
+  let plan = await write(c, base, {}, { version: 0 });
+  for (const ordinal of [2, 3]) {
+    const rows = await get(
+      c,
+      base + '/' + plan.planId + '/rows?limit=50&afterOrdinal=0',
+    );
+    const row = rows.find((x) => x.ref.ordinal === ordinal);
+    assert.ok(row);
+    const identity = row.exactSkuCandidates.find(
+      (x) => x.productId === selectedProductId,
+    );
+    assert.ok(identity);
+    plan = await write(
+      c,
+      base + '/' + plan.planId + '/decisions',
+      {
+        ordinal,
+        rowDigest: row.ref.candidateDigest,
+        kind: 'MANUAL_IDENTIFICATION',
+        productId: identity.productId,
+        revisionId: identity.revisionId,
+        modificationEvidence:
+          identity.identity.modification === null
+            ? 'CONFIRMED_NONE'
+            : 'SPECIFIED',
+        confirmedUnitLiteral: 'pcs',
+        reason: 'Synthetic ' + kind + ' stale-control exact identity checked',
+      },
+      { version: plan.version },
+    );
+  }
+  assert.equal(plan.unresolvedCount, 0);
+  const initial = await current(c, id);
+  assert.equal(initial.status, 'NONE');
+  const draft = await write(
+    c,
+    eng(id) + '/commands',
+    {
+      kind: 'CREATE',
+      planId: plan.planId,
+      revisionDigest: null,
+      reason: 'Synthetic ' + kind + ' stale-control draft',
+    },
+    { version: initial.version },
+  );
+  assert.equal(draft.status, 'DRAFT');
+  const submitted = await write(
+    c,
+    eng(id) + '/commands',
+    {
+      ...common(draft, 'SUBMIT'),
+      reason: 'Synthetic ' + kind + ' stale-control submitted',
+    },
+    { version: draft.version },
+  );
+  assert.equal(submitted.status, 'IN_REVIEW');
+  const h = await write(
+    c,
+    eng(id) + '/approve',
+    {
+      ...common(submitted, 'APPROVE'),
+      reason:
+        'Synthetic ' + kind + ' stale-control responsible engineer approval',
+    },
+    { version: submitted.version },
+  );
+  approved(h);
+  assert.equal(h.needsRefresh, false);
+  const binding = await handoffInput(c, h);
+  const key = randomUUID();
+  const receipt = await write(c, handoffPath(id), binding.body, {
+    version: h.version,
+    key,
+  });
+  await handoffReceipt(c, h, binding, receipt, id);
+  return { id, h, binding, key, receipt, kind };
+}
+async function staleApprovedControl(c, proof) {
+  const currentHead = await current(c, proof.id);
+  assert.equal(currentHead.status, 'APPROVED');
+  assert.equal(currentHead.needsRefresh, true);
+  assert.equal(currentHead.version, proof.h.version);
+  assert.equal(currentHead.eventHeadDigest, proof.h.eventHeadDigest);
+  assert.equal(currentHead.revisionId, proof.h.revisionId);
+  assert.equal(currentHead.revisionDigest, proof.h.revisionDigest);
+  assert.deepEqual(currentHead.approval, proof.h.approval);
+  await get(c, handoffPath(proof.id), 404);
+  await expectHandoffDenied(
+    c,
+    handoffPath(proof.id),
+    proof.binding.body,
+    proof.h.version,
+    409,
+    ['VERSION_CONFLICT'],
+    proof.key,
+  );
+  const now = await handoffInput(c, currentHead);
+  await expectHandoffDenied(
+    c,
+    handoffPath(proof.id),
+    now.body,
+    currentHead.version,
+    409,
+    ['VERSION_CONFLICT'],
+  );
+  return {
+    kind: proof.kind,
+    runId: proof.id,
+    revisionId: proof.h.revisionId,
+    revisionDigest: proof.h.revisionDigest,
+    eventDigest: proof.h.eventHeadDigest,
+    handoffId: proof.receipt.handoffId,
+    handoffDigest: proof.receipt.handoffDigest,
+    requestId: proof.key,
+  };
+}
 const approvalSnapshot = (h) => ({
   revisionId: h.revisionId,
   revisionNumber: h.revisionNumber,
@@ -161,6 +491,7 @@ function diagnosticPath(raw) {
   if (u.pathname === '/v1/staff/auth/me/permissions') return 'permissions';
   if (u.pathname === spec + '/extractions') return 'list';
   if (u.pathname === eng() + '/compare') return 'engineering-compare';
+  if (u.pathname === eng() + '/handoff') return 'engineering-handoff';
   if (u.pathname.startsWith(spec + '/extractions/')) return 'extraction-detail';
   return null;
 }
@@ -736,6 +1067,7 @@ try {
     { version: warningReview.version, expected: 409 },
   );
   assert.equal((await current(c, warningRunId)).approval, null);
+  await currentHandoffDenied(c, warningRunId, warningReview);
   step('explicit engineering draft real same-head concurrency and question');
   await selectRun(page, runId);
   const draft = (await life(page, 'CREATE', 'Synthetic engineering draft')).h;
@@ -888,6 +1220,132 @@ try {
   assert.deepEqual(approvalSnapshot(await current(c)), old);
   assert.deepEqual(await lines(c, runId, first.revisionId), oldLines);
 
+  step('actual handoff rollback and current approved receipt');
+  const firstBinding = await handoffInput(c, first);
+  await get(c, handoffPath(), 404);
+  const unexpectedQuery = await c.request.get(
+    API + handoffPath() + '?unexpected=1',
+    { headers: { Origin: WEB } },
+  );
+  status(unexpectedQuery, 400);
+  assert.equal((await unexpectedQuery.json()).code, 'VALIDATION_ERROR');
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    { ...firstBinding.body, unexpected: true },
+    first.version,
+    400,
+    ['VALIDATION_ERROR'],
+  );
+  const anonymous = await browser.newContext();
+  await get(anonymous, handoffPath(), 401);
+  const neverPosted = await anonymous.request.post(API + handoffPath(), {
+    headers: {
+      Origin: WEB,
+      'Idempotency-Key': randomUUID(),
+      'If-Match': '"' + first.version + '"',
+    },
+    data: firstBinding.body,
+  });
+  status(neverPosted, 401);
+  await anonymous.close();
+  const noCsrf = await c.request.post(API + handoffPath(), {
+    headers: {
+      Origin: WEB,
+      'Idempotency-Key': randomUUID(),
+      'If-Match': '"' + first.version + '"',
+    },
+    data: firstBinding.body,
+  });
+  status(noCsrf, 403);
+  assert.equal((await noCsrf.json()).code, 'CSRF_INVALID');
+  const foreign = handoffPath().replace(inquiryId, randomUUID());
+  await get(c, foreign, 404);
+  await expectHandoffDenied(c, foreign, firstBinding.body, first.version, 404, [
+    'NOT_FOUND',
+  ]);
+  const firstHandoffKey = randomUUID();
+  marker(
+    'handoff-rollback-ready',
+    JSON.stringify({
+      runId,
+      revisionId: first.revisionId,
+      head: first.version,
+      eventDigest: first.eventHeadDigest,
+      key: firstHandoffKey,
+    }),
+  );
+  await waitMarker('handoff-locked');
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    firstBinding.body,
+    first.version,
+    503,
+    ['DEPENDENCY_UNAVAILABLE'],
+    firstHandoffKey,
+  );
+  marker('handoff-rollback-done');
+  await waitMarker('handoff-unlocked');
+  await get(c, handoffPath(), 404);
+  assert.deepEqual(await current(c), first);
+  const firstToken = (await get(c, '/v1/staff/auth/csrf')).token;
+  const firstPair = await Promise.all(
+    [0, 1].map(() =>
+      write(c, handoffPath(), firstBinding.body, {
+        version: first.version,
+        key: firstHandoffKey,
+        token: firstToken,
+      }),
+    ),
+  );
+  assert.deepEqual(firstPair[0], firstPair[1]);
+  const firstHandoff = firstPair[0];
+  await handoffReceipt(c, first, firstBinding, firstHandoff);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    {
+      ...firstBinding.body,
+      revisionDigest:
+        (firstBinding.body.revisionDigest[0] === 'a' ? 'b' : 'a') +
+        firstBinding.body.revisionDigest.slice(1),
+    },
+    first.version,
+    409,
+    ['IDEMPOTENCY_KEY_REUSED'],
+    firstHandoffKey,
+  );
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    firstBinding.body,
+    first.version,
+    409,
+    ['VERSION_CONFLICT'],
+  );
+  assert.deepEqual(await get(c, handoffPath()), firstHandoff);
+  const freshEngineerSession = await apiLogin(engineerEmail);
+  try {
+    assert.deepEqual(
+      await get(freshEngineerSession, handoffPath()),
+      firstHandoff,
+    );
+    await expectHandoffDenied(
+      freshEngineerSession,
+      handoffPath(),
+      firstBinding.body,
+      first.version,
+      409,
+      ['IDEMPOTENCY_KEY_REUSED'],
+      firstHandoffKey,
+    );
+    await write(freshEngineerSession, '/v1/staff/auth/logout');
+  } finally {
+    await freshEngineerSession.close();
+  }
+  assert.deepEqual(await get(c, handoffPath()), firstHandoff);
+
   step('actual immutable successor manual substitution');
   const admin = await apiLogin(catalogAdminEmail);
   const alternate = await alternateProduct(admin);
@@ -902,6 +1360,16 @@ try {
   assert.equal(successor.revisionNumber, first.revisionNumber + 1);
   assert.notEqual(successor.revisionDigest, first.revisionDigest);
   assert.equal(successor.approval, null);
+  await currentHandoffDenied(c, runId, successor);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    firstBinding.body,
+    first.version,
+    409,
+    ['VERSION_CONFLICT'],
+    firstHandoffKey,
+  );
   step('actual desktop exact revision compare');
   const forwardChanges = await compare(
     page,
@@ -948,6 +1416,52 @@ try {
   const secondSnapshot = approvalSnapshot(
     await rev(c, runId, second.revisionId),
   );
+  step('actual second approved current handoff same-head race');
+  const secondBinding = await handoffInput(c, second);
+  await get(c, handoffPath(), 404);
+  const secondToken = (await get(c, '/v1/staff/auth/csrf')).token;
+  const secondKeys = [randomUUID(), randomUUID()];
+  const secondRace = await Promise.all(
+    secondKeys.map((key) =>
+      c.request.post(API + handoffPath(), {
+        headers: {
+          Origin: WEB,
+          'X-CSRF-Token': secondToken,
+          'Idempotency-Key': key,
+          'If-Match': '"' + second.version + '"',
+        },
+        data: secondBinding.body,
+      }),
+    ),
+  );
+  assert.deepEqual(secondRace.map((x) => x.status()).sort(), [200, 409]);
+  const secondWin = secondRace.findIndex((x) => x.status() === 200);
+  assert.equal(
+    (await secondRace[1 - secondWin].json()).code,
+    'VERSION_CONFLICT',
+  );
+  const secondHandoff = await data(secondRace[secondWin]);
+  const secondHandoffKey = secondKeys[secondWin];
+  await handoffReceipt(c, second, secondBinding, secondHandoff);
+  assert.notEqual(secondHandoff.handoffId, firstHandoff.handoffId);
+  assert.notEqual(secondHandoff.handoffDigest, firstHandoff.handoffDigest);
+  assert.deepEqual(
+    await write(c, handoffPath(), secondBinding.body, {
+      version: second.version,
+      key: secondHandoffKey,
+    }),
+    secondHandoff,
+  );
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    firstBinding.body,
+    first.version,
+    409,
+    ['VERSION_CONFLICT'],
+    firstHandoffKey,
+  );
+
   await write(c, eng() + '/approve', firstCommand.body, {
     version: Number(firstCommand.headers['if-match'].replaceAll('"', '')),
     key: firstCommand.headers['idempotency-key'],
@@ -976,6 +1490,21 @@ try {
     { ...common(read, 'APPROVE'), reason: 'Synthetic read-only denied' },
     { version: read.version, expected: 403 },
   );
+  const readHandoff = await reader.c.request.get(API + handoffPath(), {
+    headers: { Origin: WEB },
+  });
+  status(readHandoff, 403);
+  const readerPost = await reader.c.request.post(API + handoffPath(), {
+    headers: {
+      Origin: WEB,
+      'X-CSRF-Token': (await get(reader.c, '/v1/staff/auth/csrf')).token,
+      'Idempotency-Key': randomUUID(),
+      'If-Match': '"' + second.version + '"',
+    },
+    data: secondBinding.body,
+  });
+  status(readerPost, 403);
+  assert.equal((await readerPost.json()).code, 'FORBIDDEN');
   await reader.c.close();
   const scoped = await login(assignedReaderEmail, true);
   await get(scoped.c, eng() + '/current', 404);
@@ -989,10 +1518,29 @@ try {
     reason: 'Synthetic further manual review',
   });
   assert.equal(stale.approval, null);
+  await currentHandoffDenied(c, runId, stale);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    secondBinding.body,
+    second.version,
+    409,
+    ['VERSION_CONFLICT'],
+    secondHandoffKey,
+  );
   const reviewing = (
     await life(page, 'SUBMIT', 'Synthetic candidate before catalog change')
   ).h;
   const other = await apiLogin(otherEmail);
+  await get(other, handoffPath(), 404);
+  await expectHandoffDenied(
+    other,
+    handoffPath(),
+    secondBinding.body,
+    second.version,
+    404,
+    ['NOT_FOUND'],
+  );
   await write(
     other,
     eng() + '/approve',
@@ -1015,6 +1563,16 @@ try {
   assert.notEqual(changed.publishedRevisionId, alternate.publishedRevisionId);
   const staleHead = await current(c);
   assert.equal(staleHead.needsRefresh, true);
+  await get(c, handoffPath(), 404);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    secondBinding.body,
+    second.version,
+    409,
+    ['VERSION_CONFLICT'],
+    secondHandoffKey,
+  );
   await write(
     c,
     eng() + '/approve',
@@ -1061,6 +1619,15 @@ try {
     { version: managerComment.version, key: questionId, expected: 409 },
   );
   await assign('engineer', reviewerId);
+  await get(c, handoffPath(), 404);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    secondBinding.body,
+    second.version,
+    404,
+    ['NOT_FOUND'],
+  );
   await write(
     c,
     eng() + '/approve',
@@ -1078,6 +1645,22 @@ try {
   await reviewerUI.c.close();
   const noApprove = await current(reviewer);
   assert.equal(noApprove.capabilities.approve, false);
+  const reviewerHandoff = await reviewer.request.get(API + handoffPath(), {
+    headers: { Origin: WEB },
+  });
+  status(reviewerHandoff, 403);
+  const reviewerPost = await reviewer.request.post(API + handoffPath(), {
+    headers: {
+      Origin: WEB,
+      'X-CSRF-Token': (await get(reviewer, '/v1/staff/auth/csrf')).token,
+      'Idempotency-Key': randomUUID(),
+      'If-Match': '"' + noApprove.version + '"',
+    },
+    data: (await handoffInput(reviewer, noApprove)).body,
+  });
+  status(reviewerPost, 403);
+  assert.equal((await reviewerPost.json()).code, 'FORBIDDEN');
+
   await write(
     reviewer,
     eng() + '/approve',
@@ -1092,6 +1675,16 @@ try {
   const final = await current(c);
   assert.equal(final.needsRefresh, true);
   assert.equal(final.approval, null);
+  await get(c, handoffPath(), 404);
+  await expectHandoffDenied(
+    c,
+    handoffPath(),
+    secondBinding.body,
+    second.version,
+    409,
+    ['VERSION_CONFLICT'],
+    secondHandoffKey,
+  );
   assert.deepEqual(
     approvalSnapshot(await rev(c, runId, first.revisionId)),
     old,
@@ -1105,6 +1698,91 @@ try {
     await get(c, ex() + '/candidates?limit=50&afterOrdinal=0'),
     original,
   );
+  step('independent approved handoff stale solely after catalog republish');
+  const catalogControl = await approvedHandoffControl(
+    c,
+    target.productId,
+    'catalog',
+  );
+  const originalTarget = '/v1/staff/catalog/products/' + target.productId;
+  const priorProduct = await get(admin, originalTarget);
+  await write(
+    admin,
+    originalTarget,
+    {
+      expectedVersion: priorProduct.version,
+      baseRevisionId: priorProduct.publishedRevisionId,
+      displayName: 'Synthetic MX17 handoff stale control republished',
+    },
+    { method: 'PATCH' },
+  );
+  const republished = await publish(admin, target.productId);
+  assert.notEqual(
+    republished.publishedRevisionId,
+    priorProduct.publishedRevisionId,
+  );
+  const controlReceipts = [await staleApprovedControl(c, catalogControl)];
+  step('independent approved handoff stale solely after actual assignment');
+  const assignmentControl = await approvedHandoffControl(
+    c,
+    target.productId,
+    'assignment',
+  );
+  await assign('engineer', reviewerId);
+  const reassigned = await current(c, assignmentControl.id);
+  assert.equal(reassigned.status, 'APPROVED');
+  assert.equal(reassigned.version, assignmentControl.h.version);
+  assert.equal(reassigned.eventHeadDigest, assignmentControl.h.eventHeadDigest);
+  assert.equal(reassigned.needsRefresh, true);
+  assert.equal(reassigned.capabilities.approve, false);
+  await get(c, handoffPath(assignmentControl.id), 404);
+  await expectHandoffDenied(
+    c,
+    handoffPath(assignmentControl.id),
+    assignmentControl.binding.body,
+    assignmentControl.h.version,
+    404,
+    ['NOT_FOUND'],
+    assignmentControl.key,
+  );
+  await assign('engineer', engineerId);
+  controlReceipts.push(await staleApprovedControl(c, assignmentControl));
+  step(
+    'independent approved handoff stale solely after authorized inquiry status change',
+  );
+  const statusControl = await approvedHandoffControl(
+    c,
+    target.productId,
+    'status',
+  );
+  assert.equal(statusControl.binding.detail.status, 'TRIAGE');
+  // An explicit existing staff synthetic triage→engineering transition, NOT
+  // a handoff side effect and never a quote/M5 transition. Remains a valid
+  // source-processing status for the old independent readiness-loss check.
+  await write(
+    c,
+    iq + '/transition',
+    { toStatus: 'ENGINEERING_REVIEW', reasonCode: 'ENGINEERING_STARTED' },
+    { version: statusControl.binding.detail.version },
+  );
+  const changedStatus = await get(c, iq);
+  assert.equal(changedStatus.status, 'ENGINEERING_REVIEW');
+  assert.equal(changedStatus.version, statusControl.binding.detail.version + 1);
+  assert.equal(changedStatus.assignedEngineerUserId, engineerId);
+  assert.equal(changedStatus.assignedManagerUserId, engineerId);
+  controlReceipts.push(await staleApprovedControl(c, statusControl));
+  assert.deepEqual(
+    await get(c, ex() + '/candidates?limit=50&afterOrdinal=0'),
+    original,
+  );
+  assert.deepEqual(
+    approvalSnapshot(await rev(c, runId, first.revisionId)),
+    old,
+  );
+  assert.deepEqual(
+    approvalSnapshot(await rev(c, runId, second.revisionId)),
+    secondSnapshot,
+  );
   assert.deepEqual(pageErrors, []);
   assert.deepEqual(downloads, []);
   assert.ok([...origins].every((o) => o === WEB || o === API));
@@ -1115,14 +1793,23 @@ try {
         runId,
         firstRevisionId: first.revisionId,
         firstDigest: first.revisionDigest,
+        firstHandoffId: firstHandoff.handoffId,
+        firstHandoffDigest: firstHandoff.handoffDigest,
+        firstHandoffRequestId: firstHandoffKey,
+        firstHandoffEventDigest: firstHandoff.eventHeadDigest,
         secondRevisionId: second.revisionId,
         secondDigest: second.revisionDigest,
+        secondHandoffId: secondHandoff.handoffId,
+        secondHandoffDigest: secondHandoff.handoffDigest,
+        secondHandoffRequestId: secondHandoffKey,
+        secondHandoffEventDigest: secondHandoff.eventHeadDigest,
         staleRevisionId: stale.revisionId,
         managerId: manager,
         questionId,
         alternateProductId: alternate.id,
         alternateOldRevisionId: alternate.publishedRevisionId,
         alternateNewRevisionId: changed.publishedRevisionId,
+        controlReceipts,
       }),
   );
 } catch (e) {

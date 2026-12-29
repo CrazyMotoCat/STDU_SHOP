@@ -263,6 +263,9 @@ class Trial:
         }
         mounts = {
             "m46-init": {
+                "/repo/scripts/m46-handoff-init.mjs": str(
+                    ROOT / "scripts/m46-handoff-init.mjs"
+                ),
                 "/repo/scripts/m46-init.mjs": str(ROOT / "scripts/m46-init.mjs"),
                 "/repo/scripts/m46-synthetic.mjs": str(
                     ROOT / "scripts/m46-synthetic.mjs"
@@ -279,6 +282,13 @@ class Trial:
             "m46-signatures": {"/var/lib/clamav": str(self.sig)},
         }
         for name, s in services.items():
+            env = s.get("environment", {})
+            check(
+                env.get("M46_HANDOFF_ISOLATED") == "v1"
+                if name in ("m46-init", "m46-api")
+                else "M46_HANDOFF_ISOLATED" not in env,
+                "handoff runtime flag escaped isolated API/init",
+            )
             check(
                 not (
                     s.get("ports")
@@ -1012,14 +1022,23 @@ class Trial:
             "runId",
             "firstRevisionId",
             "firstDigest",
+            "firstHandoffId",
+            "firstHandoffDigest",
+            "firstHandoffRequestId",
+            "firstHandoffEventDigest",
             "secondRevisionId",
             "secondDigest",
+            "secondHandoffId",
+            "secondHandoffDigest",
+            "secondHandoffRequestId",
+            "secondHandoffEventDigest",
             "staleRevisionId",
             "managerId",
             "questionId",
             "alternateProductId",
             "alternateOldRevisionId",
             "alternateNewRevisionId",
+            "controlReceipts",
         }
         check(
             set(result) == expected
@@ -1027,6 +1046,7 @@ class Trial:
             and all(
                 (HEX_ID if field.endswith("Digest") else DOC).fullmatch(value)
                 for field, value in result.items()
+                if field != "controlReceipts"
             ),
             "invalid actual browser identities",
         )
@@ -1124,6 +1144,222 @@ class Trial:
               END $$; RESET ROLE;""")
         self.observed(
             "actual existing Next browser, manual approvals, immutable revisions, warning denial and isolated PostgreSQL ACL"
+        )
+
+    def handoff_acceptance(self, fixture, result):
+        rid = fixture["runId"]
+        engineer = "46000000-0000-4000-8000-000000000022"
+        # Browser identity/hex fields already validated by engineering_acceptance.
+        for prefix in ("first", "second"):
+            handoff = result[prefix + "HandoffId"]
+            revision = result[prefix + "RevisionId"]
+            revision_digest = result[prefix + "Digest"]
+            event_digest = result[prefix + "HandoffEventDigest"]
+            request = result[prefix + "HandoffRequestId"]
+            digest = result[prefix + "HandoffDigest"]
+            check(
+                self.sql(f"""SELECT count(*) FROM m46.technical_handoff h
+              JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id AND r.digest=h.revision_digest
+              JOIN m46.technical_event a ON a.run_id=h.run_id AND a.revision_id=h.revision_id AND a.action='APPROVE' AND a.event_digest=h.approval_event_digest
+              JOIN m46.technical_event e ON e.run_id=h.run_id AND e.seq=h.event_sequence AND e.event_digest=h.event_head_digest
+              JOIN m46.extraction_run x ON x.id=h.run_id AND x.document_id=h.document_id AND x.inquiry_id=h.inquiry_id
+              JOIN m46.extraction_result z ON z.run_id=x.id
+              JOIN m46.match_plan p ON p.run_id=h.run_id AND p.id=h.plan_id
+              WHERE h.run_id='{rid}' AND h.id='{handoff}' AND h.revision_id='{revision}' AND encode(h.revision_digest,'hex')='{revision_digest}'
+               AND h.request_id='{request}' AND h.actor_id='{engineer}' AND a.actor_id='{engineer}' AND encode(h.event_head_digest,'hex')='{event_digest}'
+               AND encode(h.receipt_digest,'hex')='{digest}' AND h.receipt->>'handoffDigest'='{digest}'
+               AND h.receipt->>'scope'='SINGLE_EXTRACTION_RUN' AND h.receipt->>'wholeInquiryCoverage'='NOT_ESTABLISHED' AND h.receipt->'eligibleForQuote'='false'::jsonb
+               AND h.receipt->>'handoffId'=h.id::text AND h.receipt->>'runId'=h.run_id::text AND h.receipt->>'inquiryId'=h.inquiry_id::text
+               AND h.receipt->>'documentId'=h.document_id::text AND h.receipt->>'revisionId'=h.revision_id::text
+               AND h.receipt->>'planId'=h.plan_id::text AND h.receipt->>'planDigest'=encode(p.digest,'hex')
+               AND h.receipt->>'catalogDigest'=m46.handoff_hash(jsonb_build_array(p.catalog_snapshot,r.snapshot->'targets'))
+               AND h.receipt->>'handoffDigest'=m46.handoff_hash(h.receipt-'handoffDigest')
+               AND h.receipt->>'eventHeadDigest'=encode(h.event_head_digest,'hex') AND h.receipt->>'approvalEventDigest'=encode(h.approval_event_digest,'hex')
+               AND (h.receipt->>'eventSequence')::int=h.event_sequence AND (h.receipt->>'inquiryVersion')::int=h.inquiry_version
+               AND h.receipt->'source'->>'sha256'=encode(x.sha,'hex') AND (h.receipt->'source'->>'sizeBytes')::bigint=x.size_bytes
+               AND h.receipt->'source'->>'extractionDigest'=encode(z.digest,'hex') AND (h.receipt->'source'->>'candidateCount')::int=z.candidate_count
+               AND jsonb_array_length(h.receipt->'lines')=2;""")
+                == "1",
+                "handoff exact persisted approved event/source/plan identity mismatch",
+            )
+        check(
+            self.sql(f"""SELECT count(*) FROM m46.technical_handoff h JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id
+             CROSS JOIN LATERAL jsonb_array_elements(h.receipt->'lines') x(j)
+             JOIN LATERAL jsonb_array_elements(r.snapshot->'lines') y(l) ON j->'ordinal'=l->'row'->'ordinal'
+             WHERE h.run_id='{rid}' AND j->>'rowRefDigest'=m46.handoff_hash(l->'row') AND j->>'candidateDigest'=l->'row'->>'candidateDigest' AND j->'originGroupId'=l->'originGroupId'
+             AND j->>'productId'=l->'catalog'->>'productId' AND j->>'productRevisionId'=l->'catalog'->>'revisionId'
+             AND j->>'quantityDecimal'=l->>'quantityDecimal' AND j->>'unitLiteral'=l->>'unitLiteral';""")
+            == "4",
+            "handoff lines not derived exactly from immutable approved technical rows",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}';"
+            )
+            == "2"
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{fixture['warningRunId']}';"
+            )
+            == "0",
+            "handoff replay/negative attempts changed durable inventory",
+        )
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.technical_handoff; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.technical_handoff SET receipt=receipt WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN DELETE FROM m46.technical_handoff WHERE false; RAISE EXCEPTION 'UNEXPECTED_DELETE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        check(
+            set(
+                self.sql(
+                    "SELECT DISTINCT operation||':'||outcome FROM m46.spec_workflow_event WHERE operation IN ('HANDOFF_ISSUE','HANDOFF_READ');"
+                ).splitlines()
+            )
+            == {
+                "HANDOFF_ISSUE:OK",
+                "HANDOFF_ISSUE:DENIED",
+                "HANDOFF_READ:OK",
+                "HANDOFF_READ:DENIED",
+            },
+            "handoff positive/denied scope audit absent",
+        )
+        controls = result["controlReceipts"]
+        check(
+            isinstance(controls, list)
+            and [x.get("kind") for x in controls]
+            == ["catalog", "assignment", "status"],
+            "missing independent still-approved stale controls",
+        )
+        seen = {rid, fixture["warningRunId"]}
+        for control in controls:
+            check(
+                set(control)
+                == {
+                    "kind",
+                    "runId",
+                    "revisionId",
+                    "revisionDigest",
+                    "eventDigest",
+                    "handoffId",
+                    "handoffDigest",
+                    "requestId",
+                }
+                and all(
+                    (HEX_ID if field.endswith("Digest") else DOC).fullmatch(value)
+                    for field, value in control.items()
+                    if field != "kind"
+                )
+                and control["runId"] not in seen,
+                "invalid independent control identities",
+            )
+            seen.add(control["runId"])
+            crun = control["runId"]
+            check(
+                self.sql(
+                    f"""SELECT count(*) FROM m46.technical_handoff h JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id AND r.digest=h.revision_digest JOIN m46.technical_event e ON e.run_id=h.run_id AND e.revision_id=h.revision_id AND e.event_digest=h.event_head_digest AND e.action='APPROVE' WHERE h.run_id='{crun}' AND h.id='{control["handoffId"]}' AND h.revision_id='{control["revisionId"]}' AND encode(h.revision_digest,'hex')='{control["revisionDigest"]}' AND encode(h.event_head_digest,'hex')='{control["eventDigest"]}' AND encode(h.receipt_digest,'hex')='{control["handoffDigest"]}' AND h.request_id='{control["requestId"]}' AND h.actor_id='{engineer}' AND e.actor_id='{engineer}' AND e.seq=(SELECT max(seq) FROM m46.technical_event WHERE run_id='{crun}') AND h.document_id=(SELECT document_id FROM m46.extraction_run WHERE id='{rid}') AND h.inquiry_id='{fixture["inquiryId"]}' AND h.receipt->>'scope'='SINGLE_EXTRACTION_RUN' AND h.receipt->>'handoffDigest'=m46.handoff_hash(h.receipt-'handoffDigest');"""
+                )
+                == "1"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_event WHERE run_id='{crun}';"
+                )
+                == "3"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_revision WHERE run_id='{crun}';"
+                )
+                == "1"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{crun}';"
+                )
+                == "1",
+                "independent stale proof did not preserve the exact still-approved historical head/receipt",
+            )
+        check(
+            self.sql("SELECT count(*) FROM m46.technical_handoff;") == "5",
+            "unexpected handoff rows outside exact positive controls",
+        )
+        self.observed(
+            "actual independent still-approved handoff staled by catalog publication, assignment or explicit inquiry status alone, no new revision/event/receipt"
+        )
+        self.observed(
+            "actual exact per-run handoff snapshots: two current approvals, persisted opaque lineage/rows, no whole-inquiry coverage, no stale/foreign/replay duplicates or direct table access"
+        )
+
+    def handoff_rollback(self, fixture, process):
+        command = json.loads(
+            self.browser_marker(process, "handoff-rollback-ready", 100)
+        )
+        check(
+            set(command) == {"runId", "revisionId", "head", "eventDigest", "key"}
+            and command["runId"] == fixture["runId"]
+            and all(DOC.fullmatch(command[k]) for k in ("runId", "revisionId", "key"))
+            and HEX_ID.fullmatch(command["eventDigest"])
+            and type(command["head"]) is int
+            and 0 < command["head"] <= 256,
+            "invalid handoff rollback marker",
+        )
+        rid, revision, key, event = (
+            command[k] for k in ("runId", "revisionId", "key", "eventDigest")
+        )
+        counters = f"SELECT (SELECT count(*) FROM m46.technical_revision WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}')::text;"
+        before = self.sql(counters)
+        check(
+            before.endswith(f"|{command['head']}|0")
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND revision_id='{revision}' AND seq={command['head']} AND action='APPROVE' AND encode(event_digest,'hex')='{event}';"
+            )
+            == "1",
+            "handoff lock is not at exact current approved event",
+        )
+        self.assert_target()
+        run(
+            [
+                "docker",
+                "exec",
+                "-d",
+                "-e",
+                "PGAPPNAME=m46-handoff-lock",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+                "-c",
+                "BEGIN; LOCK TABLE m46.technical_handoff IN SHARE MODE; SELECT pg_sleep(20); ROLLBACK;",
+            ],
+            timeout=10,
+        )
+        held = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='m46-handoff-lock' AND l.relation='m46.technical_handoff'::regclass AND l.mode='ShareLock' AND l.granted;"""
+        self.wait_sql(held, "1", timeout=5, description="technical handoff table lock")
+        self.mark_browser("handoff-locked")
+        blocked = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.usename='stdu_runtime' AND l.relation='m46.technical_handoff'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted;"""
+        self.wait_sql(
+            blocked, "1", timeout=14, description="actual handoff append blocked"
+        )
+        self.browser_marker(process, "handoff-rollback-done", 20)
+        check(
+            self.sql(counters) == before
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}' AND request_id='{key}';"
+            )
+            == "0",
+            "partial handoff or technical mutation survived actual transaction rollback",
+        )
+        self.wait_sql(
+            held, "0", timeout=25, description="technical handoff lock natural expiry"
+        )
+        self.mark_browser("handoff-unlocked")
+        self.observed(
+            "actual PostgreSQL handoff append blocked, HTTP 503, zero partial handoff or technical mutations, exact retry permitted after release"
         )
 
     def browser_marker(self, process, name, timeout):
@@ -1317,6 +1553,7 @@ class Trial:
             try:
                 deadline = time.monotonic() + 480
                 self.browser_rollback(fixture, process)
+                self.handoff_rollback(fixture, process)
                 process.wait(timeout=max(1, deadline - time.monotonic()))
                 check(process.returncode == 0, "browser exited unsuccessfully")
             except BaseException:
@@ -1357,7 +1594,9 @@ class Trial:
             if line.startswith("M46_BROWSER_RESULT:")
         ]
         check(len(result_lines) == 1, "missing actual browser result")
-        self.engineering_acceptance(fixture, json.loads(result_lines[0]))
+        result = json.loads(result_lines[0])
+        self.engineering_acceptance(fixture, result)
+        self.handoff_acceptance(fixture, result)
         self.mark("browser-done")
 
     def test(self):

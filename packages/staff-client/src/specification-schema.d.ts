@@ -372,6 +372,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/staff/specifications/inquiries/{inquiryId}/extractions/{runId}/engineering/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getSpecificationTechnicalHandoff"];
+        put?: never;
+        post: operations["issueSpecificationTechnicalHandoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -718,6 +734,74 @@ export interface components {
             /** Format: uuid */
             discussionId: string;
             reason: string;
+        };
+        SpecHandoffRequest: {
+            /** Format: uuid */
+            revisionId: string;
+            revisionDigest: string;
+            /** Format: uuid */
+            planId: string;
+            eventHeadDigest: string;
+            inquiryVersion: number;
+        };
+        SpecHandoffSource: {
+            sha256: string;
+            sizeBytes: number;
+            /** @enum {string} */
+            format: "CSV";
+            /** @enum {string} */
+            profile: "CSV-ASCII-1";
+            /** @enum {string} */
+            policy: "spec-processing-v1";
+            extractionDigest: string;
+            candidateCount: number;
+        };
+        SpecHandoffLine: {
+            ordinal: number;
+            rowRefDigest: string;
+            candidateDigest: string;
+            originGroupId: string | null;
+            /** Format: uuid */
+            productId: string;
+            /** Format: uuid */
+            productRevisionId: string;
+            quantityDecimal: string;
+            unitLiteral: string;
+        };
+        SpecTechnicalHandoff: {
+            /** @enum {string} */
+            schema: "R1-013-technical-handoff-isolated-v1";
+            /** @enum {string} */
+            scope: "SINGLE_EXTRACTION_RUN";
+            /** @enum {string} */
+            wholeInquiryCoverage: "NOT_ESTABLISHED";
+            /** @enum {boolean} */
+            eligibleForQuote: false;
+            /** Format: uuid */
+            handoffId: string;
+            /** Format: uuid */
+            inquiryId: string;
+            inquiryVersion: number;
+            /** Format: uuid */
+            runId: string;
+            /** Format: uuid */
+            documentId: string;
+            source: components["schemas"]["SpecHandoffSource"];
+            /** Format: uuid */
+            planId: string;
+            planDigest: string;
+            catalogDigest: string;
+            /** Format: uuid */
+            revisionId: string;
+            revisionNumber: number;
+            revisionDigest: string;
+            approvalEventDigest: string;
+            eventHeadDigest: string;
+            eventSequence: number;
+            /** Format: date-time */
+            issuedAt: string;
+            lines: components["schemas"]["SpecHandoffLine"][];
+            handoffDigest: string;
         };
         SpecError: {
             code: string;
@@ -4260,6 +4344,319 @@ export interface operations {
                 content: {
                     "application/json": {
                         data: components["schemas"]["SpecEngineeringHead"];
+                        meta: {
+                            /** Format: uuid */
+                            requestId: string;
+                        };
+                    };
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            400: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            401: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            403: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            404: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            409: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            413: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            415: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            429: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            500: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            503: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+        };
+    };
+    getSpecificationTechnicalHandoff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                inquiryId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SpecTechnicalHandoff"];
+                        meta: {
+                            /** Format: uuid */
+                            requestId: string;
+                        };
+                    };
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            400: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            401: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            403: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            404: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            409: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            413: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            415: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            429: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    "Retry-After"?: number;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            500: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+            /** @description Stable scoped error; no private content or credentials. */
+            503: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SpecError"];
+                };
+            };
+        };
+    };
+    issueSpecificationTechnicalHandoff: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": string;
+                "Idempotency-Key": string;
+                Origin: string;
+                "X-CSRF-Token": string;
+            };
+            path: {
+                inquiryId: string;
+                runId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SpecHandoffRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    /** @description Generated server request UUID; never trusted caller identity. */
+                    "X-Request-Id"?: string;
+                    "Cache-Control"?: "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        data: components["schemas"]["SpecTechnicalHandoff"];
                         meta: {
                             /** Format: uuid */
                             requestId: string;
