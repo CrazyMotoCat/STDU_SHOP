@@ -11,6 +11,7 @@ import { SuppliersModule } from './suppliers/suppliers.module.js';
 import { InquiriesModule } from './inquiries/inquiries.module.js';
 import { SupplierIngestionModule } from './supplier-ingestion/supplier-ingestion.module.js';
 import { ContentModule } from './content/content.module.js';
+import { SpecificationsModule } from './specifications/specifications.module.js';
 
 @Module({
   imports: [
@@ -23,6 +24,7 @@ import { ContentModule } from './content/content.module.js';
     InquiriesModule,
     SupplierIngestionModule,
     ContentModule,
+    SpecificationsModule,
   ],
   controllers: [HealthController],
   providers: [

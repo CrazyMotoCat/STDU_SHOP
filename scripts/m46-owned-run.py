@@ -704,10 +704,10 @@ class Trial:
             timeout=14,
             description="dispatched extraction before current actor revocation",
         )
-        grant_id = self.sql(
-            f"SELECT grant_id FROM m46.extraction_run WHERE request_id='{revoke_key}'::uuid;"
+        revoke_run = self.sql(
+            f"SELECT id FROM m46.extraction_run WHERE request_id='{revoke_key}'::uuid;"
         )
-        self.mark_uuid("revoke-grant", grant_id)
+        self.mark_uuid("revoke-run", revoke_run)
         self.wait_marker("revoke-done", timeout=35)
         check(
             self.extraction_facts(revoke_key) == "REVOKED|-|0|0|1",
@@ -848,6 +848,134 @@ class Trial:
             "actual isolated PostgreSQL roles cannot bypass scoped extraction procedures or write history directly"
         )
 
+    def matching_acceptance(self):
+        run_id = self.wait_marker("matching-complete", timeout=155)
+        check(
+            DOC.fullmatch(run_id),
+            "expected exact extraction run ID for matching readback",
+        )
+        # Independent owner readback verifies immutable plan lineage, catalogue
+        # revision, and exact original member quantities, not just HTTP responses.
+        chain = self.sql(f"""SELECT string_agg(p.number::text,',' ORDER BY p.number)
+           FROM m46.match_plan p LEFT JOIN m46.match_plan prev ON prev.id=p.predecessor_id AND prev.run_id=p.run_id
+           WHERE p.run_id='{run_id}'::uuid AND ((p.number=1 AND p.predecessor_id IS NULL) OR prev.number=p.number-1);""")
+        check(
+            chain == "1,2,3,4,5,6,7",
+            "missing or duplicate immutable matching plan version",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.match_plan WHERE run_id='{run_id}'::uuid;"
+            )
+            == "7",
+            "unexpected matching command produced a plan",
+        )
+        states = self.sql(f"""SELECT number::text||'|'||command_kind||'|'||jsonb_array_length(projection->'selectedGroupIds')::text
+          FROM m46.match_plan WHERE run_id='{run_id}'::uuid ORDER BY number;""").splitlines()
+        check(
+            states
+            == [
+                "1|REFRESH|0",
+                "2|REFRESH|0",
+                "3|MANUAL_IDENTIFICATION|0",
+                "4|MANUAL_IDENTIFICATION|0",
+                "5|GROUP|1",
+                "6|UNGROUP|0",
+                "7|MARK_UNRESOLVED|0",
+            ],
+            "matching command or selected group history changed",
+        )
+        audit = set(
+            self.sql(
+                "SELECT operation||':'||outcome FROM m46.spec_workflow_event GROUP BY operation,outcome;"
+            ).splitlines()
+        )
+        check(
+            {
+                "START:DENIED",
+                "LIST:OK",
+                "READ:OK",
+                "READ:DENIED",
+                "PLAN:OK",
+                "PLAN:DENIED",
+                "DECISION:OK",
+                "DECISION:DENIED",
+                "GROUP:OK",
+                "GROUP:DENIED",
+                "CANCEL:OK",
+                "CANCEL:DENIED",
+            }
+            <= audit,
+            "missing durable scoped HTTP specification audit",
+        )
+        check(
+            self.sql("SELECT count(*) FROM m46.cancel_extraction_command;") == "1",
+            "HTTP cancellation replay created extra command history",
+        )
+
+        groups = self.sql(f"""SELECT p.number::text||'|'||g.quantity_decimal||'|'||g.unit||'|'||
+             string_agg(m.ordinal::text||':'||m.quantity_decimal,',' ORDER BY m.ordinal)
+            FROM m46.match_plan p JOIN m46.duplicate_group g ON g.plan_id=p.id AND g.run_id=p.run_id
+             JOIN m46.duplicate_member m ON m.plan_id=p.id AND m.group_id=g.id AND m.run_id=p.run_id
+             JOIN public.catalog_product cp ON cp.id=g.product_id AND cp.published_revision_id=g.product_revision_id
+             JOIN m46.extraction_candidate c ON c.run_id=m.run_id AND c.ordinal=m.ordinal
+            WHERE p.run_id='{run_id}'::uuid AND c.candidate->'parsed_fields'->>'quantity_decimal'=m.quantity_decimal
+            GROUP BY p.number,g.quantity_decimal,g.unit,g.id ORDER BY p.number;""").splitlines()
+        check(
+            groups
+            == [
+                "4|3.375|pcs|2:1.125,3:2.25",
+                "5|3.375|pcs|2:1.125,3:2.25",
+                "6|3.375|pcs|2:1.125,3:2.25",
+            ],
+            "group history lost exact source rows, decimal lexemes or published revision",
+        )
+        check(
+            self.sql(f"""SELECT count(DISTINCT m.ordinal) FROM m46.match_decision m
+          JOIN public.catalog_product p ON p.id=m.product_id AND p.published_revision_id=m.product_revision_id
+          WHERE m.run_id='{run_id}'::uuid AND m.kind='MANUAL_IDENTIFICATION'
+           AND m.actor_id='46000000-0000-4000-8000-000000000022'::uuid;""")
+            == "2",
+            "missing durable responsible engineer identity decisions",
+        )
+        check(
+            self.sql(f"""SELECT count(*) FROM m46.match_decision m JOIN m46.match_plan p ON p.id=m.plan_id
+          WHERE m.run_id='{run_id}'::uuid AND p.number=7 AND m.ordinal=3 AND m.kind='MARK_UNRESOLVED'
+           AND m.product_id IS NULL AND m.product_revision_id IS NULL
+           AND m.actor_id='46000000-0000-4000-8000-000000000022'::uuid;""")
+            == "1",
+            "missing explicit durable unresolved decision without inferred product identity",
+        )
+
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.extraction_candidate WHERE run_id='{run_id}'::uuid;"
+            )
+            == "3",
+            "grouping destroyed original candidates",
+        )
+        check(
+            self.sql(
+                "SELECT (SELECT count(*) FROM m46.technical_revision)+(SELECT count(*) FROM m46.technical_event);"
+            )
+            == "0",
+            "matching must not introduce technical approval",
+        )
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.match_plan; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.duplicate_group SET quantity_decimal=quantity_decimal WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN DELETE FROM m46.match_decision WHERE false; RAISE EXCEPTION 'UNEXPECTED_DELETE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        self.observed(
+            "actual HTTP catalogue/revision publication, unresolved SKU ambiguity, scoped manual identity, exact decimal grouping with reversible immutable versions, source rows and ACL retained"
+        )
+
     def test(self):
         self.start("m46-postgres", "m46-redis", "m46-signatures", "m46-parser")
         self.healthy("m46-parser", 50)
@@ -910,6 +1038,7 @@ class Trial:
         self.scan("SCAN_ERROR")
         self.mark("negative-scanned")
         self.extraction_persistence(doc, bad)
+        self.matching_acceptance()
         self.wait_marker("await-readiness-loss", timeout=155)
         self.assert_target()
         run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)

@@ -94,7 +94,7 @@ try {
     [staff, role],
   );
   await owner.query(
-    "insert into role_permission(role_id,permission_id) select $1,id from permission where code in ('specifications.process','specifications.read','inquiries.documents.read','inquiries.read_assigned')",
+    "insert into role_permission(role_id,permission_id) select $1,id from permission where code in ('specifications.process','specifications.read','specifications.review','inquiries.documents.read','inquiries.read_assigned')",
     [role],
   );
   await owner.query(

@@ -13,6 +13,7 @@ node docs/contracts/check-R1-010.mjs
 node --test docs/contracts/check-R1-010.test.mjs
 node scripts/validate-openapi.mjs docs/contracts/R1-010-inquiries.openapi.json
 pnpm inquiry:contract:check
+pnpm specification:contract:check
 generated=$(mktemp --suffix=.d.ts)
 trap 'rm -f "$generated"' EXIT
 pnpm exec openapi-typescript docs/contracts/R1-010-inquiries.openapi.json --output "$generated"

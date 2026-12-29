@@ -372,6 +372,11 @@ function expectedFastBundle() {
       commands.push(line.slice(13));
     else if (line.startsWith('          ')) commands.push(line.slice(10));
   }
+  // Keep the original frozen bundle exact; the new isolated specification
+  // contract is an additional mandatory step at one explicit position.
+  const inquiry = commands.indexOf('pnpm inquiry:contract:check');
+  assert.ok(inquiry >= 0);
+  commands.splice(inquiry + 1, 0, 'pnpm specification:contract:check');
   return lines(
     '#!/usr/bin/env bash',
     'set -euo pipefail',
@@ -382,13 +387,19 @@ function expectedFastBundle() {
 function assertFastBundle(bundle) {
   assert.equal(bundle.trimEnd(), expectedFastBundle());
 }
-test('FAST retains every original contract and lock command plus exactly one mandatory CAT-03 check', () => {
+test('FAST retains every original contract and lock command plus mandatory CAT-03 and isolated specification checks', () => {
   assertFastBundle(fastBundle);
 });
-test('FAST rejects missing, duplicate, changed, moved or fail-open CAT-03, and changes to prior commands', () => {
+test('FAST rejects missing, duplicate, changed, moved or fail-open additive checks, and changes to prior commands', () => {
   const cat03 = 'pnpm cat03:check\n';
   const lock = 'node .agent/tasks/R1-004B/verify-contract-lock.mjs\n';
+  const spec = 'pnpm specification:contract:check\n';
+  const inquiry = 'pnpm inquiry:contract:check\n';
   const mutations = [
+    [spec, ''],
+    [spec, spec + spec],
+    [spec, 'pnpm specification:contract:check || true\n'],
+    [inquiry + spec, spec + inquiry],
     [cat03, ''],
     [cat03, cat03 + cat03],
     [cat03, 'pnpm cat03:check || true\n'],

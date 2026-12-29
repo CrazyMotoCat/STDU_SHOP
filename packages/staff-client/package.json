@@ -8,6 +8,9 @@
     "./inquiry-schema": {
       "types": "./src/inquiry-schema.d.ts"
     },
+    "./specification-schema": {
+      "types": "./src/specification-schema.d.ts"
+    },
     "./schema": "./src/schema.d.ts"
   },
   "scripts": {
