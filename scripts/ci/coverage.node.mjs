@@ -336,30 +336,15 @@ const pdfDryTrial = lines(
   '        with:',
   '          ref: ${{ github.sha }}',
   '          persist-credentials: false',
-  '      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7',
-  '        with:',
-  '          version: 0.13.3',
-  "          python-version: '3.12.16'",
-  '          enable-cache: false',
-  '      - name: Pinned private PDF adapter and host policy tests',
+  '      - name: Genuine pinned evaluator tests, scanner observations and verified cleanup',
   '        shell: bash',
   '        run: |',
   '          set -euo pipefail',
-  '          pdf_python="$RUNNER_TEMP/m46-pdf-verifier/bin/python"',
-  '          uv venv "$RUNNER_TEMP/m46-pdf-verifier" --python 3.12.16',
-  '          uv pip install --python "$pdf_python" --require-hashes --only-binary :all: -r services/catalog-document-scanner/requirements-linux-py312-x86_64.txt',
-  '          export PYTHONDONTWRITEBYTECODE=1',
-  '          export PYTHONPATH="$GITHUB_WORKSPACE/services/m46-pdf-profile"',
-  '          "$pdf_python" -B -m unittest verifier.test_evidence',
-  '          "$pdf_python" -B -m unittest discover -s services/m46-pdf-profile/hosted -p \'test_*.py\'',
-  '      - name: Genuine pinned scanner, complete PDF stream observations and verified cleanup',
-  '        shell: bash',
-  '        run: |',
-  '          set -euo pipefail',
-  '          pdf_python="$RUNNER_TEMP/m46-pdf-verifier/bin/python"',
+  '          # Host Python orchestrates Docker with stdlib only. All profile and adapter tests run in the pinned evaluator.',
+  '          python3 -I -B -c \'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "host Python 3.12+ required")\'',
   '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-evidence-XXXXXXXX")"',
-  '          RUNNER_TEMP="$task_temp" "$pdf_python" -B services/m46-pdf-profile/hosted/run.py',
-  '          "$pdf_python" -I -B - "$task_temp" "$GITHUB_SHA" <<\'PY\'',
+  '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
+  '          python3 -I -B - "$task_temp" "$GITHUB_SHA" <<\'PY\'',
   '          import json, pathlib, sys',
   '          root = pathlib.Path(sys.argv[1])',
   '          ledgers = list(root.glob("stdu-m46-pdf-*/ledger.json"))',
@@ -374,6 +359,12 @@ const pdfDryTrial = lines(
   '              raise SystemExit("PDF dry evidence/cleanup mismatch")',
   '          if ledger.get("positive", {}).get("authority") != "NONE" or ledger.get("negative", {}).get("authority") != "NONE" or not ledger.get("resources") or any(r.get("cleanup") != "ABSENT" for r in ledger["resources"]):',
   '              raise SystemExit("PDF dry authority/resource mismatch")',
+  '          negative = ledger["negative"]',
+  '          if negative.get("python_version") != "3.12.16" or negative.get("pikepdf_version") != "10.19.0" or negative.get("libqpdf_version") != "12.4.4":',
+  '              raise SystemExit("Pinned PDF evaluator runtime missing")',
+  '          counts = {"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9}',
+  '          if any(type(negative.get(k)) is not int or negative[k] < n for k, n in counts.items()):',
+  '              raise SystemExit("Pinned PDF evaluator test groups missing")',
   '          print("PDF_DRY_EVIDENCE " + json.dumps({k: ledger[k] for k in ("source_commit", "run", "result", "cleanup", "positive", "negative", "resources")}, separators=(",", ":"), sort_keys=True))',
   '          PY',
 ).trimEnd();
@@ -435,12 +426,12 @@ test('PDF dry evidence is mandatory, exact, bounded and separate from admission'
   );
   for (const [before, after] of [
     [
-      '          RUNNER_TEMP="$task_temp" "$pdf_python" -B services/m46-pdf-profile/hosted/run.py',
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
       '          true # skipped real dry evidence',
     ],
     [
-      '          RUNNER_TEMP="$task_temp" "$pdf_python" -B services/m46-pdf-profile/hosted/run.py',
-      '          RUNNER_TEMP="$task_temp" "$pdf_python" -B services/m46-pdf-profile/hosted/run.py || true',
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py || true',
     ],
     ['persist-credentials: false', 'persist-credentials: true'],
     ['ref: $' + '{{ github.sha }}', 'ref: main'],
@@ -449,14 +440,11 @@ test('PDF dry evidence is mandatory, exact, bounded and separate from admission'
       "if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
       'if: false',
     ],
-    [
-      'uv venv "$RUNNER_TEMP/m46-pdf-verifier" --python 3.12.16',
-      'uv venv "$RUNNER_TEMP/m46-pdf-verifier" --python 3.14.3',
-    ],
-    [
-      '-m unittest verifier.test_evidence',
-      '-m unittest verifier.test_evidence || true',
-    ],
+    ['negative.get("python_version") != "3.12.16"', 'False'],
+    ['negative.get("pikepdf_version") != "10.19.0"', 'False'],
+    ['negative.get("libqpdf_version") != "12.4.4"', 'False'],
+    ['"verifier_tests": 10', '"verifier_tests": 0'],
+    ['"host_policy_tests": 9', '"host_policy_tests": 0'],
     ['ledger.get("cleanup") != "CONFIRMED"', 'False'],
     ['ledger.get("source_commit") != sys.argv[2]', 'False'],
     ['ledger.get("residual") != []', 'False'],
@@ -495,6 +483,101 @@ test('PDF dry evidence is mandatory, exact, bounded and separate from admission'
       assertPdfDryCoverage(replaceOnce(full, fullMergeGate, badGate)),
     );
   }
+});
+
+const pdfBaseImage = read('services/m46-pdf-profile/Dockerfile');
+const pdfHostedImage = read('services/m46-pdf-profile/hosted/Dockerfile');
+const pdfHostedTrial = read('services/m46-pdf-profile/hosted/dry_trial.py');
+const pdfHostedRunner = read('services/m46-pdf-profile/hosted/run.py');
+
+function assertPinnedPdfSuites(base, image, trial, runner) {
+  assert(
+    base.includes(
+      'FROM python:3.12.16-slim-bookworm@sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7',
+    ),
+  );
+  assert(base.includes('--only-binary=:all: --require-hashes'));
+  assert(image.includes('FROM ${PDF_BASE}'));
+  assert(
+    image.includes(
+      'COPY services/m46-pdf-profile/verifier/ /opt/m46/services/m46-pdf-profile/verifier/',
+    ),
+  );
+  assert(
+    image.includes(
+      'COPY services/m46-pdf-profile/hosted/run.py services/m46-pdf-profile/hosted/test_runner.py /opt/m46/services/m46-pdf-profile/hosted/',
+    ),
+  );
+  assert(trial.includes('platform.python_version()'));
+  assert(trial.includes('"python_version": "3.12.16"'));
+  assert(trial.includes('"pikepdf_version": "10.19.0"'));
+  assert(trial.includes('"libqpdf_version": "12.4.4"'));
+  assert(trial.includes('loadTestsFromName("verifier.test_evidence")'));
+  assert(trial.includes('pattern="test_runner.py"'));
+  assert(
+    trial.includes(
+      'result.wasSuccessful()\n            and result.testsRun >= minimum\n            and not result.skipped',
+    ),
+  );
+  assert(trial.includes('tested = pinned_negative_tests()'));
+  assert(runner.includes('validate_negative(out)'));
+  assert(
+    runner.includes(
+      '"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9',
+    ),
+  );
+}
+
+test('PDF profile and adapter tests remain mandatory inside the digest-pinned networkless evaluator', () => {
+  assertPinnedPdfSuites(
+    pdfBaseImage,
+    pdfHostedImage,
+    pdfHostedTrial,
+    pdfHostedRunner,
+  );
+  const variants = [
+    [
+      pdfBaseImage.replace(
+        'sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7',
+        'latest',
+      ),
+      pdfHostedImage,
+      pdfHostedTrial,
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage.replace(
+        'COPY services/m46-pdf-profile/verifier/',
+        '# omitted verifier',
+      ),
+      pdfHostedTrial,
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial.replace(
+        'loadTestsFromName("verifier.test_evidence")',
+        'loadTestsFromName("other")',
+      ),
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial.replace('tested = pinned_negative_tests()', 'tested = {}'),
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial,
+      pdfHostedRunner.replace('validate_negative(out)', 'pass'),
+    ],
+  ];
+  for (const bad of variants)
+    assert.throws(() => assertPinnedPdfSuites(...bad));
 });
 
 test('PDF dry merger condition rejects every non-success or missing result', () => {

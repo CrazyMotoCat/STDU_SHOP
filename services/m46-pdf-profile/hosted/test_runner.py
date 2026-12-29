@@ -19,6 +19,7 @@ from run import (
     decode_output,
     docker,
     main,
+    validate_negative,
     validate_positive,
     validate_runtime_env,
 )
@@ -269,6 +270,37 @@ class HostChecks(unittest.TestCase):
                 run.assert_called_once_with(
                     ["/usr/bin/docker", "info"], timeout=15, env=env
                 )
+
+    def test_pinned_negative_requires_all_groups_and_exact_versions(self):
+        # Synthetic validator input is never accepted as an actual scanner observation.
+        record = {
+            "authority": "NONE",
+            "result": "NETWORKLESS_NEGATIVE_ONLY",
+            "python_version": "3.12.16",
+            "pikepdf_version": "10.19.0",
+            "libqpdf_version": "12.4.4",
+            "functional_tests": 22,
+            "verifier_tests": 10,
+            "host_policy_tests": 9,
+            "networkless_refusal": True,
+            "structural_refusals": 2,
+        }
+        validate_negative(record)
+        for key, val in (
+            ("python_version", "3.12.15"),
+            ("pikepdf_version", "10.19.1"),
+            ("libqpdf_version", "12.4.5"),
+            ("functional_tests", 21),
+            ("verifier_tests", 9),
+            ("host_policy_tests", 8),
+            ("networkless_refusal", False),
+            ("authority", "CLEAN"),
+        ):
+            with self.subTest(key=key), self.assertRaises(Refusal):
+                validate_negative(record | {key: val})
+        for key in ("python_version", "verifier_tests", "host_policy_tests"):
+            with self.assertRaises(Refusal):
+                validate_negative({k: v for k, v in record.items() if k != key})
 
     def test_requires_disposable_host_before_docker_and_no_arguments(self):
         with (

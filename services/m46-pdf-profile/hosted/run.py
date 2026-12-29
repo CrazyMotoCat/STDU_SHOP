@@ -346,6 +346,30 @@ def validate_positive(result):
             )
 
 
+def validate_negative(result):
+    # Three distinct suites must execute in the pinned networkless evaluator.
+    # Host orchestration uses only stdlib and cannot substitute its interpreter.
+    must_keys = {
+        "authority": "NONE",
+        "result": "NETWORKLESS_NEGATIVE_ONLY",
+        "python_version": "3.12.16",
+        "pikepdf_version": "10.19.0",
+        "libqpdf_version": "12.4.4",
+        "networkless_refusal": True,
+        "structural_refusals": 2,
+    }
+    minimums = {"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9}
+    require(
+        type(result) is dict
+        and set(result) == set(must_keys) | set(minimums)
+        and all(
+            type(result[k]) is type(v) and result[k] == v for k, v in must_keys.items()
+        )
+        and all(type(result[k]) is int and result[k] >= n for k, n in minimums.items()),
+        "pinned negative test evidence absent",
+    )
+
+
 class Trial:
     def __init__(self):
         global _DOCKER_BIN, _CLIENT_ENV
@@ -806,19 +830,7 @@ class Trial:
             "negative container had a network",
         )
         out = decode_output(docker("container", "logs", negative["id"]))
-        require(
-            out
-            == {
-                "authority": "NONE",
-                "result": "NETWORKLESS_NEGATIVE_ONLY",
-                "functional_tests": out.get("functional_tests"),
-                "networkless_refusal": True,
-                "structural_refusals": 2,
-            }
-            and type(out.get("functional_tests")) is int
-            and out["functional_tests"] >= 22,
-            "negative control evidence absent",
-        )
+        validate_negative(out)
         self.ledger["negative"] = out
         self.save()
         positive = self.container(

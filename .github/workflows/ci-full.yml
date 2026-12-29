@@ -41,30 +41,15 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
-        with:
-          version: 0.13.3
-          python-version: '3.12.16'
-          enable-cache: false
-      - name: Pinned private PDF adapter and host policy tests
+      - name: Genuine pinned evaluator tests, scanner observations and verified cleanup
         shell: bash
         run: |
           set -euo pipefail
-          pdf_python="$RUNNER_TEMP/m46-pdf-verifier/bin/python"
-          uv venv "$RUNNER_TEMP/m46-pdf-verifier" --python 3.12.16
-          uv pip install --python "$pdf_python" --require-hashes --only-binary :all: -r services/catalog-document-scanner/requirements-linux-py312-x86_64.txt
-          export PYTHONDONTWRITEBYTECODE=1
-          export PYTHONPATH="$GITHUB_WORKSPACE/services/m46-pdf-profile"
-          "$pdf_python" -B -m unittest verifier.test_evidence
-          "$pdf_python" -B -m unittest discover -s services/m46-pdf-profile/hosted -p 'test_*.py'
-      - name: Genuine pinned scanner, complete PDF stream observations and verified cleanup
-        shell: bash
-        run: |
-          set -euo pipefail
-          pdf_python="$RUNNER_TEMP/m46-pdf-verifier/bin/python"
+          # Host Python orchestrates Docker with stdlib only. All profile and adapter tests run in the pinned evaluator.
+          python3 -I -B -c 'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "host Python 3.12+ required")'
           task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-evidence-XXXXXXXX")"
-          RUNNER_TEMP="$task_temp" "$pdf_python" -B services/m46-pdf-profile/hosted/run.py
-          "$pdf_python" -I -B - "$task_temp" "$GITHUB_SHA" <<'PY'
+          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py
+          python3 -I -B - "$task_temp" "$GITHUB_SHA" <<'PY'
           import json, pathlib, sys
           root = pathlib.Path(sys.argv[1])
           ledgers = list(root.glob("stdu-m46-pdf-*/ledger.json"))
@@ -79,6 +64,12 @@ jobs:
               raise SystemExit("PDF dry evidence/cleanup mismatch")
           if ledger.get("positive", {}).get("authority") != "NONE" or ledger.get("negative", {}).get("authority") != "NONE" or not ledger.get("resources") or any(r.get("cleanup") != "ABSENT" for r in ledger["resources"]):
               raise SystemExit("PDF dry authority/resource mismatch")
+          negative = ledger["negative"]
+          if negative.get("python_version") != "3.12.16" or negative.get("pikepdf_version") != "10.19.0" or negative.get("libqpdf_version") != "12.4.4":
+              raise SystemExit("Pinned PDF evaluator runtime missing")
+          counts = {"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9}
+          if any(type(negative.get(k)) is not int or negative[k] < n for k, n in counts.items()):
+              raise SystemExit("Pinned PDF evaluator test groups missing")
           print("PDF_DRY_EVIDENCE " + json.dumps({k: ledger[k] for k in ("source_commit", "run", "result", "cleanup", "positive", "negative", "resources")}, separators=(",", ":"), sort_keys=True))
           PY
 

@@ -20,7 +20,8 @@ retained/developer production Docker context or another agent's project.
 The runner accepts only a local Unix daemon and records its identity. It
 uses a fresh empty Docker client configuration and HOME pinned to the same
 Unix daemon (no inherited Docker registry auth, proxy env or context). It
-archives only the committed scoped files into new private build scratch,
+uses host Python 3.12+ as standard-library Docker orchestration only (not the
+profile/adapter test interpreter). It archives only the committed scoped files into new private build scratch,
 builds the existing pinned official scanner and verified CPython images,
 uses the existing frozen Go resource probe/ClamD configuration, then adds
 the generated-only dry trial. It does not consume other CI credentials.
@@ -54,7 +55,12 @@ the generated-only dry trial. It does not consume other CI credentials.
   span both document observations and the separate harmless standard AV
   control. The latter is not valid PDF-TEXT-1 and supplies no accepted PDF
   detection or authority.
-- Unit/boundary tests and explicit negative demands run offline; a
+- All profile (at least 22), private verifier (at least 10), and host-policy
+  (at least 9) tests run in the same **digest-pinned CPython 3.12.16 /
+  pikepdf 10.19.0 / libqpdf 12.4.4** negative evaluator with no network.
+  Exact runtime versions and all three passing counts are required in
+  the negative ledger; no separate hosted uv-managed interpreter or
+  fallback/skip. Unit/boundary tests and explicit negative demands run offline; a
   structurally valid synthetic original fails closed without the resource
   probe. Unsupported/trailing/one-over page and mismatched MIME controls
   also refuse on the isolated sidecar. A failed, stale, absent, partial,

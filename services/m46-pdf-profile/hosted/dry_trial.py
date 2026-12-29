@@ -2,9 +2,11 @@
 
 import dataclasses
 import json
+import platform
 import sys
 import time
 import unittest
+from pathlib import Path
 
 from fixture import file, objects
 from live_trial import harmless_control
@@ -105,14 +107,63 @@ def positive():
     }
 
 
+def pinned_negative_tests():
+    # The reviewed digest-pinned evaluator image, not a separately downloaded
+    # interpreter on the GitHub host, runs all three test groups with no network.
+    import pikepdf
+
+    versions = {
+        "python_version": platform.python_version(),
+        "pikepdf_version": pikepdf.__version__,
+        "libqpdf_version": pikepdf.__libqpdf_version__,
+    }
+    must(
+        versions
+        == {
+            "python_version": "3.12.16",
+            "pikepdf_version": "10.19.0",
+            "libqpdf_version": "12.4.4",
+        }
+        and platform.machine() == "x86_64",
+        "PINNED_RUNTIME_REQUIRED",
+    )
+    package = Path(__file__).resolve().parents[1]
+    groups = (
+        (
+            "functional_tests",
+            22,
+            unittest.TestLoader().discover(str(package / "tests"), pattern="test_*.py"),
+        ),
+        (
+            "verifier_tests",
+            10,
+            unittest.TestLoader().loadTestsFromName("verifier.test_evidence"),
+        ),
+        (
+            "host_policy_tests",
+            9,
+            unittest.TestLoader().discover(
+                str(package / "hosted"), pattern="test_runner.py"
+            ),
+        ),
+    )
+    counts = {}
+    for key, minimum, suite in groups:
+        result = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(suite)
+        must(
+            result.wasSuccessful()
+            and result.testsRun >= minimum
+            and not result.skipped,
+            "REQUIRED_TEST_GROUP_FAILED",
+        )
+        counts[key] = result.testsRun
+    return {**versions, **counts}
+
+
 def negative():
     # Run without any network. These are deterministic parser, metadata and
     # refusal tests, not mock scanner success and not actual engine evidence.
-    test_suite = unittest.defaultTestLoader.discover(
-        "/opt/m46/services/m46-pdf-profile/tests", pattern="test_*.py"
-    )
-    tests = unittest.TextTestRunner(stream=sys.stderr, verbosity=1).run(test_suite)
-    must(tests.wasSuccessful() and tests.testsRun >= 22 and not tests.skipped)
+    tested = pinned_negative_tests()
     source, _ = generated()
     for data, reason in (
         (source + b"\n", "STRUCTURE_REFUSED"),
@@ -135,7 +186,7 @@ def negative():
     return {
         "authority": "NONE",
         "result": "NETWORKLESS_NEGATIVE_ONLY",
-        "functional_tests": tests.testsRun,
+        **tested,
         "networkless_refusal": True,
         "structural_refusals": 2,
     }
