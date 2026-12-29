@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { checkAddedLines } from './hygiene.mjs';
 const read = (path) =>
@@ -302,7 +303,7 @@ function assertM46Coverage(source) {
   assert.equal(source.split(m46Gate).length, 2);
   assert(
     source.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
     ),
   );
 }
@@ -316,15 +317,296 @@ test('M4.6 requires the actual isolated pipeline on the exact candidate before t
     ],
     ['M46_RESULT: ${{ needs.m46-admission.result }}', 'M46_RESULT: success'],
     ['run: test "$M46_RESULT" = success', 'run: true'],
-    ['needs: [plan, full, m46-admission]', 'needs: [plan, full]'],
+    [
+      'needs: [plan, full, m46-admission, m46-pdf-dry]',
+      'needs: [plan, full, m46-pdf-dry]',
+    ],
   ])
     assert.throws(() => assertM46Coverage(replaceOnce(full, before, after)));
+});
+
+const pdfDryTrial = lines(
+  '    name: M4.6 PDF-TEXT-1 real isolated component evidence (no admission)',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 60',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Genuine pinned evaluator tests, scanner observations and verified cleanup',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          # Host Python orchestrates Docker with stdlib only. All profile and adapter tests run in the pinned evaluator.',
+  '          python3 -I -B -c \'import sys; sys.exit(0 if sys.version_info >= (3, 12) else "host Python 3.12+ required")\'',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-evidence-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
+  '          python3 -I -B - "$task_temp" "$GITHUB_SHA" <<\'PY\'',
+  '          import json, pathlib, sys',
+  '          root = pathlib.Path(sys.argv[1])',
+  '          ledgers = list(root.glob("stdu-m46-pdf-*/ledger.json"))',
+  '          if len(ledgers) != 1 or ledgers[0].is_symlink() or ledgers[0].parent.is_symlink() or not ledgers[0].is_file():',
+  '              raise SystemExit("Required exact PDF dry ledger missing")',
+  '          with ledgers[0].open("rb") as source:',
+  '              raw = source.read(131073)',
+  '          if len(raw) > 131072:',
+  '              raise SystemExit("PDF dry ledger exceeded limit")',
+  '          ledger = json.loads(raw)',
+  '          if ledger.get("source_commit") != sys.argv[2] or ledger.get("result") != "PASS_REAL_ISOLATED_COMPONENT_ONLY" or ledger.get("cleanup") != "CONFIRMED" or ledger.get("residual") != []:',
+  '              raise SystemExit("PDF dry evidence/cleanup mismatch")',
+  '          if ledger.get("positive", {}).get("authority") != "NONE" or ledger.get("negative", {}).get("authority") != "NONE" or not ledger.get("resources") or any(r.get("cleanup") != "ABSENT" for r in ledger["resources"]):',
+  '              raise SystemExit("PDF dry authority/resource mismatch")',
+  '          negative = ledger["negative"]',
+  '          if negative.get("python_version") != "3.12.16" or negative.get("pikepdf_version") != "10.19.0" or negative.get("libqpdf_version") != "12.4.4":',
+  '              raise SystemExit("Pinned PDF evaluator runtime missing")',
+  '          counts = {"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9}',
+  '          if any(type(negative.get(k)) is not int or negative[k] < n for k, n in counts.items()):',
+  '              raise SystemExit("Pinned PDF evaluator test groups missing")',
+  '          print("PDF_DRY_EVIDENCE " + json.dumps({k: ledger[k] for k in ("source_commit", "run", "result", "cleanup", "positive", "negative", "resources")}, separators=(",", ":"), sort_keys=True))',
+  '          PY',
+).trimEnd();
+const fullMergeGate = lines(
+  "    name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}",
+  '    if: ${{ always() }}',
+  '    needs: [plan, full, m46-admission, m46-pdf-dry]',
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 5',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+  '        with:',
+  '          node-version-file: .node-version',
+  '      - name: Require actual M4.6 hosted admission evidence',
+  '        env:',
+  '          M46_RESULT: ${{ needs.m46-admission.result }}',
+  '        run: test "$M46_RESULT" = success',
+  '      - name: Require actual PDF-TEXT-1 hosted evidence and verified cleanup',
+  '        env:',
+  '          M46_PDF_DRY_RESULT: ${{ needs.m46-pdf-dry.result }}',
+  '        run: test "$M46_PDF_DRY_RESULT" = success',
+  '      - name: Require successful FULL for the exact live revision',
+  '        env:',
+  '          GITHUB_TOKEN: ${{ github.token }}',
+  '          PLAN_JSON: ${{ needs.plan.outputs.json }}',
+  '          PLAN_RESULT: ${{ needs.plan.result }}',
+  '          FULL_RESULT: ${{ needs.full.result }}',
+  '        run: node scripts/ci/merge-gate.mjs',
+).trimEnd();
+function assertPdfDryCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-pdf-dry:\n', '\n  m46-admission:'),
+    pdfDryTrial,
+  );
+  const begin = '\n  merge-gate:\n';
+  assert.equal(source.split(begin).length, 2, 'expected one merge gate');
+  assert.equal(
+    source.slice(source.indexOf(begin) + begin.length).trimEnd(),
+    fullMergeGate,
+  );
+}
+
+test('PDF dry evidence is mandatory, exact, bounded and separate from admission', () => {
+  assertM46Coverage(full);
+  assertFullCoverage(full);
+  assertPdfDryCoverage(full);
+  assert.throws(() =>
+    assertPdfDryCoverage(
+      replaceOnce(
+        full,
+        pdfDryTrial,
+        pdfDryTrial.replaceAll('set -euo pipefail', 'set +e'),
+      ),
+    ),
+  );
+  for (const [before, after] of [
+    [
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
+      '          true # skipped real dry evidence',
+    ],
+    [
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py',
+      '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-pdf-profile/hosted/run.py || true',
+    ],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['timeout-minutes: 60', 'timeout-minutes: 60\n    continue-on-error: true'],
+    [
+      "if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+      'if: false',
+    ],
+    ['negative.get("python_version") != "3.12.16"', 'False'],
+    ['negative.get("pikepdf_version") != "10.19.0"', 'False'],
+    ['negative.get("libqpdf_version") != "12.4.4"', 'False'],
+    ['"verifier_tests": 10', '"verifier_tests": 0'],
+    ['"host_policy_tests": 9', '"host_policy_tests": 0'],
+    ['ledger.get("cleanup") != "CONFIRMED"', 'False'],
+    ['ledger.get("source_commit") != sys.argv[2]', 'False'],
+    ['ledger.get("residual") != []', 'False'],
+  ]) {
+    const badJob = replaceOnce(pdfDryTrial, before, after);
+    assert.throws(() =>
+      assertPdfDryCoverage(replaceOnce(full, pdfDryTrial, badJob)),
+    );
+  }
+  assert.throws(() =>
+    assertPdfDryCoverage(replaceOnce(full, pdfDryTrial, '    if: false')),
+  );
+  for (const [before, after] of [
+    [
+      'needs: [plan, full, m46-admission, m46-pdf-dry]',
+      'needs: [plan, full, m46-admission]',
+    ],
+    [
+      'M46_PDF_DRY_RESULT: ${{ needs.m46-pdf-dry.result }}',
+      'M46_PDF_DRY_RESULT: success',
+    ],
+    ['run: test "$M46_PDF_DRY_RESULT" = success', 'run: true'],
+    [
+      'run: test "$M46_PDF_DRY_RESULT" = success',
+      'if: false\n        run: test "$M46_PDF_DRY_RESULT" = success',
+    ],
+    ['timeout-minutes: 5', 'timeout-minutes: 5\n    continue-on-error: true'],
+    ['if: ${{ always() }}', 'if: false'],
+    [
+      'run: node scripts/ci/merge-gate.mjs',
+      'run: node scripts/ci/merge-gate.mjs || true',
+    ],
+  ]) {
+    const badGate = replaceOnce(fullMergeGate, before, after);
+    assert.throws(() =>
+      assertPdfDryCoverage(replaceOnce(full, fullMergeGate, badGate)),
+    );
+  }
+});
+
+const pdfBaseImage = read('services/m46-pdf-profile/Dockerfile');
+const pdfHostedImage = read('services/m46-pdf-profile/hosted/Dockerfile');
+const pdfHostedTrial = read('services/m46-pdf-profile/hosted/dry_trial.py');
+const pdfHostedRunner = read('services/m46-pdf-profile/hosted/run.py');
+
+function assertPinnedPdfSuites(base, image, trial, runner) {
+  assert(
+    base.includes(
+      'FROM python:3.12.16-slim-bookworm@sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7',
+    ),
+  );
+  assert(base.includes('--only-binary=:all: --require-hashes'));
+  assert(image.includes('FROM ${PDF_BASE}'));
+  assert(
+    image.includes(
+      'COPY services/m46-pdf-profile/verifier/ /opt/m46/services/m46-pdf-profile/verifier/',
+    ),
+  );
+  assert(
+    image.includes(
+      'COPY services/m46-pdf-profile/hosted/run.py services/m46-pdf-profile/hosted/test_runner.py /opt/m46/services/m46-pdf-profile/hosted/',
+    ),
+  );
+  assert(trial.includes('platform.python_version()'));
+  assert(trial.includes('"python_version": "3.12.16"'));
+  assert(trial.includes('"pikepdf_version": "10.19.0"'));
+  assert(trial.includes('"libqpdf_version": "12.4.4"'));
+  assert(trial.includes('loadTestsFromName("verifier.test_evidence")'));
+  assert(trial.includes('pattern="test_runner.py"'));
+  assert(
+    trial.includes(
+      'result.wasSuccessful()\n            and result.testsRun >= minimum\n            and not result.skipped',
+    ),
+  );
+  assert(trial.includes('tested = pinned_negative_tests()'));
+  assert(runner.includes('validate_negative(out)'));
+  assert(
+    runner.includes(
+      '"functional_tests": 22, "verifier_tests": 10, "host_policy_tests": 9',
+    ),
+  );
+}
+
+test('PDF profile and adapter tests remain mandatory inside the digest-pinned networkless evaluator', () => {
+  assertPinnedPdfSuites(
+    pdfBaseImage,
+    pdfHostedImage,
+    pdfHostedTrial,
+    pdfHostedRunner,
+  );
+  const variants = [
+    [
+      pdfBaseImage.replace(
+        'sha256:139b4d7d7a59d354cc889099e972f4b3e1652b71ee03209024e74c76660d8ac7',
+        'latest',
+      ),
+      pdfHostedImage,
+      pdfHostedTrial,
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage.replace(
+        'COPY services/m46-pdf-profile/verifier/',
+        '# omitted verifier',
+      ),
+      pdfHostedTrial,
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial.replace(
+        'loadTestsFromName("verifier.test_evidence")',
+        'loadTestsFromName("other")',
+      ),
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial.replace('tested = pinned_negative_tests()', 'tested = {}'),
+      pdfHostedRunner,
+    ],
+    [
+      pdfBaseImage,
+      pdfHostedImage,
+      pdfHostedTrial,
+      pdfHostedRunner.replace('validate_negative(out)', 'pass'),
+    ],
+  ];
+  for (const bad of variants)
+    assert.throws(() => assertPinnedPdfSuites(...bad));
+});
+
+test('PDF dry merger condition rejects every non-success or missing result', () => {
+  // Execute the exact gate shell condition; no fake scanner or acceptance claim.
+  const gate = 'test "$M46_PDF_DRY_RESULT" = success';
+  assert(fullMergeGate.includes('run: ' + gate));
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { M46_PDF_DRY_RESULT: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
+  // Existing required admission and exact revision checks still execute.
+  assert(fullMergeGate.includes(m46Gate.trimEnd()));
+  assert(fullMergeGate.includes('run: node scripts/ci/merge-gate.mjs'));
 });
 
 test('gate always runs, explicit required success and main groups are unique', () => {
   assert(
     full.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
     ),
   );
   assert(full.includes('run: test "$M46_RESULT" = success'));
@@ -509,7 +791,7 @@ test('FULL is cancellable while failed planning still requests full acceptance',
   assert(!job.includes('if: ${{ always() &&'));
   assert(
     full.includes(
-      'if: ${{ always() }}\n    needs: [plan, full, m46-admission]',
+      'if: ${{ always() }}\n    needs: [plan, full, m46-admission, m46-pdf-dry]',
     ),
   );
   assert(full.includes('run: test "$M46_RESULT" = success'));
