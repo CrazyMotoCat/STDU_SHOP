@@ -1,5 +1,7 @@
 'use client';
 import { useState } from 'react';
+import type { Check } from './contract';
+import type { Page } from './transport';
 import {
   head,
   engineeringReceipt,
@@ -7,6 +9,7 @@ import {
   stateNames,
   mayApprove,
   type Head,
+  type Line,
   type Command,
   type Approve,
 } from './engineering-contract';
@@ -19,12 +22,18 @@ export function Engineering({
   base,
   runId,
   freshPlanId,
+  headCheck = head,
+  lineCheck = line,
+  approvalLinesCheck,
 }: {
   base: string;
   runId: string;
   freshPlanId: string | null;
+  headCheck?: Check<Head>;
+  lineCheck?: Check<Line>;
+  approvalLinesCheck?: (p: Page<Line>) => boolean;
 }) {
-  const result = useOne(base + '/current', head);
+  const result = useOne(base + '/current', headCheck);
   return (
     <section
       className={css.panel}
@@ -40,6 +49,9 @@ export function Engineering({
               base={base}
               h={h}
               freshPlan={!!freshPlanId && h.currentPlanId === freshPlanId}
+              lineCheck={lineCheck}
+              approvalLinesCheck={approvalLinesCheck}
+              headCheck={headCheck}
             />
           ) : (
             <p role="alert">
@@ -93,10 +105,16 @@ function Current({
   base,
   h,
   freshPlan,
+  lineCheck,
+  approvalLinesCheck,
+  headCheck,
 }: {
   base: string;
   h: Head;
   freshPlan: boolean;
+  lineCheck: Check<Line>;
+  approvalLinesCheck?: (p: Page<Line>) => boolean;
+  headCheck: Check<Head>;
 }) {
   const w = useWork();
   const [reason, setReason] = useState('');
@@ -106,9 +124,17 @@ function Current({
     h.revisionId
       ? base + '/revisions/' + encodeURIComponent(h.revisionId) + '/lines'
       : null,
-    line,
+    lineCheck,
     'afterOrdinal',
   );
+  const verifiedLines =
+    !!lines.result?.ok &&
+    !!lines.result.data.data.length &&
+    (!approvalLinesCheck || approvalLinesCheck(lines.result.data));
+  const checkedReceipt =
+    (kind: Command['kind'] | 'APPROVE', pid: string): Check<Head> =>
+    (x: unknown): x is Head =>
+      engineeringReceipt(h, kind, pid, w.actorId)(x) && headCheck(x);
   const review = w.review && h.capabilities.review;
   const approve = w.approve && h.capabilities.approve;
   const canEdit =
@@ -128,7 +154,7 @@ function Current({
       if (
         !approve ||
         !agree ||
-        !mayApprove(h, !!lines.result?.ok && !!lines.result.data.data.length) ||
+        !mayApprove(h, verifiedLines) ||
         !h.revisionDigest
       )
         return;
@@ -141,7 +167,7 @@ function Current({
           reason: reasoned,
         } satisfies Approve,
         h.version,
-        engineeringReceipt(h, kind, pid, w.actorId),
+        checkedReceipt(kind, pid),
       );
       return;
     }
@@ -170,7 +196,7 @@ function Current({
       base + '/commands',
       cmd,
       h.version,
-      engineeringReceipt(h, cmd.kind, cmd.planId, w.actorId),
+      checkedReceipt(cmd.kind, cmd.planId),
     );
   }
   return (
@@ -283,12 +309,7 @@ function Current({
                 <input
                   data-testid="eng-approve-check"
                   type="checkbox"
-                  disabled={
-                    !mayApprove(
-                      h,
-                      !!lines.result?.ok && !!lines.result.data.data.length,
-                    )
-                  }
+                  disabled={!mayApprove(h, verifiedLines)}
                   checked={agree}
                   onChange={(e) => setAgree(e.target.checked)}
                 />
@@ -298,14 +319,7 @@ function Current({
               <button
                 type="button"
                 data-testid="eng-approve"
-                disabled={
-                  !agree ||
-                  !reasoned ||
-                  !mayApprove(
-                    h,
-                    !!lines.result?.ok && !!lines.result.data.data.length,
-                  )
-                }
+                disabled={!agree || !reasoned || !mayApprove(h, verifiedLines)}
                 onClick={() => transition('APPROVE')}
               >
                 Утвердить техническую часть вручную

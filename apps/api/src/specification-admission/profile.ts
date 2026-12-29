@@ -56,3 +56,13 @@ export function isolatedPdfExtraction(env = process.env) {
     )
   );
 }
+
+/** Dedicated 10 retained technical surface. No new processing authority. */
+export function isolatedPdfTechnical(env = process.env) {
+  return (
+    isolatedPdfExtraction(env) &&
+    env.M46_PDF_TECHNICAL === 'sealed-synthetic-v1' &&
+    env.M46_PDF_TECHNICAL_WORKFLOW_CONTROL === undefined &&
+    env.M46_PDF_TECHNICAL_PROOF_OWNER_URL === undefined
+  );
+}

@@ -1,5 +1,5 @@
 'use client';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
   group,
   planReceipt,
@@ -9,6 +9,8 @@ import {
   type Row,
   type Target,
   type Body,
+  type Check,
+  type Group,
 } from './contract';
 import {
   useWork,
@@ -24,17 +26,34 @@ import {
   dt,
 } from './ui';
 import css from './workbench.module.css';
+import { SpecError, type Page } from './transport';
 export function Matching({
   base,
   runId,
   result,
+  rowCheck = row,
+  groupCheck = group,
+  groupsPageCheck,
+  targetCheck,
+  planCheck,
 }: {
   base: string;
   runId: string;
   result: Result<Plan> | null;
+  rowCheck?: Check<Row>;
+  groupCheck?: Check<Group>;
+  groupsPageCheck?: (p: Page<Group>) => boolean;
+  targetCheck?: (row: Row) => Check<Target>;
+  planCheck?: Check<Plan>;
 }) {
   const w = useWork();
   const path = base + '/match-plans';
+  const receipt = (previous: number): Check<Plan> =>
+    planCheck
+      ? (x: unknown): x is Plan =>
+          planReceipt(runId, previous)(x) && planCheck(x)
+      : planReceipt(runId, previous);
+
   return (
     <section className={css.panel} aria-labelledby="spec-match-title">
       <h3 id="spec-match-title">3. Сопоставление и дубли</h3>
@@ -46,7 +65,7 @@ export function Matching({
               type="button"
               data-testid="spec-refresh-plan"
               disabled={w.locked}
-              onClick={() => w.post(path, {}, 0, planReceipt(runId, 0))}
+              onClick={() => w.post(path, {}, 0, receipt(0))}
             >
               Создать план сопоставления
             </button>
@@ -75,7 +94,7 @@ export function Matching({
                     data-testid="spec-refresh-plan"
                     disabled={w.locked}
                     onClick={() =>
-                      w.post(path, {}, p.version, planReceipt(runId, p.version))
+                      w.post(path, {}, p.version, receipt(p.version))
                     }
                   >
                     Пересобрать план по актуальным данным
@@ -84,6 +103,11 @@ export function Matching({
                 <Planned
                   base={path + '/' + encodeURIComponent(p.planId)}
                   plan={p}
+                  rowCheck={rowCheck}
+                  groupCheck={groupCheck}
+                  groupsPageCheck={groupsPageCheck}
+                  targetCheck={targetCheck}
+                  receipt={receipt}
                 />
               </>
             )
@@ -93,9 +117,29 @@ export function Matching({
     </section>
   );
 }
-function Planned({ base, plan: p }: { base: string; plan: Plan }) {
-  const rows = usePage(base + '/rows', row, 'afterOrdinal');
-  const groups = usePage(base + '/groups', group, 'after');
+function Planned({
+  base,
+  plan: p,
+  rowCheck,
+  groupCheck,
+  groupsPageCheck,
+  targetCheck,
+  receipt,
+}: {
+  base: string;
+  plan: Plan;
+  rowCheck: Check<Row>;
+  groupCheck: Check<Group>;
+  groupsPageCheck?: (p: Page<Group>) => boolean;
+  targetCheck?: (row: Row) => Check<Target>;
+  receipt: (previous: number) => Check<Plan>;
+}) {
+  const rows = usePage(base + '/rows', rowCheck, 'afterOrdinal');
+  const groups = usePage(base + '/groups', groupCheck, 'after');
+  const groupResult =
+    groups.result?.ok && groupsPageCheck && !groupsPageCheck(groups.result.data)
+      ? { ok: false as const, error: new SpecError(0, 'UNVERIFIED_RESPONSE') }
+      : groups.result;
   const w = useWork();
   const editable = w.review && p.isHead && !p.needsRefresh;
   return (
@@ -112,6 +156,8 @@ function Planned({ base, plan: p }: { base: string; plan: Plan }) {
                   base={base}
                   plan={p}
                   editable={editable}
+                  targetCheck={targetCheck}
+                  receipt={receipt}
                 />
               ))}
             </div>
@@ -120,7 +166,7 @@ function Planned({ base, plan: p }: { base: string; plan: Plan }) {
         )}
       </ResultView>
       <h4>Обратимые группы дублей</h4>
-      <ResultView value={groups.result}>
+      <ResultView value={groupResult}>
         {(pg) => (
           <>
             {pg.data.length === 0 && <p>Подтверждённых дублей нет.</p>}
@@ -173,7 +219,7 @@ function Planned({ base, plan: p }: { base: string; plan: Plan }) {
                           selected: !g.selected,
                         } satisfies Body<'selectSpecificationDuplicateGroup'>,
                         p.version,
-                        planReceipt(p.runId, p.version),
+                        receipt(p.version),
                       )
                     }
                   >
@@ -194,11 +240,15 @@ function MatchRow({
   plan: p,
   base,
   editable,
+  targetCheck,
+  receipt,
 }: {
   item: Row;
   plan: Plan;
   base: string;
   editable: boolean;
+  targetCheck?: (row: Row) => Check<Target>;
+  receipt: (previous: number) => Check<Plan>;
 }) {
   const w = useWork();
   const [expanded, expand] = useState(false);
@@ -207,9 +257,13 @@ function MatchRow({
   const [confirmed, confirm] = useState(false);
   const [unit, setUnit] = useState(false);
   const [reason, setReason] = useState('');
+  const candidateCheck = useMemo(
+    () => (targetCheck ? targetCheck(r) : target),
+    [targetCheck, r],
+  );
   const more = usePage(
     expanded ? base + '/rows/' + r.ref.ordinal + '/catalog-candidates' : null,
-    target,
+    candidateCheck,
     'after',
   );
   const candidates =
@@ -248,12 +302,7 @@ function MatchRow({
             modificationEvidence: null,
             confirmedUnitLiteral: null,
           };
-    w.post(
-      base + '/decisions',
-      body,
-      p.version,
-      planReceipt(p.runId, p.version),
-    );
+    w.post(base + '/decisions', body, p.version, receipt(p.version));
   };
   return (
     <article

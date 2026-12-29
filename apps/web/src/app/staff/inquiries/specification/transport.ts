@@ -32,6 +32,21 @@ export class SpecError extends Error {
   }
 }
 const invalid = () => new SpecError(0, 'UNVERIFIED_RESPONSE');
+const exactPdfEnvelope = (
+  path: string,
+  body: { data: unknown; meta: Record<string, unknown> },
+  paged: boolean,
+) => {
+  if (!path.includes('/pdf-extractions')) return;
+  if (
+    Object.keys(body).length !== 2 ||
+    Object.keys(body.meta).length !== (paged ? 2 : 1) ||
+    !Object.hasOwn(body.meta, 'requestId') ||
+    (paged && !Object.hasOwn(body.meta, 'nextCursor'))
+  )
+    throw invalid();
+};
+
 export type Page<T> = { data: T[]; next: string | null };
 export type Attempt<T> = Readonly<{
   path: string;
@@ -117,7 +132,7 @@ export class SpecTransport {
       !uuid(body.meta.requestId)
     )
       throw invalid();
-    return { data: body.data, meta: body.meta };
+    return body as { data: unknown; meta: Record<string, unknown> };
   }
   private async verifySession(signal: AbortSignal, write = false) {
     const before = this.session(signal);
@@ -149,7 +164,9 @@ export class SpecTransport {
   async get<T>(path: string, check: Check<T>, signal: AbortSignal): Promise<T> {
     let data: unknown;
     try {
-      ({ data } = await this.envelope(path, signal));
+      const body = await this.envelope(path, signal);
+      exactPdfEnvelope(path, body, false);
+      data = body.data;
     } catch (e) {
       if (e instanceof SpecError && e.status === 404)
         await this.verifySession(signal);
@@ -160,12 +177,35 @@ export class SpecTransport {
     if (!check(data)) throw invalid();
     return data;
   }
+  /** Preserve the complete original response for the profile-specific closed
+   * PDF envelope check. The same native fetch and current-session fence apply.
+   */
+  async getScopedEnvelope<T>(
+    path: string,
+    check: Check<T>,
+    signal: AbortSignal,
+  ): Promise<T> {
+    let body: unknown;
+    try {
+      body = await this.envelope(path, signal);
+    } catch (e) {
+      if (e instanceof SpecError && e.status === 404)
+        await this.verifySession(signal);
+      throw e;
+    }
+    await this.verifySession(signal);
+    this.session(signal);
+    if (!check(body)) throw invalid();
+    return body;
+  }
   async list<T>(
     path: string,
     check: Check<T>,
     signal: AbortSignal,
   ): Promise<Page<T>> {
-    const { data, meta } = await this.envelope(path, signal);
+    const body = await this.envelope(path, signal);
+    exactPdfEnvelope(path, body, true);
+    const { data, meta } = body;
     await this.verifySession(signal);
     this.session(signal);
     if (
@@ -193,15 +233,16 @@ export class SpecTransport {
       'Idempotency-Key': a.key,
     };
     if (a.version !== undefined) headers['If-Match'] = '"' + a.version + '"';
-    const { data } = await this.envelope(a.path, signal, {
+    const body = await this.envelope(a.path, signal, {
       method: 'POST',
       headers,
       body: a.body,
     });
     await this.verifySession(signal);
     this.session(signal);
-    if (!a.check(data)) throw invalid();
-    return data;
+    exactPdfEnvelope(a.path, body, false);
+    if (!a.check(body.data)) throw invalid();
+    return body.data;
   }
 }
 export const messageFor = (caught: unknown) =>
