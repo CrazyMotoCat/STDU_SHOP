@@ -17,6 +17,9 @@ import time
 import uuid
 from pathlib import Path
 
+from m46_public_final import run_public_acceptance
+from m46_restore import restore_acceptance
+
 ROOT = Path(__file__).resolve().parents[1]
 HEX_ID = re.compile(r"[0-9a-f]{64}")
 DOC = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
@@ -123,6 +126,7 @@ class Trial:
             "requires GitHub-hosted runner or explicitly selected disposable VM",
         )
         self.target = endpoint()
+        self.started_monotonic = time.monotonic()
         self.id = uuid.uuid4().hex
         self.project = "stdu-m46-" + self.id
         self.scratch = Path(
@@ -187,6 +191,14 @@ class Trial:
         self.networks = {}
         self.images = {}
         self.start_create = False
+        if type(self) is Trial:
+            revision = run(["git", "rev-parse", "HEAD"])
+            check(re.fullmatch(r"[a-f0-9]{40}", revision), "source commit unavailable")
+            check(
+                not run(["git", "status", "--porcelain", "--untracked-files=all"]),
+                "tracked source tree must be clean",
+            )
+            self.ledger["source_commit"] = revision
         self.save()
 
     def save(self):
@@ -263,6 +275,12 @@ class Trial:
         }
         mounts = {
             "m46-init": {
+                "/repo/scripts/m46-final-init.mjs": str(
+                    ROOT / "scripts/m46-final-init.mjs"
+                ),
+                "/repo/scripts/m46-public-fixture.mjs": str(
+                    ROOT / "scripts/m46-public-fixture.mjs"
+                ),
                 "/repo/scripts/m46-handoff-init.mjs": str(
                     ROOT / "scripts/m46-handoff-init.mjs"
                 ),
@@ -272,6 +290,9 @@ class Trial:
                 ),
             },
             "m46-api": {
+                "/app/m46-restore-storage.mjs": str(
+                    ROOT / "scripts/m46-restore-storage.mjs"
+                ),
                 "/app/m46-api-check.mjs": str(ROOT / "scripts/m46-api-check.mjs"),
                 "/app/m46-browser-relay.mjs": str(
                     ROOT / "scripts/m46-browser-relay.mjs"
@@ -288,6 +309,12 @@ class Trial:
                 if name in ("m46-init", "m46-api")
                 else "M46_HANDOFF_ISOLATED" not in env,
                 "handoff runtime flag escaped isolated API/init",
+            )
+            check(
+                env.get("M46_FINAL_ISOLATED") == "v1"
+                if name == "m46-init"
+                else "M46_FINAL_ISOLATED" not in env,
+                "final negative fixture flag escaped isolated initializer",
             )
             check(
                 not (
@@ -324,6 +351,7 @@ class Trial:
                     == [
                         "/tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777",
                         "/repo/apps/web/.next/standalone/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000",
+                        "/m46-dev:rw,noexec,nosuid,nodev,size=384m,uid=1000,gid=1000,mode=0700",
                     ],
                     "browser boundary or resource limits changed",
                 )
@@ -612,9 +640,9 @@ class Trial:
             timeout=timeout,
         )
 
-    def scan(self, expected):
+    def scan(self, expected, timeout=220):
         self.start("m46-worker")
-        self.finish("m46-worker", 220)
+        self.finish("m46-worker", timeout)
         # Containers may retain output from their earlier start. Read last line of
         # current worker, then check independently persisted actual DB facts.
         result = run(["docker", "logs", "--tail", "1", self.service("m46-worker")])
@@ -630,7 +658,7 @@ class Trial:
             ),
         )
 
-    def verify_scan(self, doc, fixture):
+    def verify_scan(self, doc, fixture, timeout=220):
         check(DOC.fullmatch(doc), "expected internal source ID")
         verified = run(
             [
@@ -648,7 +676,7 @@ class Trial:
         check(
             verified == "FIXTURE_PROFILE_VERIFIED", "missing independent scoped proof"
         )
-        self.scan("CLEAN")
+        self.scan("CLEAN", timeout=timeout)
         ok = self.sql(
             f"""SELECT count(*) FROM m46.qualified_source q
                 JOIN public.inquiry_source_document_scan_job j ON j.id=q.job_id
@@ -1499,6 +1527,12 @@ class Trial:
             and host.get("NanoCpus") == 2_000_000_000
             and host.get("ShmSize") == 1024**3
             and host.get("PidsLimit") == 192
+            and host.get("Tmpfs")
+            == {
+                "/tmp": "rw,noexec,nosuid,nodev,size=512m,mode=1777",
+                "/repo/apps/web/.next/standalone/apps/web/.next/cache": "rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000",
+                "/m46-dev": "rw,noexec,nosuid,nodev,size=384m,uid=1000,gid=1000,mode=0700",
+            }
             and host.get("NetworkMode") == net
             and set(actual["NetworkSettings"]["Networks"]) == {net}
             and all(m["Type"] == "tmpfs" for m in actual.get("Mounts", [])),
@@ -1597,7 +1631,6 @@ class Trial:
         result = json.loads(result_lines[0])
         self.engineering_acceptance(fixture, result)
         self.handoff_acceptance(fixture, result)
-        self.mark("browser-done")
 
     def test(self):
         self.start("m46-postgres", "m46-redis", "m46-signatures", "m46-parser")
@@ -1669,11 +1702,24 @@ class Trial:
             "invalid browser fixture identity",
         )
         self.run_browser(fixture)
+        # Keep all old engineering/handoff assertions separate from the final
+        # new guest chain. Existing readiness and private API relay stay live.
+        proof = run_public_acceptance(self)
+        expired = self.wait_marker("restore-expired-grant")
+        check(DOC.fullmatch(expired), "invalid known expired grant")
+        proof["expiredGrantId"] = expired
+        self.mark("browser-done")
         self.wait_marker("await-readiness-loss", timeout=155)
         self.assert_target()
         run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)
         time.sleep(11)
         self.mark("readiness-lost")
+        self.wait_marker("restore-quiesced", timeout=60)
+        proof["activeCookie"] = self.wait_marker("restore-active-cookie")
+        # Paired snapshot before the independent DB-only proof (which creates
+        # a deliberately quarantined control record with no original file).
+        restore_acceptance(self, proof)
+        self.mark("restore-done")
         self.finish("m46-api", 25)
         # Check committed outcomes independently of in-process assertions.
         rows = set(
@@ -1712,6 +1758,8 @@ class Trial:
         self.observed(
             "separate PostgreSQL role/ACL, blocked-lock session expiry, immutable negative audit and revocation tests"
         )
+        self.ledger["result"] = "PASS_M46_ISOLATED_FINAL"
+        self.save()
 
     def clean(self):
         self.assert_target()
@@ -1786,6 +1834,10 @@ class Trial:
         self.ledger["residual"] = residual
         self.ledger["cleanup"] = "BLOCKED" if residual else "CONFIRMED"
         self.ledger["finished"] = real_time()
+        if type(self) is Trial:
+            self.ledger["elapsed_seconds"] = max(
+                1, int(time.monotonic() - self.started_monotonic)
+            )
         self.ledger["retained"] = (
             "shared base images/build cache; signature-only scratch bind left to disposable VM; ledger retained (no original files)"
         )
@@ -1826,11 +1878,26 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Error, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+    except (
+        Error,
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+    ) as exc:
         # TimeoutExpired includes its full argv, which may contain secrets.
         print(
             "M46 acceptance failed: "
-            + (str(exc) if isinstance(exc, Error) else type(exc).__name__),
+            + (
+                str(exc)
+                if isinstance(exc, Error)
+                or (
+                    isinstance(exc, RuntimeError)
+                    and re.fullmatch(r"M46 restore: [A-Za-z0-9_. /-]{1,160}", str(exc))
+                )
+                else type(exc).__name__
+            ),
             file=sys.stderr,
         )
         sys.exit(1)

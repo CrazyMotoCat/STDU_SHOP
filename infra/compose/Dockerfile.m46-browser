@@ -18,5 +18,7 @@ COPY packages/content-client packages/content-client
 COPY packages/staff-client packages/staff-client
 RUN pnpm --filter @stdu/web build && cp -a apps/web/.next/static apps/web/.next/standalone/apps/web/.next/ && cp -a apps/web/public apps/web/.next/standalone/apps/web/
 COPY scripts/m46-browser-check.mjs scripts/m46-browser-relay.mjs scripts/m46-synthetic.mjs scripts/
+COPY scripts/m46-public-final-check.mjs scripts/m46-public-fixture.mjs scripts/m46-public-dev-stage.mjs scripts/
+RUN mkdir -p /m46-dev && chown node:node /m46-dev && chmod 0700 /m46-dev
 USER node
 CMD ["sleep", "infinity"]
