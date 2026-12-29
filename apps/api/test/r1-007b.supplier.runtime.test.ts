@@ -3144,4 +3144,235 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
     expect(all.map((item) => item.id)).toContain(cny.id);
     expect(all.map((item) => item.id)).toContain(usd.id);
   });
+
+  it('M3 comparison browser: exact product filter and currency ordering use the real supplier offer list', async () => {
+    const { categoryId, brandId } = await makeCategoryAndBrand();
+    const tag = randomUUID().slice(0, 8);
+    const suffix = `CMP-${tag}`;
+    const product = await makeProduct(categoryId, brandId, suffix);
+    const other = await makeProduct(categoryId, brandId, `${suffix}-OTHER`);
+
+    // Each synthetic offer belongs to a distinct supplier and a manually
+    // confirmed product. The exact product filter isolates this fixture from
+    // the offers created by the other tests in this disposable database.
+    async function linkedOffer(
+      target: Product,
+      partNumber: string,
+      label: string,
+      currency: string,
+      price: string,
+    ) {
+      const name = `M3 Comparison TEST ${tag} ${label}`;
+      const supplier = await makeSupplier(name);
+      const offer = await makeOffer(
+        supplier.id,
+        brandId,
+        partNumber,
+        price,
+        currency,
+      );
+      const proposed = await propose(offer, target);
+      expect(proposed.status, JSON.stringify(proposed.body)).toBe(201);
+      const proposal = payload(proposed);
+      expect(proposal.state).toBe('PENDING');
+      const approved = await actor.agent.write(
+        'POST',
+        `/v1/staff/supplier-match-proposals/${String(proposal.id)}/decision`,
+        {
+          decision: 'APPROVE',
+          expectedVersion: 1,
+          expectedOfferVersion: offer.version,
+          expectedProductVersion: target.version,
+          expectedCurrentMatchProposalId: null,
+          reasonCode: 'IDENTITY_CONFIRMED',
+        },
+      );
+      expect(approved.status, JSON.stringify(approved.body)).toBe(200);
+      return { id: offer.id, name, currency, price, productId: target.id };
+    }
+
+    const cny = await linkedOffer(product, `NW-${suffix}`, 'CNY', 'CNY', '100');
+    const rubBig = await linkedOffer(
+      product,
+      `NW-${suffix}`,
+      'RUB BIG',
+      'RUB',
+      '10.25',
+    );
+    const rubSmall = await linkedOffer(
+      product,
+      `NW-${suffix}`,
+      'RUB SMALL',
+      'RUB',
+      '2',
+    );
+    const usd = await linkedOffer(product, `NW-${suffix}`, 'USD', 'USD', '1');
+    const control = await linkedOffer(
+      other,
+      `NW-${suffix}-OTHER`,
+      'OTHER',
+      'CNY',
+      '0.5',
+    );
+    const asc = [cny, rubSmall, rubBig, usd];
+    const desc = [cny, rubBig, rubSmall, usd];
+    const { context, page } = await openStaffBrowserPage();
+
+    try {
+      await page.setViewportSize({ width: 1280, height: 850 });
+      await browserLogin(page, actor.email, actor.password);
+      await page.goto(`${origin}/staff/suppliers/offers`);
+      const comparison = page.getByRole('region', {
+        name: 'Сравнение предложений',
+        exact: true,
+      });
+      const open = page.getByRole('button', {
+        name: 'Сравнение предложений',
+        exact: true,
+      });
+      const productInput = comparison.getByLabel(
+        'Точный ID товара (необязательно)',
+        { exact: true },
+      );
+      const applyFilter = comparison.getByRole('button', {
+        name: 'Применить',
+        exact: true,
+      });
+      const sort = comparison.getByRole('combobox', {
+        name: 'Цены в группе',
+        exact: true,
+      });
+
+      async function readComparison(
+        action: () => Promise<unknown>,
+        direction: 'ASC' | 'DESC',
+        catalogProductId: string | null,
+      ) {
+        const [response] = await Promise.all([
+          page.waitForResponse((response) => {
+            const url = new URL(response.url());
+            return (
+              response.request().method() === 'GET' &&
+              url.pathname === '/staff-api/v1/staff/supplier-offers' &&
+              url.searchParams.get('sortBy') === 'purchaseCost' &&
+              url.searchParams.get('sortDirection') === direction &&
+              url.searchParams.get('catalogProductId') === catalogProductId &&
+              !url.searchParams.has('cursor')
+            );
+          }),
+          action(),
+        ]);
+        expect(response.status()).toBe(200);
+        const body = record(await response.json());
+        expect(Array.isArray(body.data)).toBe(true);
+        return body.data as JsonRecord[];
+      }
+
+      async function checkExact(
+        rows: JsonRecord[],
+        expected: typeof asc,
+        currencies: string[],
+      ) {
+        expect(
+          rows.map((row) => [
+            row.id,
+            row.catalogProductId,
+            record(row.currentRevision).currency,
+            record(row.currentRevision).purchaseCost,
+          ]),
+        ).toEqual(
+          expected.map((offer) => [
+            offer.id,
+            offer.productId,
+            offer.currency,
+            offer.price,
+          ]),
+        );
+        await expect
+          .poll(
+            () =>
+              comparison
+                .getByRole('rowheader')
+                .locator('strong')
+                .allTextContents(),
+            { timeout: 20_000 },
+          )
+          .toEqual(expected.map((offer) => offer.name));
+        expect(
+          await comparison.getByRole('heading', { level: 3 }).allTextContents(),
+        ).toEqual(currencies);
+        for (const offer of expected) {
+          const row = comparison
+            .getByRole('row')
+            .filter({ hasText: offer.name });
+          await row
+            .getByText(`${offer.price} ${offer.currency}`, { exact: true })
+            .waitFor();
+          expect(await row.innerText()).toContain(offer.productId);
+        }
+      }
+
+      const mutations: string[] = [];
+      page.on('request', (request) => {
+        if (
+          new URL(request.url()).pathname.startsWith(
+            '/staff-api/v1/staff/supplier',
+          ) &&
+          !['GET', 'HEAD'].includes(request.method())
+        ) {
+          mutations.push(request.method());
+        }
+      });
+      await readComparison(() => open.click(), 'ASC', null);
+      await productInput.fill(product.id);
+      await checkExact(
+        await readComparison(() => applyFilter.click(), 'ASC', product.id),
+        asc,
+        ['CNY', 'RUB', 'USD'],
+      );
+      await checkExact(
+        await readComparison(
+          () => sort.selectOption('DESC'),
+          'DESC',
+          product.id,
+        ),
+        desc,
+        ['CNY', 'RUB', 'USD'],
+      );
+      await productInput.fill(other.id);
+      await checkExact(
+        await readComparison(() => applyFilter.click(), 'DESC', other.id),
+        [control],
+        ['CNY'],
+      );
+
+      await productInput.fill('');
+      const reset = await readComparison(
+        () => applyFilter.click(),
+        'DESC',
+        null,
+      );
+      // The unfiltered first page includes data from earlier tests. The
+      // observed server rows, not their assumed global count, are our oracle.
+      expect(reset.length).toBeGreaterThan(1);
+      expect(reset.some((row) => row.catalogProductId !== other.id)).toBe(true);
+      await expect
+        .poll(
+          () =>
+            comparison
+              .getByRole('rowheader')
+              .locator('strong')
+              .allTextContents(),
+          { timeout: 20_000 },
+        )
+        .toEqual(reset.map((row) => String(row.supplierName)));
+      expect(mutations).toEqual([]);
+    } finally {
+      await context.close();
+    }
+
+    console.log(
+      'PASS M3-COMPARE real HTTPS staff browser → Nest → PostgreSQL: exact product filter/reset and independent currency group ASC/DESC order verified.',
+    );
+  }, 120_000);
 });
