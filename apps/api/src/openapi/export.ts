@@ -30,6 +30,8 @@ import { StaffInquiriesController } from '../inquiries/inquiries.controller.js';
 import { SupplierIngestionController } from '../supplier-ingestion/supplier-ingestion.controller.js';
 import { STAFF_OPERATION_CONTRACT_NOTES } from './operation-notes.js';
 import { STAFF_OPENAPI_ROOT_EXTENSIONS } from './root-extensions.js';
+import { StaffSpecificationsController } from '../specifications/specifications.controller.js';
+import { SPEC_SCHEMAS } from '../specifications/specifications.openapi.js';
 
 const headers = {
   requestId: {
@@ -88,6 +90,13 @@ function inventoryRoutes(
     StaffController,
   ],
   expectedCount = 23,
+  contractNotes: Record<
+    string,
+    {
+      invariants: readonly string[];
+      errorsBeforeObjectLookup: readonly string[];
+    }
+  > = STAFF_OPERATION_CONTRACT_NOTES,
 ) {
   const registered: {
     path: string;
@@ -154,10 +163,7 @@ function inventoryRoutes(
       operation['x-permission'] = policy.permission;
       operation['x-csrf'] = policy.csrf;
       operation['x-audit'] = policy.audit;
-      const notes =
-        STAFF_OPERATION_CONTRACT_NOTES[
-          operation.operationId as keyof typeof STAFF_OPERATION_CONTRACT_NOTES
-        ];
+      const notes = contractNotes[operation.operationId];
       if (!notes)
         throw new Error(
           `Missing route invariants for ${operation.operationId}.`,
@@ -283,6 +289,7 @@ function finalizeDocument(document: OpenAPIObject) {
       path.startsWith('/v1/staff/catalog') ||
       path.startsWith('/v1/staff/supplier') ||
       path.startsWith('/v1/staff/inquiries') ||
+      path.startsWith('/v1/staff/specifications/') ||
       path.startsWith('/v1/staff/ingestion') ||
       path === '/v1/staff/content' ||
       path.startsWith('/v1/staff/content/')
@@ -340,10 +347,10 @@ function finalizeDocument(document: OpenAPIObject) {
   return document;
 }
 
-async function createNestOpenApiDocument() {
+async function createNestOpenApiDocument(initialize = true) {
   const app = await NestFactory.create(AppModule, { logger: false });
   try {
-    await app.init();
+    if (initialize) await app.init();
     const config = new DocumentBuilder()
       .setTitle('STDU R1-002 Staff API')
       .setVersion('1.0.0')
@@ -589,6 +596,176 @@ export async function createInquiryRuntimeOpenApi() {
   document.servers = [{ url: '/' }, { url: 'http://127.0.0.1:3001' }];
   retainReferencedSchemas(document);
   for (const schema of Object.values(document.components?.schemas ?? []))
+    normalizeSchema(schema);
+  return document;
+}
+
+/** Separate isolation-only version. Existing staff and inquiry frozen exports
+ * retain their exact prior path inventories even when an isolated app is used. */
+export async function createSpecificationRuntimeOpenApi() {
+  // Export route metadata only; do not start private scanner or any DB-dependent module hooks.
+  const document = await createNestOpenApiDocument(false);
+  for (const path of Object.keys(document.paths))
+    if (!path.startsWith('/v1/staff/specifications/'))
+      delete document.paths[path];
+  const common =
+    'Current authenticated staff, scoped inquiry, bounded isolated data; no original bytes, approval or M5.';
+  const notes: Record<
+    string,
+    { invariants: string[]; errorsBeforeObjectLookup: string[] }
+  > = {};
+  for (const path of Object.values(document.paths))
+    for (const op of Object.values(path)) {
+      if (
+        !op ||
+        typeof op !== 'object' ||
+        !('operationId' in op) ||
+        typeof op.operationId !== 'string'
+      )
+        continue;
+      const mutate =
+        String(op.operationId).startsWith('start') ||
+        String(op.operationId).startsWith('cancel') ||
+        String(op.operationId).startsWith('refresh') ||
+        String(op.operationId).startsWith('decide') ||
+        String(op.operationId).startsWith('select');
+      notes[op.operationId] = {
+        invariants: [
+          common,
+          mutate
+            ? 'Explicit scoped command, UUID idempotency key and applicable current aggregate version. Matching selects no functional substitute or approval.'
+            : 'Current read permission with actual inquiry scope. Immutable historical results and no-store responses.',
+        ],
+        errorsBeforeObjectLookup: [
+          'AUTH_REQUIRED',
+          'PASSWORD_CHANGE_REQUIRED',
+          'FORBIDDEN',
+          ...(mutate
+            ? ['ORIGIN_FORBIDDEN', 'CSRF_INVALID', 'VALIDATION_ERROR']
+            : []),
+        ],
+      };
+    }
+  inventoryRoutes(document, [StaffSpecificationsController], 13, notes);
+  document.info = {
+    title: 'STDU isolated R1-011–012 specification processing and matching API',
+    version: '1.0.0',
+    description:
+      'Additive M4.6.3 synthetic isolation only. No production routes, original download, approval or M5.',
+  };
+  document.servers = [
+    {
+      url: 'http://127.0.0.1:3001',
+      description: 'Explicitly isolated development/test profile only.',
+    },
+  ];
+  document.openapi = '3.0.3';
+  document.components ??= {};
+  document.components.schemas = {
+    ...SPEC_SCHEMAS,
+    SpecError: {
+      type: 'object',
+      additionalProperties: false,
+      required: ['code', 'message', 'requestId'],
+      properties: {
+        code: { type: 'string' },
+        message: { type: 'string' },
+        requestId: { type: 'string', format: 'uuid' },
+        fields: {
+          type: 'array',
+          items: {
+            type: 'object',
+            additionalProperties: false,
+            required: ['field', 'code'],
+            properties: { field: { type: 'string' }, code: { type: 'string' } },
+          },
+        },
+      },
+    },
+  };
+  document.components.securitySchemes = {
+    staffCookie: {
+      type: 'apiKey',
+      in: 'cookie',
+      name: '__Host-stdu_staff',
+      description:
+        'Existing authorized staff session; explicit development cookie profile is used in the isolated fixture.',
+    },
+  };
+  for (const [pathName, path] of Object.entries(document.paths))
+    for (const op of Object.values(path)) {
+      if (!op || typeof op !== 'object' || !('responses' in op)) continue;
+      const operation = op as {
+        responses: Record<string, unknown>;
+        parameters?: Record<string, unknown>[];
+        operationId?: string;
+      };
+      // Swagger's dynamic string @Param metadata is not inferred automatically.
+      // Derive every declared path template from the actual guarded route and
+      // attach the exact parameter schema of its strict runtime validator.
+      const existing = (operation.parameters ?? []).filter(
+        (p) => p.in !== 'path',
+      );
+      operation.parameters = [
+        ...existing,
+        ...[...pathName.matchAll(/\{([A-Za-z0-9_]+)\}/g)].map(([, name]) => ({
+          in: 'path',
+          name,
+          required: true,
+          schema:
+            name === 'ordinal'
+              ? { type: 'integer', minimum: 1, maximum: 2048 }
+              : name === 'groupId'
+                ? { type: 'string', pattern: '^[a-f0-9]{64}$' }
+                : { type: 'string', format: 'uuid' },
+        })),
+      ];
+      const ok = operation.responses['200'] as {
+        headers?: Record<string, unknown>;
+      };
+      if (ok) {
+        ok.headers = {
+          'X-Request-Id': headers.requestId,
+          'Cache-Control': headers.cache,
+        };
+        if (
+          operation.operationId?.includes('MatchPlan') ||
+          [
+            'decideSpecificationMatch',
+            'selectSpecificationDuplicateGroup',
+          ].includes(operation.operationId ?? '')
+        )
+          ok.headers.ETag = { schema: { type: 'string' } };
+      }
+      for (const code of [
+        '400',
+        '401',
+        '403',
+        '404',
+        '409',
+        '413',
+        '415',
+        '429',
+        '500',
+        '503',
+      ])
+        operation.responses[code] = {
+          description:
+            'Stable scoped error; no private content or credentials.',
+          headers: {
+            'X-Request-Id': headers.requestId,
+            'Cache-Control': headers.cache,
+            ...(code === '429' ? { 'Retry-After': headers.retry } : {}),
+          },
+          content: {
+            'application/json': {
+              schema: { $ref: '#/components/schemas/SpecError' },
+            },
+          },
+        };
+    }
+  retainReferencedSchemas(document);
+  for (const schema of Object.values(document.components.schemas))
     normalizeSchema(schema);
   return document;
 }

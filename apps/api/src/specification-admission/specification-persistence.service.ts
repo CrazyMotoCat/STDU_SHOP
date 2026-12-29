@@ -76,15 +76,34 @@ export class SpecificationPersistenceService {
     actor: StaffPrincipal,
     requestId: string,
     signal: AbortSignal,
+    expectedInquiryVersion?: number,
   ): Promise<ExtractionRunReceipt> {
     this.checkEnvironment();
     if (signal.aborted) throw new StaffError('INVALID_STATE_TRANSITION');
-    const [row] = await this.dbResult(
-      () => this.db.$queryRaw<{ start: StartRun | null }[]>`
-      SELECT m46.start_extraction(${actor.id}::uuid,${actor.sessionId}::uuid,${actor.authVersion}::integer,
-      ${inquiryId}::uuid,${documentId}::uuid,${requestId}::uuid) AS start`,
+    const [row] = await this.dbResult(() =>
+      expectedInquiryVersion === undefined
+        ? this.db.$queryRaw<{ start: StartRun | null }[]>`
+        SELECT m46.start_extraction(${actor.id}::uuid,${actor.sessionId}::uuid,${actor.authVersion}::integer,
+        ${inquiryId}::uuid,${documentId}::uuid,${requestId}::uuid) AS start`
+        : this.db.$transaction(
+            async (tx) => {
+              await tx.$executeRaw`SET LOCAL lock_timeout='1700ms'`;
+              await tx.$executeRaw`SET LOCAL statement_timeout='5000ms'`;
+              return tx.$queryRaw<
+                { start: StartRun | { error: string } | null }[]
+              >`
+        SELECT m46.start_extraction_command(${actor.id}::uuid,${actor.sessionId}::uuid,${actor.authVersion}::integer,
+        ${inquiryId}::uuid,${documentId}::uuid,${requestId}::uuid,${expectedInquiryVersion}::integer) AS start`;
+            },
+            { maxWait: 3000, timeout: 9000 },
+          ),
     );
-    const start = row?.start;
+    const value = row?.start;
+    if (value && 'error' in value)
+      throw new StaffError(
+        value.error === 'VERSION_CONFLICT' ? 'VERSION_CONFLICT' : 'NOT_FOUND',
+      );
+    const start = value;
     if (!start) throw new StaffError('NOT_FOUND');
     if (!start.created) {
       const current = await this.inspect(inquiryId, start.runId, actor);

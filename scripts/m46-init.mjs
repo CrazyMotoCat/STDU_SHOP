@@ -14,6 +14,9 @@ import {
   unsupportedCsv,
   warningCsv,
   readDeniedEmail,
+  catalogAdminEmail,
+  specReaderEmail,
+  assignedReaderEmail,
 } from './m46-synthetic.mjs';
 
 const root = process.cwd();
@@ -62,6 +65,7 @@ try {
     '01-local-scanner.sql',
     '02-admission.sql',
     '03-specification-persistence.sql',
+    '04-specification-api-match.sql',
   ]) {
     await client.query(
       await readFile(resolve(api, 'prisma/m46-isolated', file), 'utf8'),
@@ -100,6 +104,7 @@ try {
     'inquiries.transition',
     'specifications.process',
     'specifications.read',
+    'specifications.review',
   ];
   const role = randomUUID();
   await client.query(
@@ -129,10 +134,59 @@ try {
     ).rowCount,
     readDeniedPermissions.length,
   );
+  // Catalogue identities must be created/edited/reviewed via real HTTP by an
+  // independent synthetic catalogue operator, never directly published by SQL.
+  const extraRoles = [];
+  for (const [code, email, codes] of [
+    [
+      'm46-catalog-admin',
+      catalogAdminEmail,
+      [
+        'catalog.references.read',
+        'catalog.categories.write',
+        'catalog.brands.write',
+        'catalog.products.read',
+        'catalog.products.write',
+        'catalog.products.submit',
+        'catalog.products.publish',
+      ],
+    ],
+    [
+      'm46-spec-reader',
+      specReaderEmail,
+      ['inquiries.read_all', 'inquiries.documents.read', 'specifications.read'],
+    ],
+    [
+      'm46-assigned-reader',
+      assignedReaderEmail,
+      [
+        'inquiries.read_assigned',
+        'inquiries.documents.read',
+        'specifications.read',
+      ],
+    ],
+  ]) {
+    const id = randomUUID();
+    await client.query(
+      "INSERT INTO role(id,code,name,state) VALUES($1,$2,'M46 synthetic scoped role','ACTIVE')",
+      [id, code],
+    );
+    assert.equal(
+      (
+        await client.query(
+          'INSERT INTO role_permission(role_id,permission_id) SELECT $1,id FROM permission WHERE code=ANY($2::text[])',
+          [id, codes],
+        )
+      ).rowCount,
+      codes.length,
+    );
+    extraRoles.push([randomUUID(), email, id]);
+  }
   for (const [id, email, assignedRole] of [
     [engineerId, engineerEmail, role],
     [randomUUID(), otherEmail, role],
     [randomUUID(), readDeniedEmail, readDeniedRole],
+    ...extraRoles,
   ]) {
     const ph = await new IdentityCrypto().hashPassword(
       process.env.M46_ENGINEER_PASSWORD,
