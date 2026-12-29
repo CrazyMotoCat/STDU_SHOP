@@ -4,6 +4,7 @@ import { InquiriesModule } from '../inquiries/inquiries.module.js';
 import {
   isolatedM46,
   isolatedPdfExtraction,
+  isolatedPdfTechnical,
   isolatedTechnicalHandoff,
 } from '../specification-admission/profile.js';
 import { StaffSpecificationsController } from './specifications.controller.js';
@@ -15,6 +16,15 @@ import { SpecificationsService } from './specifications.service.js';
 import { StaffPdfExtractionsController } from './pdf-extractions.controller.js';
 import { PdfExtractionsService } from './pdf-extractions.service.js';
 
+import { StaffPdfTechnicalMatchingController } from './pdf-technical-matching.controller.js';
+import { PdfTechnicalMatchingService } from './pdf-technical-matching.service.js';
+
+import { StaffPdfTechnicalEngineeringController } from './pdf-technical-engineering.controller.js';
+import { PdfTechnicalEngineeringService } from './pdf-technical-engineering.service.js';
+
+import { StaffPdfTechnicalHandoffController } from './pdf-technical-handoff.controller.js';
+import { PdfTechnicalHandoffService } from './pdf-technical-handoff.service.js';
+
 @Module({
   imports: [IdentityModule, InquiriesModule],
   controllers: isolatedM46()
@@ -22,6 +32,13 @@ import { PdfExtractionsService } from './pdf-extractions.service.js';
         StaffSpecificationsController,
         StaffEngineeringController,
         ...(isolatedPdfExtraction() ? [StaffPdfExtractionsController] : []),
+        ...(isolatedPdfTechnical()
+          ? [
+              StaffPdfTechnicalMatchingController,
+              StaffPdfTechnicalEngineeringController,
+              StaffPdfTechnicalHandoffController,
+            ]
+          : []),
         ...(isolatedTechnicalHandoff()
           ? [StaffTechnicalHandoffController]
           : []),
@@ -32,6 +49,9 @@ import { PdfExtractionsService } from './pdf-extractions.service.js';
     PdfExtractionsService,
     EngineeringService,
     TechnicalHandoffService,
+    PdfTechnicalMatchingService,
+    PdfTechnicalEngineeringService,
+    PdfTechnicalHandoffService,
   ],
 })
 export class SpecificationsModule {}

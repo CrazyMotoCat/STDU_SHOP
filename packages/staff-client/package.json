@@ -14,6 +14,9 @@
     "./pdf-specification-schema": {
       "types": "./src/pdf-specification-schema.d.ts"
     },
+    "./pdf-technical-schema": {
+      "types": "./src/pdf-technical-schema.d.ts"
+    },
     "./schema": "./src/schema.d.ts"
   },
   "scripts": {

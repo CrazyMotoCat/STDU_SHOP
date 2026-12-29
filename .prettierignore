@@ -25,3 +25,4 @@ packages/catalog-client/src/document-schema.d.ts
 
 # Generated additive isolated R1-013 OpenAPI snapshot
 docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json
+packages/staff-client/src/pdf-technical-schema.d.ts

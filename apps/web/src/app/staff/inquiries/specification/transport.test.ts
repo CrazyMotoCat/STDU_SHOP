@@ -373,3 +373,48 @@ describe('manual approval display boundary', () => {
     expect(head({ ...h, capabilities: { approve: true } })).toBe(false);
   });
 });
+
+describe('sealed PDF complete envelope transport', () => {
+  const path = '/v1/staff/specifications/inquiries/' + a + '/pdf-extractions';
+  const exact = (
+    x: unknown,
+  ): x is { data: string; meta: { requestId: string } } => {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return false;
+    const r = x as Record<string, unknown>;
+    return (
+      Object.keys(r).length === 2 &&
+      r.data === 'row' &&
+      !!r.meta &&
+      typeof r.meta === 'object' &&
+      Object.keys(r.meta).length === 1 &&
+      (r.meta as { requestId: unknown }).requestId === a
+    );
+  };
+  it('validates original outer response rather than sanitized projection', async () => {
+    for (const body of [
+      { data: 'row', meta: { requestId: a }, unknown: true },
+      { data: 'row', meta: { requestId: a, unknown: true } },
+    ]) {
+      const { http } = harness(() => Response.json(body));
+      await expect(
+        http.getScopedEnvelope(path, exact, signal()),
+      ).rejects.toMatchObject({ code: 'UNVERIFIED_RESPONSE' });
+      await expect(http.get(path, str, signal())).rejects.toMatchObject({
+        code: 'UNVERIFIED_RESPONSE',
+      });
+      await expect(http.list(path, str, signal())).rejects.toMatchObject({
+        code: 'UNVERIFIED_RESPONSE',
+      });
+
+      await expect(
+        http.post(attempt(path, {}, 0, str), signal()),
+      ).rejects.toMatchObject({ code: 'UNVERIFIED_RESPONSE' });
+    }
+    const { http } = harness(() => ok('row'));
+    expect(await http.getScopedEnvelope(path, exact, signal())).toEqual({
+      data: 'row',
+      meta: { requestId: a },
+    });
+    expect(await http.post(attempt(path, {}, 0, str), signal())).toBe('row');
+  });
+});

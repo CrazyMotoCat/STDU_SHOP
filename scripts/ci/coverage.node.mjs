@@ -316,6 +316,8 @@ const m46Needs = lines(
   '        m46-pdf-positive-controlled,',
   '        m46-pdf-extraction,',
   '        m46-pdf-extraction-controlled,',
+  '        m46-pdf-technical,',
+  '        m46-pdf-technical-controlled,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -438,6 +440,14 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_EXTRACTION_CONTROLLED_RESULT: ${{ needs.m46-pdf-extraction-controlled.result }}',
   '        run: test "$M46_PDF_EXTRACTION_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF retained technical workflow',
+  '        env:',
+  '          M46_PDF_TECHNICAL_RESULT: ${{ needs.m46-pdf-technical.result }}',
+  '        run: test "$M46_PDF_TECHNICAL_RESULT" = success',
+  '      - name: Require separate controlled retained PDF proof',
+  '        env:',
+  '          M46_PDF_TECHNICAL_CONTROLLED_RESULT: ${{ needs.m46-pdf-technical-controlled.result }}',
+  '        run: test "$M46_PDF_TECHNICAL_CONTROLLED_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -879,6 +889,133 @@ test('PDF extraction requires genuine fenced parser and separate controlled DB o
     ]) {
       assert.throws(() =>
         assertPdfExtractionCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    }
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = state === undefined ? {} : { [variable]: state };
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
+  }
+});
+
+const pdfTechnicalTrial = (mode, name, timeout, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${timeout}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-technical-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-technical-owned-run.py --${mode}`,
+    `          python3 -B scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const pdfTechnicalGenuineTrial = pdfTechnicalTrial(
+  'genuine',
+  'M4.6 sealed PDF-TEXT-1 real retained technical workflow and physical handoff',
+  75,
+  'Real sealed PDF extraction, retained manual engineering, browser and technical-only handoff',
+);
+const pdfTechnicalControlledTrial = pdfTechnicalTrial(
+  'controlled',
+  'M4.6 sealed PDF retained technical controlled contract (separate fresh isolated PostgreSQL)',
+  40,
+  'Controlled retained proof, disjoint role and immutable source drift regressions',
+);
+function assertPdfTechnicalCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-technical:\n',
+      '\n  m46-pdf-technical-controlled:',
+    ),
+    pdfTechnicalGenuineTrial,
+  );
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-technical-controlled:\n',
+      '\n  m46-pdf-extraction:',
+    ),
+    pdfTechnicalControlledTrial,
+  );
+  assertPdfExtractionCoverage(source);
+}
+test('PDF technical requires genuine retained browser workflow and separate controlled DB on the exact candidate', () => {
+  assertPdfTechnicalCoverage(full);
+  for (const [mode, job] of [
+    ['genuine', pdfTechnicalGenuineTrial],
+    ['controlled', pdfTechnicalControlledTrial],
+  ]) {
+    for (const [before, after] of [
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      [
+        'if: $' +
+          "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+        'if: false',
+      ],
+      [
+        `scripts/m46-pdf-technical-owned-run.py --${mode}`,
+        `scripts/m46-pdf-technical-owned-run.py --${mode} || true`,
+      ],
+      [`scripts/m46-pdf-technical-owned-run.py --${mode}`, 'echo skipped'],
+      [
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        'echo skipped',
+      ],
+      [
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA" || true`,
+      ],
+    ]) {
+      assert.throws(() =>
+        assertPdfTechnicalCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+    }
+  }
+  for (const [job, variable] of [
+    ['m46-pdf-technical', 'M46_PDF_TECHNICAL_RESULT'],
+    ['m46-pdf-technical-controlled', 'M46_PDF_TECHNICAL_CONTROLLED_RESULT'],
+  ]) {
+    const needs = m46Needs;
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [needs, needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ]) {
+      assert.throws(() =>
+        assertPdfTechnicalCoverage(
           replaceOnce(
             full,
             fullMergeGate,

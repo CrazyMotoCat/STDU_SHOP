@@ -49,6 +49,6 @@ test('exact new profile contract cannot weaken scope, provenance, existing CSV g
   const pkg = JSON.parse(readFileSync('package.json', 'utf8'));
   assert.equal(
     pkg.scripts['specification:contract:check'],
-    'node scripts/specification-contract-check.mjs && node scripts/pdf-extraction-contract-check.mjs',
+    'node scripts/specification-contract-check.mjs && node scripts/pdf-extraction-contract-check.mjs && node scripts/pdf-technical-contract-check.mjs',
   );
 });
