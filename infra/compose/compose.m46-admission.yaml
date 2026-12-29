@@ -78,6 +78,7 @@ services:
       m46-db: {}
       m46-stream: { aliases: [m46-api-stream] }
       m46-cache: {}
+      m46-parse: {}
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
       - /data/files:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
@@ -90,6 +91,8 @@ services:
       SESSION_HMAC_KEY: ${M46_SESSION_KEY:?}
       RATE_LIMIT_KEY: ${M46_RATE_KEY:?}
       STAFF_DATABASE_URL: postgresql://stdu_runtime:${M46_APP_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PARSER_TOKEN: ${M46_PARSER_TOKEN:?}
+      M46_PARSER_URL: http://m46-parser:8000
       M46_PROCESSOR_DATABASE_URL: postgresql://stdu_m46_processor_test:${M46_PROCESSOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
       REDIS_URL: redis://default:${M46_REDIS_PASSWORD:?}@m46-redis:6379/0
       M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
@@ -99,6 +102,43 @@ services:
     volumes:
       - ${M46_REPO_ROOT:?}/scripts/m46-api-check.mjs:/app/m46-api-check.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/app/m46-synthetic.mjs:ro
+  m46-parser:
+    <<: *service
+    image: ${M46_PARSER_IMAGE:?}
+    platform: linux/amd64
+    # Dedicated private endpoint, not the public ingestion app.
+    command:
+      [
+        .venv/bin/uvicorn,
+        ingestion.m46_worker:app,
+        --host,
+        0.0.0.0,
+        --port,
+        '8000',
+        --workers,
+        '1',
+        --no-access-log,
+      ]
+    environment:
+      <<: *isolated
+      M46_PARSER_TOKEN: ${M46_PARSER_TOKEN:?}
+      PYTHONDONTWRITEBYTECODE: '1'
+    networks: [m46-parse]
+    tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777']
+    mem_limit: 768m
+    cpus: 1.0
+    pids_limit: 64
+    healthcheck:
+      test:
+        [
+          CMD,
+          python,
+          -c,
+          'import socket; socket.create_connection(("127.0.0.1",8000),1).close()',
+        ]
+      interval: 2s
+      timeout: 3s
+      retries: 20
   m46-worker:
     <<: *service
     image: ${M46_API_IMAGE:?}
@@ -125,3 +165,4 @@ networks:
   m46-db: { internal: true, labels: *labels }
   m46-stream: { internal: true, labels: *labels }
   m46-cache: { internal: true, labels: *labels }
+  m46-parse: { internal: true, labels: *labels }

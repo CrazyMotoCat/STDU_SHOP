@@ -1,0 +1,20 @@
+# M4.6 isolated synthetic parser only; normal ingestion image stays unchanged.
+FROM ghcr.io/astral-sh/uv:0.13.3 AS uv
+FROM python:3.14.3-slim-bookworm
+COPY --from=uv /uv /usr/local/bin/uv
+ENV PYTHONUNBUFFERED=1 UV_PYTHON_DOWNLOADS=never PYTHONDONTWRITEBYTECODE=1
+WORKDIR /app
+# Debian signed bookworm package list, amd64, verified exact dependency bytes.
+RUN apt-get update \
+    && apt-get download libseccomp2=2.5.4-1+deb12u1 \
+    && echo '108fe67957ca7cf9ba51d801118a1b37d404bea7b6e365025cd00779e9eca38d  libseccomp2_2.5.4-1+deb12u1_amd64.deb' | sha256sum --check \
+    && dpkg -i libseccomp2_2.5.4-1+deb12u1_amd64.deb \
+    && rm -f libseccomp2_2.5.4-1+deb12u1_amd64.deb \
+    && rm -rf /var/lib/apt/lists/*
+COPY services/ingestion/pyproject.toml services/ingestion/uv.lock ./
+RUN uv sync --frozen --no-dev --no-install-project
+COPY services/ingestion/src ./src
+RUN uv sync --frozen --no-dev && useradd --create-home --uid 10001 app
+USER app
+EXPOSE 8000
+CMD [".venv/bin/uvicorn", "ingestion.m46_worker:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "1", "--no-access-log"]

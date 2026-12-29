@@ -288,7 +288,7 @@ const m46Trial = lines(
   '        with:',
   '          ref: ${{ github.sha }}',
   '          persist-credentials: false',
-  '      - name: Exercise guest upload, real ClamD and restricted original processing',
+  '      - name: Exercise guest upload, real ClamD, private parser and persisted candidates',
   '        run: python3 -B scripts/m46-owned-run.py',
 ).trimEnd();
 const m46Gate = lines(

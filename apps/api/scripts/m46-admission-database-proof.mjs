@@ -6,6 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Client } from 'pg';
 import argon2 from 'argon2';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { proveExtractionPersistenceDenials } from './m46-persistence-database-proof.mjs';
 import { PrismaClient } from '../dist/generated/prisma/client.js';
 import {
   activeUploadReservations,
@@ -93,7 +94,7 @@ try {
     [staff, role],
   );
   await owner.query(
-    "insert into role_permission(role_id,permission_id) select $1,id from permission where code in ('specifications.process','inquiries.documents.read','inquiries.read_assigned')",
+    "insert into role_permission(role_id,permission_id) select $1,id from permission where code in ('specifications.process','specifications.read','inquiries.documents.read','inquiries.read_assigned')",
     [role],
   );
   await owner.query(
@@ -392,6 +393,13 @@ try {
       [auditReq],
     ),
   );
+  await proveExtractionPersistenceDenials(owner, {
+    staff,
+    session,
+    inquiry,
+    doc,
+    grant,
+  });
   console.log(
     'PASS M4.6 real PostgreSQL: least privilege, quarantine/absent-proof denial, metadata privacy, immutable audit, observed session-expiry lock race and revocation. No positive scan simulated.',
   );
