@@ -610,6 +610,33 @@ describe.skipIf(
     await ownerPg?.end();
   });
 
+  it('reconnects the shared Redis client after its socket closes', async () => {
+    const client = app.get<Redis>(REDIS);
+    await expect.poll(() => client.ping(), { timeout: 5000 }).toBe('PONG');
+    const before = await client.call('CLIENT', 'ID');
+    const interruption = new Promise((resolve) =>
+      client.once('close', resolve),
+    );
+    const pending = client.blpop(`stdu:reconnect-proof:${randomUUID()}`, 10);
+    const rejected = expect(pending).rejects.toThrow();
+    client.disconnect(true);
+    await interruption;
+    await rejected;
+    const rateLimit = app.get(RateLimitService);
+    await expect(
+      rateLimit.preauthChallenge({
+        requestId: randomUUID(),
+        socket: { remoteAddress: `reconnect-${randomUUID()}` },
+      } as unknown as StaffRequest),
+    ).rejects.toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE' });
+    await expect.poll(() => client.ping(), { timeout: 8000 }).toBe('PONG');
+    expect(await client.call('CLIENT', 'ID')).not.toBe(before);
+
+    const caller = new StaffAgent();
+    caller.baseUrl = apiUrl;
+    expect(await caller.csrf()).toBeTypeOf('string');
+  });
+
   it('T-15/T-16/T-17: R1-002 API remains compatible with additive catalog and supplier schemas and preserves migration fixtures', async () => {
     const models = await ownerPg.query(
       `SELECT count(*)::int AS count FROM pg_tables WHERE schemaname='public' AND tablename=ANY($1::text[])`,

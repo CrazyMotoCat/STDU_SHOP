@@ -30,7 +30,10 @@ export class RedisConnection implements OnModuleDestroy {
       commandTimeout: 2000,
       maxRetriesPerRequest: 0,
       enableOfflineQueue: false,
-      retryStrategy: () => null,
+      autoResendUnfulfilledCommands: false,
+      // Reconnect the transport, while each pending or offline request fails
+      // closed without replaying a potentially executed write.
+      retryStrategy: (attempt) => Math.min(attempt * 250, 2000),
     });
     this.client.on('error', () => {});
   }
