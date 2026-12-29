@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import styles from './workspace.module.css';
 import { InquiryCommentAttempts } from './comment-attempts';
+import SpecificationWorkbench from './specification/workbench';
+import { canWorkOn } from './specification/ui';
 
 type Json = Record<string, unknown>;
 type Permission =
@@ -15,7 +17,10 @@ type Permission =
   | 'inquiries.transition'
   | 'inquiries.comment'
   | 'inquiries.documents.read'
-  | 'inquiries.documents.download';
+  | 'specifications.read'
+  | 'specifications.process'
+  | 'specifications.review'
+  | 'specifications.approve';
 type Inquiry = {
   id: string;
   publicReference: string;
@@ -132,6 +137,8 @@ export default function InquiryWorkspace({
   const csrf = useRef('');
   const epoch = useRef(0);
   const nextCursorRef = useRef('');
+  const detailRequest = useRef(0);
+  const sessionToken = useCallback(() => csrf.current, []);
   const commentAttempts = useRef(new InquiryCommentAttempts());
   const [profile, setProfile] = useState<Json | null>(null);
   const [permissions, setPermissions] = useState<Permission[]>([]);
@@ -228,6 +235,17 @@ export default function InquiryWorkspace({
     setDocuments([]);
   }, []);
 
+  const expireSpecificationSession = useCallback(
+    (expiredToken: string) => {
+      // A tardy request from a discarded workspace must not log out a newer session.
+      if (csrf.current !== expiredToken) return;
+      clearSession();
+      setNotice('');
+      setError('Сеанс или права изменились. Войдите снова.');
+    },
+    [clearSession],
+  );
+
   const loadQueue = useCallback(
     async (append = false) => {
       const params = new URLSearchParams({ limit: '50' });
@@ -248,6 +266,8 @@ export default function InquiryWorkspace({
 
   const loadDetail = useCallback(async () => {
     if (!inquiryId) return;
+    const expectedEpoch = epoch.current;
+    const sequence = ++detailRequest.current;
     setDetailErrors([]);
     const jobs: Array<[string, Promise<unknown>]> = [
       ['Заявка', request(`/v1/staff/inquiries/${inquiryId}`)],
@@ -264,11 +284,17 @@ export default function InquiryWorkspace({
         request(`/v1/staff/inquiries/${inquiryId}/documents`),
       ]);
     const settled = await Promise.allSettled(jobs.map(([, job]) => job));
+    if (expectedEpoch !== epoch.current || sequence !== detailRequest.current)
+      return;
     const failures: string[] = [];
     for (let index = 0; index < settled.length; index++) {
       const result = settled[index]!;
       const name = jobs[index]![0];
       if (result.status === 'rejected') {
+        if (name === 'Заявка') setInquiry(null);
+        if (name === 'Вложения') setDocuments([]);
+        if (name === 'История') setEvents([]);
+        if (name === 'Комментарии') setComments([]);
         failures.push(
           `${name}: ${result.reason instanceof Error ? result.reason.message : 'ошибка запроса'}`,
         );
@@ -600,32 +626,6 @@ export default function InquiryWorkspace({
     }
   }
 
-  async function download(document: DocumentRow) {
-    if (!inquiry) return;
-    try {
-      const response = await fetch(
-        apiUrl(
-          `/v1/staff/inquiries/${inquiry.id}/documents/${document.id}/download`,
-        ),
-        { credentials: 'include', cache: 'no-store' },
-      );
-      if (!response.ok) {
-        const body = await response.json().catch(() => ({}));
-        throw new Error(message(body, `HTTP ${response.status}`));
-      }
-      const url = URL.createObjectURL(await response.blob());
-      const anchor = window.document.createElement('a');
-      anchor.href = url;
-      anchor.download = document.originalFilename;
-      anchor.click();
-      URL.revokeObjectURL(url);
-    } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Не удалось скачать файл.',
-      );
-    }
-  }
-
   if (!authenticated)
     return (
       <main className={styles.authShell}>
@@ -906,7 +906,9 @@ export default function InquiryWorkspace({
           onDue={setDue}
           onTransition={transition}
           onComment={addComment}
-          onDownload={download}
+          sessionToken={sessionToken}
+          endSpecificationSession={expireSpecificationSession}
+          reloadInquiry={loadDetail}
         />
       )}
     </main>
@@ -932,7 +934,9 @@ function DetailWorkspace({
   onDue,
   onTransition,
   onComment,
-  onDownload,
+  sessionToken,
+  endSpecificationSession,
+  reloadInquiry,
 }: {
   inquiry: Inquiry | null;
   events: EventRow[];
@@ -952,7 +956,9 @@ function DetailWorkspace({
   onDue: (event: React.FormEvent<HTMLFormElement>) => void;
   onTransition: (toStatus: string, reason: string) => void;
   onComment: (event: React.FormEvent<HTMLFormElement>) => void;
-  onDownload: (document: DocumentRow) => void;
+  sessionToken: () => string;
+  endSpecificationSession: (expiredToken: string) => void;
+  reloadInquiry: () => Promise<void>;
 }) {
   if (!inquiry)
     return (
@@ -1213,15 +1219,6 @@ function DetailWorkspace({
                         {document.securityState}
                       </span>
                     </div>
-                    {document.securityState === 'CLEAN' &&
-                      permissions.includes('inquiries.documents.download') && (
-                        <button
-                          className={styles.secondaryButton}
-                          onClick={() => onDownload(document)}
-                        >
-                          Скачать
-                        </button>
-                      )}
                   </li>
                 ))}
               </ul>
@@ -1229,12 +1226,54 @@ function DetailWorkspace({
               <p className={styles.muted}>Вложений нет.</p>
             )}
             <p className={styles.muted}>
-              Без подтверждённого сканера файлы остаются в карантине и
-              недоступны для скачивания.
+              Доступны сведения о файлах. Оригиналы в рабочем пространстве не
+              выдаются.
             </p>
           </section>
         )}
       </aside>
+      {process.env.NEXT_PUBLIC_M46_SPECIFICATIONS === 'v1' &&
+        permissions.includes('specifications.read') &&
+        permissions.includes('inquiries.documents.read') &&
+        userId && (
+          <SpecificationWorkbench
+            key={[
+              inquiry.id,
+              inquiry.version,
+              userId,
+              permissions.join(','),
+            ].join(':')}
+            inquiryId={inquiry.id}
+            inquiryVersion={inquiry.version}
+            actorId={userId}
+            documents={documents}
+            process={
+              canWorkOn(
+                inquiry.assignedEngineerUserId,
+                userId,
+                inquiry.status,
+              ) && permissions.includes('specifications.process')
+            }
+            review={
+              canWorkOn(
+                inquiry.assignedEngineerUserId,
+                userId,
+                inquiry.status,
+              ) && permissions.includes('specifications.review')
+            }
+            approve={
+              canWorkOn(
+                inquiry.assignedEngineerUserId,
+                userId,
+                inquiry.status,
+              ) && permissions.includes('specifications.approve')
+            }
+            apiUrl={apiUrl}
+            token={sessionToken}
+            endSession={endSpecificationSession}
+            reloadInquiry={reloadInquiry}
+          />
+        )}
       {errors.length > 0 && (
         <section className={styles.card}>
           <h2>Часть разделов недоступна</h2>

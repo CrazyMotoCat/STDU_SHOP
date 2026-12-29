@@ -1,0 +1,22 @@
+FROM node:24.19.0-bookworm-slim
+WORKDIR /repo
+RUN npm install --global pnpm@11.25.0
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY apps/api/package.json apps/api/package.json
+COPY apps/web/package.json apps/web/package.json
+COPY packages/catalog-client/package.json packages/catalog-client/package.json
+COPY packages/content-client/package.json packages/content-client/package.json
+COPY packages/staff-client/package.json packages/staff-client/package.json
+RUN --mount=type=cache,id=stdu-pnpm,target=/root/.local/share/pnpm/store pnpm install --frozen-lockfile
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
+RUN pnpm exec playwright install --with-deps chromium
+ENV NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_M46_SPECIFICATIONS=v1 NEXT_PUBLIC_API_BASE_URL=http://127.0.0.1:3001
+COPY tsconfig.base.json ./
+COPY apps/web apps/web
+COPY packages/catalog-client packages/catalog-client
+COPY packages/content-client packages/content-client
+COPY packages/staff-client packages/staff-client
+RUN pnpm --filter @stdu/web build && cp -a apps/web/.next/static apps/web/.next/standalone/apps/web/.next/ && cp -a apps/web/public apps/web/.next/standalone/apps/web/
+COPY scripts/m46-browser-check.mjs scripts/m46-browser-relay.mjs scripts/m46-synthetic.mjs scripts/
+USER node
+CMD ["sleep", "infinity"]

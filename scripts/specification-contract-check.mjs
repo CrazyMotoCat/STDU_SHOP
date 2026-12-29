@@ -4,11 +4,74 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadLocalEnv, root, run } from './lib.mjs';
 
-const contract = 'docs/contracts/R1-011-012-specifications.openapi.json';
+const priorContract = 'docs/contracts/R1-011-012-specifications.openapi.json';
+const contract =
+  'docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json';
 const generated = '.local/contracts/generated-specification.openapi.json';
 const client = 'packages/staff-client/src/specification-schema.d.ts';
 const base = '/v1/staff/specifications/inquiries/{inquiryId}';
 const routes = [
+  [
+    'get',
+    '/extractions/{runId}/engineering/current',
+    'getSpecificationEngineeringCurrent',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/revisions',
+    'listSpecificationEngineeringRevisions',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/revisions/{revisionId}',
+    'getSpecificationEngineeringRevision',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/revisions/{revisionId}/lines',
+    'listSpecificationEngineeringLines',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/compare',
+    'compareSpecificationEngineeringRevisions',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/discussions',
+    'listSpecificationEngineeringDiscussions',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/events',
+    'listSpecificationEngineeringEvents',
+    'specifications.read',
+  ],
+  [
+    'get',
+    '/extractions/{runId}/engineering/catalog-targets/{productId}',
+    'getSpecificationEngineeringCatalogTarget',
+    'specifications.review',
+  ],
+  [
+    'post',
+    '/extractions/{runId}/engineering/commands',
+    'commandSpecificationEngineering',
+    'specifications.review',
+  ],
+  [
+    'post',
+    '/extractions/{runId}/engineering/approve',
+    'approveSpecificationEngineering',
+    'specifications.approve',
+  ],
+
   [
     'post',
     '/documents/{documentId}/extractions',
@@ -89,7 +152,20 @@ const routes = [
   ],
 ];
 export function assertSpecificationContract(document) {
-  assert.equal(document.info.version, '1.0.0');
+  assert.equal(document.info.version, '1.1.0');
+  const prior = JSON.parse(readFileSync(resolve(root, priorContract), 'utf8'));
+  for (const [path, operation] of Object.entries(prior.paths))
+    assert.deepEqual(
+      document.paths[path],
+      operation,
+      'Earlier 1.0.0 operation changed: ' + path,
+    );
+  for (const [name, schema] of Object.entries(prior.components.schemas))
+    assert.deepEqual(
+      document.components.schemas[name],
+      schema,
+      'Earlier 1.0.0 schema changed: ' + name,
+    );
   const actual = Object.entries(document.paths).flatMap(([path, ops]) =>
     Object.keys(ops).map((method) => method + ' ' + path),
   );
@@ -148,6 +224,16 @@ export function assertSpecificationContract(document) {
   assert.equal(schemas.SpecGroup.properties.quantityDecimal.maxLength, 193);
   assert.ok(schemas.SpecPlan.properties.needsRefresh);
   assert.ok(schemas.SpecPlan.properties.isHead);
+  assert.equal(schemas.SpecEngineeringRevise.properties.changes.maxItems, 8);
+  assert.equal(
+    schemas.SpecTechnicalLine.properties.quantityDecimal.maxLength,
+    193,
+  );
+  assert.ok(schemas.SpecEngineeringHead.properties.needsRefresh);
+  assert.ok(schemas.SpecEngineeringHead.properties.approval.nullable);
+  assert.ok(
+    schemas.SpecEngineeringHead.properties.capabilities.properties.approve,
+  );
   for (const schema of ['SpecRun', 'SpecMatchRow', 'SpecPlan', 'SpecGroup']) {
     const keys = Object.keys(schemas[schema].properties);
     for (const forbidden of [
@@ -196,7 +282,7 @@ async function main() {
     '--check',
   ]);
   console.log(
-    'PASS isolated specification API: exact 13 guarded operations, path params, DTOs and reproducible client.',
+    'PASS isolated specification API: exact 23 guarded operations, path params, DTOs and reproducible client.',
   );
 }
 if (process.argv[1] === fileURLToPath(import.meta.url))

@@ -21,3 +21,6 @@ packages/catalog-client/src/document-schema.d.ts
 **/.pytest_cache/
 **/.mypy_cache/
 **/.ruff_cache/
+
+# Generated additive isolated R1-013 OpenAPI snapshot
+docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json

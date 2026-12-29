@@ -279,17 +279,17 @@ test('FULL runs the isolated R1-009B CREATE acceptance suite', () => {
 });
 
 const m46Trial = lines(
-  '    name: M4.6 real isolated document admission',
+  '    name: M4.6 real isolated engineering workflow',
   '    needs: plan',
   "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
   '    runs-on: ubuntu-24.04',
-  '    timeout-minutes: 30',
+  '    timeout-minutes: 40',
   '    steps:',
   '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
   '        with:',
   '          ref: ${{ github.sha }}',
   '          persist-credentials: false',
-  '      - name: Exercise guest upload, real ClamD, private parser and persisted candidates',
+  '      - name: Exercise guest upload, real ClamD, private parser and engineering browser',
   '        run: python3 -B scripts/m46-owned-run.py',
 ).trimEnd();
 const m46Gate = lines(

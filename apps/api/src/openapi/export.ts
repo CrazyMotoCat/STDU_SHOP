@@ -30,6 +30,7 @@ import { StaffInquiriesController } from '../inquiries/inquiries.controller.js';
 import { SupplierIngestionController } from '../supplier-ingestion/supplier-ingestion.controller.js';
 import { STAFF_OPERATION_CONTRACT_NOTES } from './operation-notes.js';
 import { STAFF_OPENAPI_ROOT_EXTENSIONS } from './root-extensions.js';
+import { StaffEngineeringController } from '../specifications/engineering.controller.js';
 import { StaffSpecificationsController } from '../specifications/specifications.controller.js';
 import { SPEC_SCHEMAS } from '../specifications/specifications.openapi.js';
 
@@ -628,12 +629,18 @@ export async function createSpecificationRuntimeOpenApi() {
         String(op.operationId).startsWith('cancel') ||
         String(op.operationId).startsWith('refresh') ||
         String(op.operationId).startsWith('decide') ||
-        String(op.operationId).startsWith('select');
+        String(op.operationId).startsWith('select') ||
+        String(op.operationId).startsWith('command') ||
+        String(op.operationId).startsWith('approve');
       notes[op.operationId] = {
         invariants: [
-          common,
+          String(op.operationId).includes('Engineering')
+            ? 'Current scoped isolated engineering review; no original bytes, automatic approval, or M5.'
+            : common,
           mutate
-            ? 'Explicit scoped command, UUID idempotency key and applicable current aggregate version. Matching selects no functional substitute or approval.'
+            ? String(op.operationId).includes('Engineering')
+              ? 'Explicit scoped command, UUID idempotency key and current head sequence. Approval requires assigned engineer with exact current permission and revision; substitutions only explicit.'
+              : 'Explicit scoped command, UUID idempotency key and applicable current aggregate version. Matching selects no functional substitute or approval.'
             : 'Current read permission with actual inquiry scope. Immutable historical results and no-store responses.',
         ],
         errorsBeforeObjectLookup: [
@@ -646,12 +653,18 @@ export async function createSpecificationRuntimeOpenApi() {
         ],
       };
     }
-  inventoryRoutes(document, [StaffSpecificationsController], 13, notes);
+  inventoryRoutes(
+    document,
+    [StaffSpecificationsController, StaffEngineeringController],
+    23,
+    notes,
+  );
   document.info = {
-    title: 'STDU isolated R1-011–012 specification processing and matching API',
-    version: '1.0.0',
+    title:
+      'STDU isolated R1-011–013 specification processing, matching and engineering API',
+    version: '1.1.0',
     description:
-      'Additive M4.6.3 synthetic isolation only. No production routes, original download, approval or M5.',
+      'Additive M4.6.4 synthetic isolation only. Explicit engineering review, no production routes, original download or M5.',
   };
   document.servers = [
     {
@@ -730,6 +743,12 @@ export async function createSpecificationRuntimeOpenApi() {
         };
         if (
           operation.operationId?.includes('MatchPlan') ||
+          [
+            'getSpecificationEngineeringCurrent',
+            'getSpecificationEngineeringRevision',
+            'commandSpecificationEngineering',
+            'approveSpecificationEngineering',
+          ].includes(operation.operationId ?? '') ||
           [
             'decideSpecificationMatch',
             'selectSpecificationDuplicateGroup',
