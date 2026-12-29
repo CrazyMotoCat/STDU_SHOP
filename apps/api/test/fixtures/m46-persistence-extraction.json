@@ -1,0 +1,1254 @@
+[
+  {
+    "name": "positive",
+    "text": "sku,quantity,unit\nMX17,1.125,pcs\nMX17,2.25,pcs\n",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "c1ca850f50bcf3f016a450d743ebe2b6817f4eac7175364231b8cb35f17acbb1",
+        "size_bytes": 47,
+        "format": "CSV"
+      },
+      "status": "CANDIDATES_ONLY",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "sku,quantity,unit\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "quantity",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "unit",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "MX17,1.125,pcs\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "1.125",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX17",
+            "unit": "pcs",
+            "quantity_decimal": "1.125",
+            "notes": null
+          },
+          "mapping_confidence": "EXPLICIT_COLUMNS",
+          "warnings": []
+        },
+        {
+          "ordinal": 3,
+          "coordinate": {
+            "row_start": 3,
+            "row_end": 3,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "MX17,2.25,pcs\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "2.25",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX17",
+            "unit": "pcs",
+            "quantity_decimal": "2.25",
+            "notes": null
+          },
+          "mapping_confidence": "EXPLICIT_COLUMNS",
+          "warnings": []
+        }
+      ],
+      "warnings": [],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "warning",
+    "text": "sku,quantity,unit\nMX19,not-a-number,pcs\n",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "7c99c9b3c0af4563cf2aede4a91c1d128863ac4b672fe20d85bafcafd0f6cdd2",
+        "size_bytes": 40,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "sku,quantity,unit\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "quantity",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "unit",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "MX19,not-a-number,pcs\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX19",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "not-a-number",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX19",
+            "unit": "pcs",
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["QUANTITY_NOT_EXACT_DECIMAL", "QUANTITY_MISSING"]
+        }
+      ],
+      "warnings": ["ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "decimal",
+    "text": "part number,qty,uom,note\r\nR17,001.2300e+1,pcs,Raw note\r\nR18,0.00e+1,pcs,Zero\r\nR19,1e-100,pcs,Scale\r\nR20,1e101,pcs,Invalid",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "c4789ca02c9c680d6a1e4604ac3647affde61cca5c9766b2699d59c93cf84d69",
+        "size_bytes": 121,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "part number,qty,uom,note\r\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "part number",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "qty",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "uom",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "note",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "R17,001.2300e+1,pcs,Raw note\r\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "R17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "001.2300e+1",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "Raw note",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "R17",
+            "unit": "pcs",
+            "quantity_decimal": "12.300",
+            "notes": "Raw note"
+          },
+          "mapping_confidence": "EXPLICIT_COLUMNS",
+          "warnings": []
+        },
+        {
+          "ordinal": 3,
+          "coordinate": {
+            "row_start": 3,
+            "row_end": 3,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "R18,0.00e+1,pcs,Zero\r\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "R18",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "0.00e+1",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "Zero",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "R18",
+            "unit": "pcs",
+            "quantity_decimal": "0.0",
+            "notes": "Zero"
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["NON_POSITIVE_QUANTITY"]
+        },
+        {
+          "ordinal": 4,
+          "coordinate": {
+            "row_start": 4,
+            "row_end": 4,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "R19,1e-100,pcs,Scale\r\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "R19",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "1e-100",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "Scale",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "R19",
+            "unit": "pcs",
+            "quantity_decimal": "0.0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000001",
+            "notes": "Scale"
+          },
+          "mapping_confidence": "EXPLICIT_COLUMNS",
+          "warnings": []
+        },
+        {
+          "ordinal": 5,
+          "coordinate": {
+            "row_start": 5,
+            "row_end": 5,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "R20,1e101,pcs,Invalid",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "R20",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "1e101",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "Invalid",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "R20",
+            "unit": "pcs",
+            "quantity_decimal": null,
+            "notes": "Invalid"
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["QUANTITY_NOT_EXACT_DECIMAL", "QUANTITY_MISSING"]
+        }
+      ],
+      "warnings": ["ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "aliases",
+    "text": "title,sku,quantity,unit,remark,unknown\nMotor,MX17,2,pcs,Test,Keep",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "797c38ba8b03467f89a403ecf1eef3b7e3c4b2e18caca75be2b540bdade028e2",
+        "size_bytes": 65,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "title,sku,quantity,unit,remark,unknown\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "title",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "quantity",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "unit",
+              "kind": "TEXT"
+            },
+            {
+              "column": 5,
+              "coordinate": "field:5",
+              "value": "remark",
+              "kind": "TEXT"
+            },
+            {
+              "column": 6,
+              "coordinate": "field:6",
+              "value": "unknown",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": ["UNMAPPED_HEADER_COLUMNS"]
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [],
+          "original_text": "Motor,MX17,2,pcs,Test,Keep",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "Motor",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "2",
+              "kind": "TEXT"
+            },
+            {
+              "column": 4,
+              "coordinate": "field:4",
+              "value": "pcs",
+              "kind": "TEXT"
+            },
+            {
+              "column": 5,
+              "coordinate": "field:5",
+              "value": "Test",
+              "kind": "TEXT"
+            },
+            {
+              "column": 6,
+              "coordinate": "field:6",
+              "value": "Keep",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": "Motor",
+            "sku": "MX17",
+            "unit": "pcs",
+            "quantity_decimal": "2",
+            "notes": "Test"
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["UNMAPPED_SOURCE_CELLS"]
+        }
+      ],
+      "warnings": ["ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "ambiguous",
+    "text": "sku,part number,unit\nMX17,MX18,pcs\n",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "a5496e75b895abb50b23eb5c5a969c31aa397dfa6d848e47e3ac11ecb8c356bc",
+        "size_bytes": 35,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "sku,part number,unit\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "part number",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "unit",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": ["AMBIGUOUS_HEADER"]
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "UNCLASSIFIED",
+          "hierarchy": [],
+          "original_text": "MX17,MX18,pcs\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "MX18",
+              "kind": "TEXT"
+            },
+            {
+              "column": 3,
+              "coordinate": "field:3",
+              "value": "pcs",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "UNMAPPED",
+          "warnings": ["NO_EXPLICIT_HEADER"]
+        }
+      ],
+      "warnings": ["NO_MAPPED_DATA_ROWS", "ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "sections",
+    "text": "sku,quantity\nsection,Panel\nMX17,1.125\nsubsection,Branch\nMX17,2.25\n",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "feebe9b22163e86439be885287d58f57d20faf6bef1b0ba4255b234eb6f0e5d0",
+        "size_bytes": 66,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "sku,quantity\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "quantity",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "SECTION",
+          "hierarchy": [
+            {
+              "level": "SECTION",
+              "label": "Panel",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "section,Panel\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "section",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "Panel",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 3,
+          "coordinate": {
+            "row_start": 3,
+            "row_end": 3,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [
+            {
+              "level": "SECTION",
+              "label": "Panel",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "MX17,1.125\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "1.125",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX17",
+            "unit": null,
+            "quantity_decimal": "1.125",
+            "notes": null
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["UNIT_MISSING"]
+        },
+        {
+          "ordinal": 4,
+          "coordinate": {
+            "row_start": 4,
+            "row_end": 4,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "SUBSECTION",
+          "hierarchy": [
+            {
+              "level": "SECTION",
+              "label": "Panel",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            },
+            {
+              "level": "SUBSECTION",
+              "label": "Branch",
+              "coordinate": {
+                "row_start": 4,
+                "row_end": 4,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "subsection,Branch\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "subsection",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "Branch",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 5,
+          "coordinate": {
+            "row_start": 5,
+            "row_end": 5,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [
+            {
+              "level": "SECTION",
+              "label": "Panel",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            },
+            {
+              "level": "SUBSECTION",
+              "label": "Branch",
+              "coordinate": {
+                "row_start": 4,
+                "row_end": 4,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "MX17,2.25\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "2.25",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX17",
+            "unit": null,
+            "quantity_decimal": "2.25",
+            "notes": null
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["UNIT_MISSING"]
+        }
+      ],
+      "warnings": ["ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "noheader",
+    "text": "unknown,another\nMX17,2",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "4b61ddd22f8ba97a120501c550c76eb31f1918139409c8606c5912219c217ea0",
+        "size_bytes": 22,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "UNCLASSIFIED",
+          "hierarchy": [],
+          "original_text": "unknown,another\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "unknown",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "another",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "UNMAPPED",
+          "warnings": ["NO_EXPLICIT_HEADER"]
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "UNCLASSIFIED",
+          "hierarchy": [],
+          "original_text": "MX17,2",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "2",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "UNMAPPED",
+          "warnings": ["NO_EXPLICIT_HEADER"]
+        }
+      ],
+      "warnings": ["NO_MAPPED_DATA_ROWS", "ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  },
+  {
+    "name": "subsection",
+    "text": "sku,quantity\nsubsection,Orphan\nMX17,2",
+    "extraction": {
+      "contract_version": "R1-011-synthetic-candidates-draft.1",
+      "parser_version": "specification-extraction/0.1.0",
+      "original": {
+        "sha256": "3754aa8667abf42a89fdd0be21f1ad98d6496c4a43d28543b9ea39b8c508dcaf",
+        "size_bytes": 37,
+        "format": "CSV"
+      },
+      "status": "NEEDS_MANUAL_REVIEW",
+      "candidates": [
+        {
+          "ordinal": 1,
+          "coordinate": {
+            "row_start": 1,
+            "row_end": 1,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "HEADER",
+          "hierarchy": [],
+          "original_text": "sku,quantity\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "sku",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "quantity",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": []
+        },
+        {
+          "ordinal": 2,
+          "coordinate": {
+            "row_start": 2,
+            "row_end": 2,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "SUBSECTION",
+          "hierarchy": [
+            {
+              "level": "SUBSECTION",
+              "label": "Orphan",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "subsection,Orphan\n",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "subsection",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "Orphan",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": null,
+            "unit": null,
+            "quantity_decimal": null,
+            "notes": null
+          },
+          "mapping_confidence": "NOT_DATA",
+          "warnings": ["SUBSECTION_WITHOUT_SECTION"]
+        },
+        {
+          "ordinal": 3,
+          "coordinate": {
+            "row_start": 3,
+            "row_end": 3,
+            "sheet": null,
+            "page": null
+          },
+          "row_kind": "DATA",
+          "hierarchy": [
+            {
+              "level": "SUBSECTION",
+              "label": "Orphan",
+              "coordinate": {
+                "row_start": 2,
+                "row_end": 2,
+                "sheet": null,
+                "page": null
+              }
+            }
+          ],
+          "original_text": "MX17,2",
+          "original_cells": [
+            {
+              "column": 1,
+              "coordinate": "field:1",
+              "value": "MX17",
+              "kind": "TEXT"
+            },
+            {
+              "column": 2,
+              "coordinate": "field:2",
+              "value": "2",
+              "kind": "TEXT"
+            }
+          ],
+          "parsed_fields": {
+            "name": null,
+            "sku": "MX17",
+            "unit": null,
+            "quantity_decimal": "2",
+            "notes": null
+          },
+          "mapping_confidence": "PARTIAL",
+          "warnings": ["UNIT_MISSING"]
+        }
+      ],
+      "warnings": ["ROW_WARNINGS_PRESENT"],
+      "csv_encoding": "UTF-8",
+      "csv_delimiter": ",",
+      "decimal_separator": ".",
+      "sheet_names": [],
+      "page_count": null
+    }
+  }
+]

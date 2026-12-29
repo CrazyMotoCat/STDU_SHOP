@@ -1,9 +1,9 @@
 // Runs in the restricted application container. HTTP login, guest upload and staff
-// assignments use the real Nest routes. M4.6.1 tests the internal processing
-// service directly; it does not introduce a staff route that returns originals.
+// assignments use the real Nest routes. The isolated admission and persistence
+// services are invoked directly; no new staff original-download route is used.
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { access, mkdir, writeFile } from 'node:fs/promises';
+import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -11,6 +11,8 @@ import { pathToFileURL } from 'node:url';
 import {
   csv,
   unsupportedCsv,
+  warningCsv,
+  readDeniedEmail,
   engineerId,
   engineerEmail,
   otherEmail,
@@ -24,6 +26,9 @@ const { SpecificationAdmissionService } = await compiled(
 );
 const { SpecificationProcessingBroker } = await compiled(
   'specification-admission/processing-broker.js',
+);
+const { SpecificationPersistenceService } = await compiled(
+  'specification-admission/specification-persistence.service.js',
 );
 const origin = 'http://127.0.0.1:3000',
   base = 'http://127.0.0.1:3001';
@@ -188,7 +193,8 @@ try {
   await app.listen(3001, '127.0.0.1');
   const db = app.get(DATABASE),
     grants = app.get(SpecificationAdmissionService),
-    broker = app.get(SpecificationProcessingBroker);
+    broker = app.get(SpecificationProcessingBroker),
+    persistence = app.get(SpecificationPersistenceService);
   setStage('real guest HTTP + protected staff assignment');
   const inquiry = ok(
     await req('POST', '/v1/public/inquiries', {
@@ -213,7 +219,8 @@ try {
   });
   const doc = await upload(db, inquiryId, csv, 'm46-synthetic');
   const { jar, principal } = await login(engineerEmail),
-    other = await login(otherEmail);
+    other = await login(otherEmail),
+    deniedReader = await login(readDeniedEmail);
   let version = '"1"';
   for (const [method, suffix, body] of [
     ['PATCH', 'manager', { staffUserId: engineerId }],
@@ -375,6 +382,210 @@ try {
     'SCAN_ERROR',
   );
   await assert.rejects(issue(bad), (e) => e?.code === 'NOT_FOUND');
+  // M4.6.2: no fake parser and no direct test writes to extraction history.
+  const extract = (
+    documentId,
+    requestId,
+    actor = principal,
+    signal = freshSignal(),
+  ) => persistence.extract(inquiryId, documentId, actor, requestId, signal);
+  const inspect = (runId, actor = principal, iq = inquiryId) =>
+    persistence.inspect(iq, runId, actor);
+  const assertResult = (receipt, result, raw, expectedRows, state) => {
+    assert.match(receipt.runId, documentIdPattern);
+    assert.equal(receipt.state, state);
+    assert.equal(result.runId, receipt.runId);
+    assert.equal(result.state, state);
+    assert.equal(result.candidateCount, expectedRows.length);
+    const r = result.result;
+    assert.deepEqual(r.original, {
+      sha256: digest(raw),
+      size_bytes: raw.length,
+      format: 'CSV',
+    });
+    assert.equal(
+      r.status,
+      state === 'COMPLETE' ? 'CANDIDATES_ONLY' : 'NEEDS_MANUAL_REVIEW',
+    );
+    assert.equal(r.csv_encoding, 'UTF-8');
+    assert.equal(r.csv_delimiter, ',');
+    assert.equal(r.decimal_separator, '.');
+    assert.deepEqual(r.sheet_names, []);
+    assert.equal(r.page_count, null);
+    assert.equal(r.candidates.length, expectedRows.length);
+    assert.deepEqual(
+      r.candidates.map((c) => c.original_text),
+      expectedRows.map((c) => c + '\n'),
+    );
+    assert.deepEqual(
+      r.candidates.map((c) => c.coordinate),
+      expectedRows.map((_, i) => ({
+        row_start: i + 1,
+        row_end: i + 1,
+        sheet: null,
+        page: null,
+      })),
+    );
+    assert.deepEqual(
+      r.candidates.map((c) => c.original_cells.map((cell) => cell.value)),
+      expectedRows.map((row) => row.split(',')),
+    );
+    assert.deepEqual(
+      r.candidates.map((c) => c.ordinal),
+      expectedRows.map((_, i) => i + 1),
+    );
+    assert.equal(r.candidates[0].row_kind, 'HEADER');
+    return r;
+  };
+  setStage(
+    'real private parser, versioned provenance, concurrent request and idempotent read',
+  );
+  const extractionKey = randomUUID();
+  await assert.rejects(extract(doc, randomUUID(), other.principal));
+  await assert.rejects(extract(bad, randomUUID()));
+  const concurrent = await Promise.allSettled([
+    extract(doc, extractionKey),
+    extract(doc, extractionKey),
+  ]);
+  const replies = concurrent
+    .filter((r) => r.status === 'fulfilled')
+    .map((r) => r.value);
+  assert.ok(replies.length >= 1, 'one genuine extraction must succeed');
+  const receipt = replies[0];
+  assert.ok(replies.every((r) => r.runId === receipt.runId));
+  assert.ok(
+    concurrent
+      .filter((r) => r.status === 'rejected')
+      .every((r) => r.reason?.code === 'INVALID_STATE_TRANSITION'),
+  );
+  const replay = await extract(doc, extractionKey);
+  assert.equal(replay.runId, receipt.runId);
+  const stored = await inspect(receipt.runId);
+  const result = assertResult(
+    receipt,
+    stored,
+    csv,
+    ['sku,quantity,unit', 'MX17,1.125,pcs', 'MX17,2.25,pcs'],
+    'COMPLETE',
+  );
+  assert.equal(stored.documentId, doc);
+  assert.deepEqual(result.warnings, []);
+  assert.deepEqual(
+    result.candidates
+      .slice(1)
+      .map((c) => [
+        c.row_kind,
+        c.parsed_fields.sku,
+        c.parsed_fields.quantity_decimal,
+        c.parsed_fields.unit,
+      ]),
+    [
+      ['DATA', 'MX17', '1.125', 'pcs'],
+      ['DATA', 'MX17', '2.25', 'pcs'],
+    ],
+  );
+  assert.equal(
+    (await inspect(receipt.runId, other.principal)).runId,
+    receipt.runId,
+  );
+  await assert.rejects(inspect(receipt.runId, deniedReader.principal));
+  await assert.rejects(inspect(receipt.runId, principal, randomUUID()));
+  ok(await writeStaff(other.jar, 'POST', '/v1/staff/auth/logout'), 200);
+  await assert.rejects(inspect(receipt.runId, other.principal));
+  await mark('extraction-positive', extractionKey);
+  const warningDoc = await upload(db, inquiryId, warningCsv, 'm46-warnings');
+  await mark('warning-document', warningDoc);
+  await waitFor('warning-scanned');
+  await assert.rejects(extract(warningDoc, extractionKey));
+  setStage('real parser unavailable: no staged result is committed');
+  const outageKey = randomUUID();
+  await mark('parser-outage-key', outageKey);
+  await waitFor('parser-outage');
+  await assert.rejects(extract(warningDoc, outageKey));
+  await mark('outage-done');
+  await waitFor('parser-restored');
+  setStage('dispatch to real suspended parser cancelled before settlement');
+  const abortKey = randomUUID(),
+    abortExtraction = new AbortController();
+  await mark('extraction-abort-key', abortKey);
+  await waitFor('parser-paused');
+  const activeExtraction = extract(
+    warningDoc,
+    abortKey,
+    principal,
+    abortExtraction.signal,
+  );
+  void activeExtraction.catch(() => {});
+  await waitFor('cancel-extraction');
+  abortExtraction.abort();
+  await assert.rejects(activeExtraction);
+  await mark('abort-done');
+  await waitFor('parser-resumed');
+  setStage('revocation of a dispatched extraction prevents durable settlement');
+  const revokeKey = randomUUID();
+  await mark('extraction-revoke-key', revokeKey);
+  await waitFor('parser-revoke-paused');
+  const revocableExtraction = extract(warningDoc, revokeKey);
+  void revocableExtraction.catch(() => {});
+  await waitFor('revoke-grant');
+  const revokeGrant = await readFile(
+    resolve(tmpdir(), 'm46-revoke-grant'),
+    'utf8',
+  );
+  assert.match(revokeGrant, documentIdPattern);
+  await grants.revoke(inquiryId, revokeGrant, principal, randomUUID());
+  await assert.rejects(revocableExtraction);
+  await mark('revoke-done');
+  await waitFor('parser-revoke-resumed');
+  setStage(
+    'genuine parser response cannot leave partial PostgreSQL results after lock failure',
+  );
+  const rollbackKey = randomUUID();
+  await mark('rollback-key', rollbackKey);
+  await waitFor('candidate-locked');
+  await assert.rejects(extract(warningDoc, rollbackKey));
+  await mark('rollback-done');
+  await waitFor('candidate-lock-released');
+  setStage(
+    'warning remains explicit; fresh successful extraction after real failures',
+  );
+  const manualKey = randomUUID();
+  const manual = await extract(warningDoc, manualKey);
+  assert.equal((await extract(warningDoc, manualKey)).runId, manual.runId);
+  const manualStored = await inspect(manual.runId);
+  assert.equal(manualStored.documentId, warningDoc);
+  const manualResult = assertResult(
+    manual,
+    manualStored,
+    warningCsv,
+    ['sku,quantity,unit', 'MX19,not-a-number,pcs'],
+    'NEEDS_MANUAL_REVIEW',
+  );
+  assert.ok(manualResult.warnings.includes('ROW_WARNINGS_PRESENT'));
+  assert.ok(
+    manualResult.candidates[1].warnings.includes('QUANTITY_NOT_EXACT_DECIMAL'),
+  );
+  assert.equal(manualResult.candidates[1].parsed_fields.quantity_decimal, null);
+  assert.equal(
+    manualResult.candidates[1].original_cells[1].value,
+    'not-a-number',
+  );
+  for (const failedKey of [outageKey, abortKey, revokeKey, rollbackKey]) {
+    await assert.rejects(
+      extract(warningDoc, failedKey),
+      (e) => e?.code === 'INVALID_STATE_TRANSITION',
+    );
+  }
+  assert.deepEqual((await inspect(receipt.runId)).result, result);
+  const retainedGrant = await issue();
+  assert.equal(
+    await broker.withOriginal(retainedGrant, freshSignal(), async (bytes) =>
+      digest(bytes),
+    ),
+    digest(csv),
+  );
+  assert.equal((await req('GET', download, { jar })).status, 404);
+  await mark('manual-success', manualKey);
   setStage('real wall-clock expiry without touching the stored grant');
   await delay(Math.max(0, expiresBy - performance.now()));
   await assert.rejects(
@@ -393,7 +604,7 @@ try {
   );
   assert.equal(delivered, 1);
   console.log(
-    'PASS guest upload, real scanner evidence, exact authorized processing, all-state download denial, no replay, wrong actor/inquiry, revoke, abort, unsupported file, stale readiness',
+    'PASS guest upload, real scanner evidence, exact authorized processing, persisted parser candidates, all-state download denial, no replay, wrong actor/inquiry, revoke, abort, unsupported file, stale readiness',
   );
 } catch (e) {
   console.error(
