@@ -1,8 +1,15 @@
-# M4.6.1 XLSX-TEXT-1 research package (NOT APPROVED / NOT ACTIVE)
+# M4.6 XLSX-TEXT-1 | approved for isolated development, not admission
 
-Standalone preparation only, distinct from PDF-TEXT-1. It is not a scanner,
-admission verifier or new eligibility contract. No production imports, API,
-CI, shared scanner, database changes or activation.
+On 2026-12-30 at 05:11:31 UTC the owner approved the [exact numerical and
+grammar proposal](https://github.com/CrazyMotoCat/STDU_SHOP/blob/b3662ea149e631d584389c01eba6073f016ab8c7/services/m46-xlsx-evaluation/README.md#exact-proposed-numeric-limits-owner-approval-required)
+**for development and isolated synthetic testing only**. All numerical
+limits and the closed representation below are unchanged. This standalone
+trial is distinct from the existing offline extractor, the CSV/PDF profiles
+and any application, database, upload, processing or access policy.
+Its only possible evidence is a dry observation with `authority=NONE`.
+Positive activation requires separate actual DB-bound evidence, independent
+review and a subsequent explicit owner decision. No customer files,
+external scanners, production settings, original download or quote.
 
 ## Historical gate
 
@@ -14,11 +21,11 @@ previous legitimate worksheet carrying a standard harmless AV control received
 outer archive OK; complete detection coverage was not established. Separate
 reviewed contract amendment, independent security/database review, actual
 pinned-engine evidence and owner authorization for enablement are required.
-This is a numerical/grammar proposal and synthetic characterization, not
-that approval, implementation, amendment or a reason to reinterpret an
-outer scanner result.
+The original proposal and its characterization did not constitute an
+approval. The new decision above resolves the numerical development gate
+only; an outer scanner result remains insufficient.
 
-## Exact proposed numeric limits (owner approval required)
+## Exact approved development and isolated test limits
 
 All maxima inclusive, quantities integral unless stated. 1 KiB = 1,024
 bytes; 1 MiB = 1,048,576 bytes; lengths are exact octets unless defined
@@ -69,7 +76,7 @@ memory/CPU/wall/scan limits of the proposed separately reviewed pinned
 scanner configuration before qualification. Prove the exact boundary
 fixtures, including limits made unreachable by the narrower grammar.
 
-## Proposed closed representation
+## Approved closed representation for development and isolated tests
 
 ### Physical ZIP
 
@@ -166,7 +173,7 @@ No unknown structure is an opportunity to infer absence of malware or
 strip bytes to force success. Real Unicode, styled sheets, formula-bearing
 or metadata-heavy documents require separately reviewed future profiles.
 
-## Subsequent evidence contract (not implemented)
+## Evidence required before any separate admission decision
 
 1. Reuse the bounded physical/CRC/DEFLATE/graph concepts in
    `services/ingestion/src/ingestion/specification_xlsx.py` but do not confuse
@@ -234,7 +241,54 @@ or metadata-heavy documents require separately reviewed future profiles.
    Distinguish real scanner observations, controlled protocol fault tests,
    structural tests and SQL/API runtime evidence. Keep L0 unchanged.
 
-## Explicit local commands and observed results (2026-12-29 UTC)
+## Current standalone dry trial
+
+The mandatory `m46-xlsx-dry` job runs on a disposable hosted Linux runner
+in a clean checkout. It compares a byte-oriented ZIP/zlib and XML grammar
+implementation to an independently implemented ZIP directory, libdeflate
+and namespace-aware Expat model, including entire decoded members and exact
+cell projections. For the three sealed synthetic recipes, a current real
+local ClamD receives the original plus **every** decoded XML part. The
+two ordinary workbooks require no detection at either layer. The separately
+audited harmless 68-byte calibration must actually be detected in the
+control's scanner session in either outcome. It never substitutes for the
+1,164-byte decoded DEFLATE worksheet itself.
+
+| Genuine observation on the control worksheet                                              | Standalone measurement and consequence                                                                                                             |
+| ----------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Detection, with complete expected observations                                            | `PASS_REAL_ISOLATED_XLSX_DRY_COMPONENT_ONLY`; the control is refused, no document admission.                                                       |
+| No detection, with complete expected observations and bare calibration detection          | `VERIFIED_FAIL_CLOSED_XLSX_COVERAGE_GAP / NOT_QUALIFIED`; the harness refuses qualification. The scanner did **not** detect the control worksheet. |
+| Any missing/unexpected result, stale epoch, version change, timeout or incomplete cleanup | CI fails; no proof, no qualification.                                                                                                              |
+
+A green component job may therefore certify a **measured refusal only**.
+The profile and E2E-07 remain blocked for positive use. The independent
+checker binds the exact tested Git revision, three original and canonical
+manifest hashes, physical member identities/bytes and complete per-member
+observations, all three before/after epoch checks and disposable resource
+cleanup. It retains no raw cell text and issues no authority.
+
+On 2026-12-30 05:19 UTC the separate native test using ClamD 1.4.7 and
+fresh authentic daily 28225 (2026-12-29 06:25:39 UTC) observed no detection
+for three originals and all 20 decoded parts, including the negative
+worksheet. The bare 68-byte calibration was detected (`Eicar-Test-Signature`).
+This native run alone does not establish hosted scope, same-session probes
+or DB proof. The [separate proposed literal amendment](../../docs/contracts/proposals/R1-011-XLSX-TEXT-1-LITERAL-1.md)
+does not weaken this original criterion and is not authorized by the
+original numerical decision.
+
+```sh
+# Exact tested GitHub revision, fresh per-job directory, hosted Linux only.
+task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-dry-XXXXXXXX")"
+RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py
+python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"
+```
+
+This tests the standalone component only, not the application. No database
+authorization, scanner grant, extraction, employee workflow or E2E-07
+acceptance follows from the exit status. See the [current M4.6 acceptance
+matrix](../../docs/plans/M4_6_ACCEPTANCE.md) for what was actually observed.
+
+## Historical local commands and observed results (2026-12-29 UTC)
 
 On clean retrieved main `efc66718cbac293b304b23cf5e996979678237a2`:
 
@@ -284,4 +338,4 @@ PYTHONPATH="$PWD/services/ingestion/src" PYTHONDONTWRITEBYTECODE=1 \
 ```
 
 Do not point these tests at user files or run a scanner against an
-unverified or production service; this package has no such entry point.
+unverified or production service; the current hosted runner accepts no caller-supplied document.

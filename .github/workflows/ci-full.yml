@@ -30,6 +30,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m46-xlsx-dry:
+    name: M4.6 XLSX-TEXT-1 standalone dry evidence (no admission)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run both bounded models and verify real original and every decoded XML scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-dry-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py
+          python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"
+
   m46-pdf-restore:
     name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery
     needs: plan
@@ -436,6 +455,7 @@ jobs:
         m46-pdf-technical,
         m46-pdf-technical-controlled,
         m46-pdf-restore,
+        m46-xlsx-dry,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -491,6 +511,10 @@ jobs:
         env:
           M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}
         run: test "$M46_PDF_RESTORE_RESULT" = success
+      - name: Require actual XLSX-TEXT-1 dry evidence without admission
+        env:
+          M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}
+        run: test "$M46_XLSX_DRY_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}
