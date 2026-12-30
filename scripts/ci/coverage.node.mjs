@@ -319,6 +319,7 @@ const m46Needs = lines(
   '        m46-pdf-technical,',
   '        m46-pdf-technical-controlled,',
   '        m46-pdf-restore,',
+  '        m46-xlsx-dry,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -453,6 +454,10 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}',
   '        run: test "$M46_PDF_RESTORE_RESULT" = success',
+  '      - name: Require actual XLSX-TEXT-1 dry evidence without admission',
+  '        env:',
+  '          M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}',
+  '        run: test "$M46_XLSX_DRY_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -1120,6 +1125,97 @@ test('PDF paired restore requires actual independent source and target recovery 
   ]) {
     assert.throws(() =>
       assertPdfRestoreCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
+});
+
+const xlsxDryTrial = lines(
+  '    name: M4.6 XLSX-TEXT-1 standalone dry evidence (no admission)',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 60',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Run both bounded models and verify real original and every decoded XML scan',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-dry-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py',
+  '          python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+).trimEnd();
+
+function assertXlsxDryCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-xlsx-dry:\n', '\n  m46-pdf-restore:'),
+    xlsxDryTrial,
+  );
+  assertPdfRestoreCoverage(source);
+}
+
+test('standalone XLSX dry evidence is mandatory and cannot replace any prior exact gate', () => {
+  assertXlsxDryCoverage(full);
+  const runner =
+    'RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py';
+  const check =
+    'python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"';
+  for (const [before, after] of [
+    [runner, 'echo skipped'],
+    [runner, runner + ' || true'],
+    [check, 'echo skipped'],
+    [check, check.replace('"$GITHUB_SHA"', 'main')],
+    [check, check + ' || true'],
+    ['set -euo pipefail', 'set +e'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['needs: plan', 'needs: []'],
+    ['timeout-minutes: 60', 'timeout-minutes: 60\n    continue-on-error: true'],
+  ]) {
+    assert.throws(() =>
+      assertXlsxDryCoverage(
+        replaceOnce(
+          full,
+          xlsxDryTrial,
+          replaceOnce(xlsxDryTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M46_XLSX_DRY_RESULT';
+  const binding = variable + ': $' + '{{ needs.m46-xlsx-dry.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m46-xlsx-dry,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertXlsxDryCoverage(
         replaceOnce(
           full,
           fullMergeGate,
