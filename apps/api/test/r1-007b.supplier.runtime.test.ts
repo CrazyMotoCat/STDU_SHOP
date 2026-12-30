@@ -1,5 +1,6 @@
 import { randomBytes, randomInt, randomUUID } from 'node:crypto';
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { promisify } from 'node:util';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:net';
 import {
@@ -3375,4 +3376,397 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
       'PASS M3-COMPARE real HTTPS staff browser → Nest → PostgreSQL: exact product filter/reset and independent currency group ASC/DESC order verified.',
     );
   }, 120_000);
+
+  it('M3-SRC07 direct EQUIPMENT: read one real submitted line, compare offers, then explicitly link one to a separate draft', async () => {
+    const tag = randomUUID().slice(0, 8);
+    const sku = (suffix: 'A' | 'B') => `NW-SRC07-${tag}-${suffix}`;
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['--import', 'tsx', 'test/fixtures/m3-direct-equipment-intake.ts', tag],
+      {
+        cwd: resolve(repoRoot, 'apps/api'),
+        env: {
+          PATH: process.env.PATH,
+          HOME: process.env.HOME,
+          TMPDIR: process.env.TMPDIR,
+          TEMP: process.env.TEMP,
+          TMP: process.env.TMP,
+          SystemRoot: process.env.SystemRoot,
+          LD_LIBRARY_PATH: process.env.LD_LIBRARY_PATH,
+          STAFF_DATABASE_URL: requiredUrl('STAFF_DATABASE_URL'),
+          REDIS_URL: requiredUrl('REDIS_URL'),
+          APP_ENV: 'development',
+          HOST: '127.0.0.1',
+          PORT: '3001',
+          STAFF_ORIGINS: 'http://127.0.0.1:3000',
+          COOKIE_PROFILE: 'loopback',
+          TRUSTED_PROXY_ADDRESS: '',
+          PUBLIC_WEB_ORIGIN: 'http://127.0.0.1:3000',
+          INQUIRY_PUBLIC_ENABLED: 'true',
+          SESSION_HMAC_KEY: randomBytes(32).toString('hex'),
+          RATE_LIMIT_KEY: randomBytes(32).toString('hex'),
+        },
+        timeout: 45_000,
+        killSignal: 'SIGKILL',
+      },
+    );
+    const pubRef = /^SRC07_INTAKE (inq-[a-f0-9]{24})$/m.exec(stdout)?.[1];
+    if (!pubRef)
+      throw new Error('Missing receipt from the isolated public intake');
+
+    const reader = await makeActor(
+      ['inquiries.read_all', 'suppliers.read', 'suppliers.offers.read'],
+      'direct-read',
+    );
+    const { categoryId, brandId } = await makeCategoryAndBrand();
+    const prefix = 'SRC-07 TEST ' + tag;
+    async function offer(
+      label: string,
+      part: string,
+      price: string,
+      currency: string,
+      expiry: string,
+      leadTimeText?: string,
+    ) {
+      const name = prefix + ' ' + label;
+      const supplier = await makeSupplier(name);
+      const res = await actor.agent.write('POST', '/v1/staff/supplier-offers', {
+        supplierId: supplier.id,
+        brandId,
+        manufacturerName: 'Northwind Devices',
+        originalPartNumber: part,
+        modification: null,
+        modificationEvidence: 'CONFIRMED_NONE',
+        purchaseCost: price,
+        currency,
+        expiresAt: expiry,
+        sourceObservedAt: '2021-01-02T03:04:05.123456Z',
+        ...(leadTimeText ? { leadTimeText } : {}),
+      });
+      expect(res.status, JSON.stringify(res.body)).toBe(201);
+      const row = payload(res);
+      return {
+        id: String(row.id),
+        version: Number(row.version),
+        currentRevisionId: String(row.revisionId),
+        currentMatchProposalId: null,
+        name,
+        part,
+        price,
+        currency,
+      };
+    }
+    const a = await offer(
+      'Первая',
+      sku('B'),
+      '14.25',
+      'CNY',
+      '2099-12-01T00:00:00Z',
+      '5 дней',
+    );
+    const b = await offer(
+      'Вторая',
+      sku('B'),
+      '980',
+      'RUB',
+      '2022-01-02T00:00:00Z',
+    );
+    const lookalike = await offer(
+      'Контроль',
+      sku('A'),
+      '9',
+      'CNY',
+      '2099-12-01T00:00:00Z',
+    );
+    for (const o of [a, b]) {
+      const c = await actor.agent.request(
+        'GET',
+        `/v1/staff/supplier-offers/${o.id}/match-candidates`,
+      );
+      expect(c.status).toBe(200);
+      expect(c.body.data).toEqual({
+        identityComplete: true,
+        reasonCode: null,
+        candidates: [],
+      });
+    }
+    const snapshotInquiry = () =>
+      migrationDb!.inquiry.findUniqueOrThrow({
+        where: { publicReference: pubRef },
+        select: {
+          id: true,
+          version: true,
+          status: true,
+          lines: { orderBy: { sequence: 'asc' } },
+        },
+      });
+    const offerHeads = () =>
+      db!.supplierOffer.findMany({
+        where: { id: { in: [a.id, b.id, lookalike.id] } },
+        orderBy: { id: 'asc' },
+        select: {
+          id: true,
+          version: true,
+          currentRevisionId: true,
+          currentMatchProposalId: true,
+          _count: { select: { revisions: true, proposals: true } },
+        },
+      });
+    const original = await snapshotInquiry();
+    const heads = await offerHeads();
+    expect(heads).toHaveLength(3);
+    expect(
+      original.lines.map((l) => [
+        l.sequence,
+        l.originalSku,
+        l.quantityText,
+        l.catalogProductSlugContext,
+      ]),
+    ).toEqual([
+      [1, sku('A'), '8', null],
+      [2, sku('B'), '2,50', null],
+    ]);
+    const { context, page } = await openStaffBrowserPage();
+    try {
+      await page.setViewportSize({ width: 1280, height: 850 });
+      await browserLogin(page, reader.email, reader.password);
+      await page.goto(`${origin}/staff/suppliers/offers`);
+      const mutations: string[] = [];
+      page.on('request', (req) => {
+        if (
+          new URL(req.url()).pathname.startsWith('/staff-api/v1/') &&
+          !['GET', 'HEAD'].includes(req.method())
+        )
+          mutations.push(req.method() + ' ' + new URL(req.url()).pathname);
+      });
+      const base = '/staff-api/v1/staff/';
+      const [queue] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === base + 'inquiries' &&
+            new URL(r.url()).searchParams.get('kind') === 'EQUIPMENT',
+        ),
+        page
+          .getByRole('button', { name: 'По строке заявки', exact: true })
+          .click(),
+      ]);
+      expect(queue.status()).toBe(200);
+      const region = page.getByRole('region', {
+        name: 'Предложения для строки заявки',
+        exact: true,
+      });
+      const [detail] = await Promise.all([
+        page.waitForResponse(
+          (r) =>
+            new URL(r.url()).pathname === base + 'inquiries/' + original.id,
+        ),
+        region
+          .getByLabel('Номер доступной заявки', { exact: true })
+          .selectOption({ label: pubRef }),
+      ]);
+      expect(detail.status()).toBe(200);
+      const wire = record(record(await detail.json()).data);
+      expect(wire).toMatchObject({
+        id: original.id,
+        publicReference: pubRef,
+        kind: 'EQUIPMENT',
+        equipmentLines: [
+          { originalSku: sku('A'), quantity: '8' },
+          { originalSku: sku('B'), quantity: '2,50' },
+        ],
+      });
+      expect(wire).not.toHaveProperty('contact');
+      const select = region.getByLabel('Позиция в заявке', { exact: true });
+      await select.selectOption('1');
+      await region.getByText(sku('A'), { exact: true }).waitFor();
+      await select.selectOption('2');
+      await region
+        .getByText(pubRef + ' · строка 2 из 2', { exact: true })
+        .waitFor();
+      await region.getByText(sku('B'), { exact: true }).waitFor();
+      await region.getByText('2,50 шт', { exact: true }).waitFor();
+      const offers = region.getByRole('region', {
+        name: 'Предложения без связи с каталогом',
+      });
+      const observed = new Map<string, JsonRecord>();
+      async function loadOffers(action: () => Promise<unknown>, more: boolean) {
+        const [response] = await Promise.all([
+          page.waitForResponse((r) => {
+            const url = new URL(r.url());
+            return (
+              r.request().method() === 'GET' &&
+              url.pathname === base + 'supplier-offers' &&
+              url.searchParams.get('matchStatus') === 'UNMATCHED' &&
+              url.searchParams.get('sortBy') === 'purchaseCost' &&
+              url.searchParams.get('sortDirection') === 'ASC' &&
+              url.searchParams.has('cursor') === more
+            );
+          }),
+          action(),
+        ]);
+        expect(response.status()).toBe(200);
+        const q = new URL(response.url()).searchParams;
+        expect([...q.keys()].sort()).toEqual(
+          [
+            ...(more ? ['cursor'] : []),
+            'limit',
+            'matchStatus',
+            'sortBy',
+            'sortDirection',
+          ].sort(),
+        );
+        const body = record(await response.json());
+        const rows = body.data as JsonRecord[];
+        for (const row of rows) {
+          expect(row).toMatchObject({
+            matchStatus: 'UNMATCHED',
+            catalogProductId: null,
+          });
+          observed.set(String(row.id), row);
+        }
+        // The API read is followed by a fresh row read before painting.
+        await offers
+          .getByText(
+            new RegExp(
+              '^Загружено предложений: ' + observed.size + '(?:\\s|$)',
+            ),
+          )
+          .waitFor();
+        return record(body.meta).nextCursor;
+      }
+      let next = await loadOffers(
+        () =>
+          region
+            .getByRole('button', {
+              name: 'Сравнить предложения без связи',
+              exact: true,
+            })
+            .click(),
+        false,
+      );
+      const seenCursors = new Set<string>();
+      while (![a, b, lookalike].every((o) => observed.has(o.id))) {
+        if (
+          typeof next !== 'string' ||
+          seenCursors.has(next) ||
+          seenCursors.size >= 20
+        )
+          throw new Error(
+            'Synthetic offer absent from bounded disposable lists',
+          );
+        seenCursors.add(next);
+        next = await loadOffers(
+          () =>
+            offers
+              .getByRole('button', {
+                name: 'Загрузить ещё предложения',
+                exact: true,
+              })
+              .click(),
+          true,
+        );
+      }
+      for (const o of [a, b, lookalike]) {
+        expect(observed.get(o.id)).toMatchObject({
+          supplierName: o.name,
+          currentRevision: {
+            id: o.currentRevisionId,
+            originalPartNumber: o.part,
+            purchaseCost: o.price,
+            currency: o.currency,
+            leadTimeText: o.id === a.id ? '5 дней' : null,
+            origin: 'MANUAL',
+          },
+        });
+      }
+      await offers
+        .getByRole('searchbox', { name: 'Поиск среди загруженных предложений' })
+        .fill(sku('B'));
+      await expect
+        .poll(() =>
+          offers.getByRole('rowheader').locator('strong').allTextContents(),
+        )
+        .toEqual([a.name, b.name]);
+      for (const [o, freshness] of [
+        [a, 'Цена актуальна'],
+        [b, 'Цена устарела'],
+      ] as const) {
+        const row = offers
+          .getByRole('table', { name: 'Предложения: ' + o.currency })
+          .getByRole('row')
+          .filter({ hasText: o.name });
+        await row
+          .getByText(o.price + ' ' + o.currency, { exact: true })
+          .waitFor();
+        await row.getByText(freshness, { exact: true }).waitFor();
+        await row
+          .getByText('2021-01-02 03:04:05.123456 UTC', { exact: true })
+          .waitFor();
+        expect(await row.innerText()).toContain(o.part);
+        const leadTime = row
+          .getByText('Срок поставки', { exact: true })
+          .locator('..');
+        expect((await leadTime.innerText()).replace(/\s+/g, ' ').trim()).toBe(
+          o.id === a.id ? 'Срок поставки 5 дней' : 'Срок поставки Не указан',
+        );
+      }
+      expect(await region.innerText()).not.toContain('SRC07 fixture note');
+      expect(new URL(page.url()).search).toBe('');
+      expect(mutations).toEqual([]);
+    } finally {
+      await context.close();
+    }
+    expect(await offerHeads()).toEqual(heads);
+    expect(await snapshotInquiry()).toEqual(original);
+
+    // Independent deliberate catalog action on the same product identity, not
+    // a sourcing decision or a write back to the inquiry. Do not publish.
+    const draft = await makeProduct(categoryId, brandId, `SRC07-${tag}-B`);
+    const productPath = '/v1/staff/catalog/products/' + draft.id;
+    const before = await actor.agent.request('GET', productPath);
+    expect(before.status).toBe(200);
+    const draftRevision = payload(before).currentDraftRevisionId;
+    expect(draftRevision).toEqual(expect.any(String));
+    const proposal = await propose(a, draft);
+    expect(proposal.status).toBe(201);
+    const approved = await actor.agent.write(
+      'POST',
+      `/v1/staff/supplier-match-proposals/${payload(proposal).id}/decision`,
+      {
+        decision: 'APPROVE',
+        expectedVersion: 1,
+        expectedOfferVersion: a.version,
+        expectedProductVersion: draft.version,
+        expectedCurrentMatchProposalId: null,
+        reasonCode: 'IDENTITY_CONFIRMED',
+      },
+    );
+    expect(approved.status).toBe(200);
+    const after = await actor.agent.request('GET', productPath);
+    expect(after.status).toBe(200);
+    expect(payload(after)).toMatchObject({
+      id: draft.id,
+      currentDraftRevisionId: draftRevision,
+      publicationState: 'DRAFT',
+      pendingRevisionId: null,
+      publishedRevisionId: null,
+    });
+    const selected = await reader.agent.request(
+      'GET',
+      '/v1/staff/supplier-offers/' + a.id,
+    );
+    expect(selected.status).toBe(200);
+    expect(payload(selected)).toMatchObject({
+      catalogProductId: draft.id,
+      matchStatus: 'CURRENT',
+      currentRevision: { id: a.currentRevisionId },
+    });
+    expect((await offerHeads()).filter((x) => x.id !== a.id)).toEqual(
+      heads.filter((x) => x.id !== a.id),
+    );
+    expect(await snapshotInquiry()).toEqual(original);
+    console.log(
+      'PASS M3-SRC07-DIRECT-READ: public loopback 201 → real HTTPS staff browser → Nest → PostgreSQL; exact second EQUIPMENT line, two unlinked offers in original currencies; comparison left inquiry and offer revisions unchanged. Separate individual link preserved the same unpublished DRAFT.',
+    );
+  }, 180_000);
 });

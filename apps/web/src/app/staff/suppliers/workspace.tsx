@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './workspace.module.css';
 import { OfferComparison, type ComparisonPage } from './offer-comparison';
+import { InquiryOfferComparison } from './inquiry-offer-comparison';
 import {
   catalogMatchLabel,
   OfferPriceDates,
@@ -210,7 +211,10 @@ export default function SupplierWorkspace({
   const [profileRow, setSupplier] = useState<Supplier | null>(null);
   const [revisionRows, setRevisions] = useState<RecordValue[]>([]);
   const [offerRows, setOffers] = useState<Offer[]>([]);
-  const [comparisonMode, setComparisonMode] = useState(false);
+  const [offersMode, setOffersMode] = useState<
+    'registry' | 'comparison' | 'inquiry'
+  >('registry');
+  const comparisonMode = offersMode !== 'registry';
   const [brandRows, setBrands] = useState<Reference[]>([]);
   const [proposalRows, setProposals] = useState<Proposal[]>([]);
   const [candidateRows, setCandidates] = useState<Candidate[]>([]);
@@ -300,6 +304,9 @@ export default function SupplierWorkspace({
     codes.every((code) => permissionCodes.includes(code));
   const can = (...codes: string[]) =>
     ready('permissions') && mayShowForm(...codes);
+  const canViewInquiryOffers =
+    can('suppliers.offers.read', 'suppliers.read') &&
+    (can('inquiries.read_all') || can('inquiries.read_assigned'));
   const canDecide = can(
     'suppliers.matches.decide',
     'suppliers.offers.read',
@@ -382,7 +389,7 @@ export default function SupplierWorkspace({
     setSupplier(null);
     setRevisions([]);
     setOffers([]);
-    setComparisonMode(false);
+    setOffersMode('registry');
     setBrands([]);
     setProposals([]);
     setCandidates([]);
@@ -432,13 +439,13 @@ export default function SupplierWorkspace({
   // Comparison uses the same server read and session binding as the registry.
   // Its filter/cursor state is separate so switching views never resets the
   // existing unsaved offer form or changes the registry's continuation.
-  const readComparisonPage = useCallback(
-    async (path: string): Promise<ComparisonPage> => {
+  const readScopedSource = useCallback(
+    async (path: string): Promise<unknown> => {
       const epoch = sessionEpoch.current;
       const knownToken = csrfRef.current;
       try {
         await verifyReadBinding(epoch, knownToken);
-        const page = readPage<Offer>(await request(path));
+        const page = await request(path);
         await verifyReadBinding(epoch, knownToken);
         return page;
       } catch (caught) {
@@ -456,6 +463,11 @@ export default function SupplierWorkspace({
     [clearUserData, request, verifyReadBinding],
   );
 
+  const readComparisonPage = useCallback(
+    async (path: string): Promise<ComparisonPage> =>
+      readPage<Offer>(await readScopedSource(path)),
+    [readScopedSource],
+  );
   const loadWorkspace = useCallback(async (): Promise<SectionResults> => {
     const epoch = sessionEpoch.current;
     const knownToken = csrfRef.current;
@@ -2142,23 +2154,53 @@ export default function SupplierWorkspace({
               className={comparisonMode ? styles.secondary : styles.primary}
               aria-pressed={!comparisonMode}
               disabled={busy}
-              onClick={() => setComparisonMode(false)}
+              onClick={() => setOffersMode('registry')}
             >
               Реестр
             </button>
             {can('suppliers.offers.read', 'suppliers.read') && (
               <button
                 type="button"
-                className={comparisonMode ? styles.primary : styles.secondary}
-                aria-pressed={comparisonMode}
+                className={
+                  offersMode === 'comparison'
+                    ? styles.primary
+                    : styles.secondary
+                }
+                aria-pressed={offersMode === 'comparison'}
                 disabled={busy}
-                onClick={() => setComparisonMode(true)}
+                onClick={() => setOffersMode('comparison')}
               >
                 Сравнение предложений
               </button>
             )}
+            {canViewInquiryOffers && (
+              <button
+                type="button"
+                className={
+                  offersMode === 'inquiry' ? styles.primary : styles.secondary
+                }
+                aria-pressed={offersMode === 'inquiry'}
+                disabled={busy}
+                onClick={() => setOffersMode('inquiry')}
+              >
+                По строке заявки
+              </button>
+            )}
           </div>
-          {comparisonMode && (
+          {offersMode === 'inquiry' && (
+            <div className={styles.stack}>
+              {canViewInquiryOffers ? (
+                <InquiryOfferComparison
+                  key={String(identity?.id ?? '')}
+                  read={readScopedSource}
+                  readOffers={readComparisonPage}
+                />
+              ) : (
+                <p className={styles.muted}>Сравнение по заявке недоступно.</p>
+              )}
+            </div>
+          )}
+          {offersMode === 'comparison' && (
             <div className={styles.stack}>
               {can('suppliers.offers.read', 'suppliers.read') ? (
                 <OfferComparison read={readComparisonPage} />

@@ -30,7 +30,10 @@ export type ComparisonPage = {
   rows: ComparisonOffer[];
   nextCursor: string | null;
 };
-type ReadPage = (path: string) => Promise<ComparisonPage>;
+type ReadPage = (
+  path: string,
+  isCurrent?: () => boolean,
+) => Promise<ComparisonPage>;
 
 export function comparisonPath(productId: string, direction: SortDirection) {
   const params = new URLSearchParams({
@@ -306,7 +309,15 @@ function errorText(caught: unknown) {
     : 'Не удалось загрузить предложения.';
 }
 
-function ComparisonResults({ path, read }: { path: string; read: ReadPage }) {
+export function ComparisonResults({
+  path,
+  read,
+  localSearch,
+}: {
+  path: string;
+  read: ReadPage;
+  localSearch?: string;
+}) {
   const [page, setPage] = useState<ReadState>({
     rows: [],
     nextCursor: null,
@@ -320,7 +331,7 @@ function ComparisonResults({ path, read }: { path: string; read: ReadPage }) {
   useEffect(() => {
     const generation = {};
     active.current = generation;
-    void read(path).then(
+    void read(path, () => active.current === generation).then(
       (first) => {
         if (active.current !== generation) return;
         setPage({
@@ -356,7 +367,10 @@ function ComparisonResults({ path, read }: { path: string; read: ReadPage }) {
     setLoadingMore(true);
     setPage((previous) => ({ ...previous, error: undefined }));
     try {
-      const next = await read(path + '&cursor=' + encodeURIComponent(cursor));
+      const next = await read(
+        path + '&cursor=' + encodeURIComponent(cursor),
+        () => active.current === generation,
+      );
       if (active.current !== generation) return;
       if (
         next.nextCursor &&
@@ -397,6 +411,25 @@ function ComparisonResults({ path, read }: { path: string; read: ReadPage }) {
     }
   }
 
+  // This optional search covers only rows received from the staff API. Never
+  // send customer wording to a supplier, put it in a URL, or infer a match.
+  const needle = localSearch?.trim().toLocaleLowerCase('ru') ?? '';
+  const visibleRows = needle
+    ? page.rows.filter((offer) =>
+        [
+          offer.supplierName,
+          offer.currentRevision.supplierPartNumber,
+          offer.currentRevision.originalPartNumber,
+          offer.currentRevision.manufacturerName,
+          offer.currentRevision.sourceBrandText,
+          offer.currentRevision.modification,
+        ].some(
+          (value) =>
+            typeof value === 'string' &&
+            value.toLocaleLowerCase('ru').includes(needle),
+        ),
+      )
+    : page.rows;
   return (
     <div aria-busy={page.phase === 'loading' || loadingMore}>
       {page.phase === 'loading' && (
@@ -414,12 +447,17 @@ function ComparisonResults({ path, read }: { path: string; read: ReadPage }) {
           <p className={workspaceStyles.muted} role="status">
             Загружено предложений: {page.rows.length}
             {page.nextCursor ? ' · есть продолжение' : ''}
+            {localSearch !== undefined
+              ? ' · показано: ' + visibleRows.length
+              : ''}
           </p>
-          {page.rows.length ? (
-            <ComparisonGroups rows={page.rows} />
+          {visibleRows.length ? (
+            <ComparisonGroups rows={visibleRows} />
           ) : (
             <p className={workspaceStyles.muted}>
-              По этому фильтру предложений нет.
+              {needle
+                ? 'Среди загруженных предложений совпадений нет.'
+                : 'По этому фильтру предложений нет.'}
             </p>
           )}
           {page.nextCursor && (
