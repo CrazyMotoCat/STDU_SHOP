@@ -1,12 +1,14 @@
 """Offline controls for M3 evidence semantics. These do not exercise Docker, AV or DB."""
 
+import base64
 import copy
 import importlib.util
 import subprocess
 import sys
 import unittest
+from itertools import permutations
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 sys.dont_write_bytecode = True
@@ -194,6 +196,77 @@ class FormatProofTest(unittest.TestCase):
                     value[group]["unexpected"] = next(iter(value[group].values()))
                     with self.assertRaises(m3.Error):
                         self.verify(value, fmt)
+
+
+class FixtureHashWireTest(unittest.TestCase):
+    # Representative encoding from the normal pinned argon2 library: exact
+    # generated lengths and m,p,t order; bytes are inert synthetic constants.
+    def encoded(self, params, offset=0):
+        salt = base64.b64encode(bytes(range(offset, offset + 16))).decode().rstrip("=")
+        digest = (
+            base64.b64encode(bytes(range(offset, offset + 32))).decode().rstrip("=")
+        )
+        return f"$argon2id$v=19${params}${salt}${digest}"
+
+    def test_normal_pinned_library_parameter_order(self):
+        for parts in permutations(("m=65536", "p=1", "t=3")):
+            order = ",".join(parts)
+            with self.subTest(order=order):
+                values = {
+                    "reader": self.encoded(order),
+                    "writer": self.encoded(order, 2),
+                }
+                trial = Mock(spec=["assert_target", "sql"])
+                with patch.object(m3, "prep", return_value=values):
+                    # No database/auth calls: check only that the ordinary synthetic
+                    # result reaches the existing fixture SQL binding stage.
+                    result = m3.identities(trial)
+                self.assertEqual(len(result), 2)
+                trial.sql.assert_called_once()
+
+    def test_only_exact_generated_fixture_profile(self):
+        ordinary = self.encoded("m=65536,p=1,t=3")
+        for profile in (
+            "m=65536,m=65536,t=3",
+            "m=65536,p=1,t=3,t=3",
+            "m=65536,p=1",
+            "m=65536,p=1,t=4",
+            "m=65536,p=2,t=3",
+            "m=65535,p=1,t=3",
+        ):
+            with self.subTest(profile=profile):
+                trial = Mock(spec=["assert_target", "sql"])
+                with (
+                    patch.object(
+                        m3,
+                        "prep",
+                        return_value={
+                            "reader": self.encoded(profile),
+                            "writer": ordinary,
+                        },
+                    ),
+                    self.assertRaises(m3.Error),
+                ):
+                    m3.identities(trial)
+                trial.sql.assert_not_called()
+        for invalid in (
+            # Keep length/alphabet and alter only the unused low bits of the
+            # final symbol. Canonical encoding is required even in test data.
+            ordinary[:-1] + "9",
+            ordinary + "=",
+            ordinary.rsplit("$", 1)[0] + "$abc",
+            ordinary.replace("argon2id", "argon2i"),
+            ordinary.replace("v=19", "v=16"),
+        ):
+            trial = Mock(spec=["assert_target", "sql"])
+            with (
+                patch.object(
+                    m3, "prep", return_value={"reader": invalid, "writer": ordinary}
+                ),
+                self.assertRaises(m3.Error),
+            ):
+                m3.identities(trial)
+            trial.sql.assert_not_called()
 
 
 if __name__ == "__main__":

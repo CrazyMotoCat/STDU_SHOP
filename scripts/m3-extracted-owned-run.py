@@ -7,6 +7,7 @@ API role, catalog/data contract or source admission policy changes.
 """
 
 import argparse
+import base64
 import hashlib
 import importlib.util
 import json
@@ -217,6 +218,32 @@ def prep(t, mode, **fields):
     )
 
 
+def generated_fixture_hash_wire(value):
+    """Closed serialization contract for a hash produced by IdentityCrypto.
+
+    This is not a password validator. The actual application verifies each
+    generated hash in the isolated API before it can reach this binding step.
+    Argon2 PHC parameters describe a named profile, not a positional tuple.
+    """
+    if not isinstance(value, str):
+        return False
+    match = re.fullmatch(
+        r"\$argon2id\$v=19\$((?:[mpt]=[0-9]+,){2}[mpt]=[0-9]+)\$([A-Za-z0-9+/]{22})\$([A-Za-z0-9+/]{43})",
+        value,
+    )
+    if not match:
+        return False
+    # The fixture producer uses precisely this existing application profile;
+    # require all three distinct named values in any encoded parameter order.
+    if set(match[1].split(",")) != {"m=65536", "p=1", "t=3"}:
+        return False
+    for part in (match[2], match[3]):
+        decoded = base64.b64decode(part + "=" * (-len(part) % 4), validate=True)
+        if base64.b64encode(decoded).decode("ascii").rstrip("=") != part:
+            return False
+    return True
+
+
 def identities(t):
     # Only bootstrap two ordinary application fixtures in the newly migrated, owned synthetic DB.
     # No DDL, database privilege changes, fixtures from real users, or writes to business tables.
@@ -230,14 +257,7 @@ def identities(t):
     statements = []
     for key, codes in [("reader", READER), ("writer", WRITER)]:
         ph = hashes[key]
-        check(
-            isinstance(ph, str)
-            and re.fullmatch(
-                r"\$argon2id\$v=19\$m=[0-9]+,t=[0-9]+,p=[0-9]+\$[A-Za-z0-9+/]+\$[A-Za-z0-9+/]+",
-                ph,
-            ),
-            "unusable fixture hash",
-        )
+        check(generated_fixture_hash_wire(ph), "unusable fixture hash")
         actor, role = uuid.uuid4(), uuid.uuid4()
         code = "m3-file-" + key
         email = code + "@example.invalid"

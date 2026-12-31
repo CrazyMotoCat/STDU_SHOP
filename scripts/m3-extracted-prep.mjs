@@ -120,7 +120,12 @@ async function run(input) {
       ['writer', writer],
     ]) {
       assert.match(input[k], /^[A-Za-z0-9_-]{40,64}$/);
-      hashes[k] = await crypto.hashPassword(input[k], email);
+      const generated = await crypto.hashPassword(input[k], email);
+      assert.equal(crypto.isUsableHash(generated), true);
+      // Verify the ordinary synthetic password via the application itself.
+      // Keep errors and log output free of hashes/credentials.
+      assert.equal(await crypto.verify(generated, input[k]), true);
+      hashes[k] = generated;
     }
     return hashes;
   }
