@@ -6,6 +6,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './workspace.module.css';
 import { OfferComparison, type ComparisonPage } from './offer-comparison';
 import { InquiryOfferComparison } from './inquiry-offer-comparison';
+import { InquiryFileMode } from './inquiry-file-mode';
 import {
   catalogMatchLabel,
   OfferPriceDates,
@@ -445,7 +446,9 @@ export default function SupplierWorkspace({
       const knownToken = csrfRef.current;
       try {
         await verifyReadBinding(epoch, knownToken);
-        const page = await request(path);
+        const page = path.startsWith('/v1/staff/specifications/inquiries/')
+          ? await request(path, { redirect: 'error' }, 200)
+          : await request(path);
         await verifyReadBinding(epoch, knownToken);
         return page;
       } catch (caught) {
@@ -2190,11 +2193,24 @@ export default function SupplierWorkspace({
           {offersMode === 'inquiry' && (
             <div className={styles.stack}>
               {canViewInquiryOffers ? (
-                <InquiryOfferComparison
-                  key={String(identity?.id ?? '')}
-                  read={readScopedSource}
-                  readOffers={readComparisonPage}
-                />
+                process.env.NEXT_PUBLIC_M46_SPECIFICATIONS === 'v1' &&
+                can('specifications.read', 'inquiries.documents.read') ? (
+                  <InquiryFileMode
+                    key={String(identity?.id ?? '')}
+                    read={readScopedSource}
+                    readOffers={readComparisonPage}
+                    pdfEnabled={
+                      process.env.NEXT_PUBLIC_M46_PDF_POSITIVE ===
+                      'sealed-synthetic-v1'
+                    }
+                  />
+                ) : (
+                  <InquiryOfferComparison
+                    key={String(identity?.id ?? '')}
+                    read={readScopedSource}
+                    readOffers={readComparisonPage}
+                  />
+                )
               ) : (
                 <p className={styles.muted}>Сравнение по заявке недоступно.</p>
               )}
