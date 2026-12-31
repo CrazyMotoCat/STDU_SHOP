@@ -308,6 +308,8 @@ const m46Needs = lines(
   '      [',
   '        plan,',
   '        full,',
+  '        m3-extracted-csv,',
+  '        m3-extracted-pdf,',
   '        m46-admission,',
   '        m46-pdf-dry,',
   '        m46-pdf-db-dry,',
@@ -396,6 +398,13 @@ const pdfDryTrial = lines(
   '          print("PDF_DRY_EVIDENCE " + json.dumps({k: ledger[k] for k in ("source_commit", "run", "result", "cleanup", "positive", "negative", "resources")}, separators=(",", ":"), sort_keys=True))',
   '          PY',
 ).trimEnd();
+const m3RuntimeGate = lines(
+  '      - name: Require both actual M3 retained-file comparisons and verified cleanup',
+  '        env:',
+  '          M3_CSV_RESULT: ${{ needs.m3-extracted-csv.result }}',
+  '          M3_PDF_RESULT: ${{ needs.m3-extracted-pdf.result }}',
+  '        run: test "$M3_CSV_RESULT" = success && test "$M3_PDF_RESULT" = success',
+).trimEnd();
 const fullMergeGate = lines(
   "    name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}",
   '    if: ${{ always() }}',
@@ -410,6 +419,7 @@ const fullMergeGate = lines(
   '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
   '        with:',
   '          node-version-file: .node-version',
+  m3RuntimeGate,
   '      - name: Require actual M4.6 hosted admission evidence',
   '        env:',
   '          M46_RESULT: ${{ needs.m46-admission.result }}',
@@ -478,6 +488,86 @@ function assertPdfDryCoverage(source) {
     fullMergeGate,
   );
 }
+
+function m3RuntimeJob(format) {
+  const csv = format === 'csv';
+  return lines(
+    `    name: M3 SRC-07 retained ${csv ? 'CSV' : 'sealed PDF'} and unlinked supplier comparison`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${csv ? 60 : 75}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    ...(csv
+      ? [
+          '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+          '        with:',
+          '          node-version-file: .node-version',
+          '      - name: M3 retained-file witness unit tests (not runtime evidence)',
+          '        run: node --test scripts/m3-extracted-browser-proof.node.mjs',
+          '      - name: M3 retained-file launcher ledger unit tests (not runtime evidence)',
+          '        run: python3 -B scripts/m3-extracted-launcher.test.py',
+        ]
+      : []),
+    `      - name: Real isolated ${csv ? 'CSV' : 'sealed PDF'} row, exact SKU, two offers and verified cleanup`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m3-extracted-${format}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m3-extracted-owned-run.py --format ${format} | tee "$task_temp/runtime.log"`,
+    `          test "$(grep -c '^M3_FILE_RUNTIME_PASS:' "$task_temp/runtime.log")" = 1`,
+    `          grep -Fxq "M3_FILE_RUNTIME_PASS:${format}:$GITHUB_SHA" "$task_temp/runtime.log"`,
+    '          find "$task_temp" -type f -name ledger.json -print0 >"$task_temp/ledger-paths"',
+    `          mapfile -d '' -t ledgers <"$task_temp/ledger-paths"`,
+    '          test "${#ledgers[@]}" = 1',
+    `          python3 -B scripts/m3-extracted-owned-run.py --verify-ledger "\${ledgers[0]}" --format ${format} --commit "$GITHUB_SHA"`,
+  ).trimEnd();
+}
+
+test('both exact M3 hosted file workflows and their shared witness unit tests are mandatory', () => {
+  for (const [format, start, end] of [
+    ['csv', '\n  m3-extracted-csv:\n', '\n  m3-extracted-pdf:'],
+    ['pdf', '\n  m3-extracted-pdf:\n', '\n  m46-xlsx-dry:'],
+  ]) {
+    assert.equal(section(full, start, end), m3RuntimeJob(format));
+  }
+  assertPdfDryCoverage(full);
+  const gate =
+    'test "$M3_CSV_RESULT" = success && test "$M3_PDF_RESULT" = success';
+  for (const csv of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    for (const pdf of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = {};
+      if (csv !== undefined) env.M3_CSV_RESULT = csv;
+      if (pdf !== undefined) env.M3_PDF_RESULT = pdf;
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(
+        result.status,
+        csv === 'success' && pdf === 'success' ? 0 : 1,
+      );
+    }
+  }
+});
 
 test('PDF dry evidence is mandatory, exact, bounded and separate from admission', () => {
   assertM46Coverage(full);

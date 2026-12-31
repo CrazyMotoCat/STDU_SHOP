@@ -1,5 +1,5 @@
 'use client';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
   ComparisonResults,
   comparisonPath,
@@ -20,20 +20,24 @@ import css from './inquiry-offer-comparison.module.css';
 type Read = (path: string) => Promise<unknown>;
 type Offers = (path: string) => Promise<ComparisonPage>;
 type Snapshot<T> =
-  { phase: 'loading' } | { phase: 'error' } | { phase: 'ready'; value: T };
-function useSnapshot<T>(load: () => Promise<T>): Snapshot<T> {
+  | { phase: 'loading' }
+  | { phase: 'error'; error: unknown }
+  | { phase: 'ready'; value: T };
+export function useSnapshot<T>(
+  load: (live: () => boolean) => Promise<T>,
+): Snapshot<T> {
   const [last, set] = useState<{
     owner: typeof load;
     result: Snapshot<T>;
   } | null>(null);
   useEffect(() => {
     let current = true;
-    void load().then(
+    void load(() => current).then(
       (value) => {
         if (current) set({ owner: load, result: { phase: 'ready', value } });
       },
-      () => {
-        if (current) set({ owner: load, result: { phase: 'error' } });
+      (error: unknown) => {
+        if (current) set({ owner: load, result: { phase: 'error', error } });
       },
     );
     return () => {
@@ -46,9 +50,11 @@ function useSnapshot<T>(load: () => Promise<T>): Snapshot<T> {
 export function InquiryOfferComparison({
   read,
   readOffers,
+  sourceMode,
 }: {
   read: Read;
   readOffers: Offers;
+  sourceMode?: ReactNode;
 }) {
   const [cursors, setCursors] = useState<string[]>([]);
   const [selected, setSelected] = useState<InquiryOption | null>(null);
@@ -76,6 +82,7 @@ export function InquiryOfferComparison({
           <h2 id="src07-title">Предложения для строки заявки</h2>
         </div>
       </div>
+      {sourceMode}
       <p className={w.muted}>
         Выберите исходную строку, затем сравните предложения без связи с
         каталогом. Выбор поставщика не сохраняется.
@@ -312,19 +319,27 @@ function Source({
     </>
   );
 }
-function ScopedOffers({
-  row,
-  position,
-  readDetail,
-  readOffers,
-  invalidate,
-}: {
-  row: SubmittedLine;
-  position: number;
-  readDetail: () => Promise<InquiryLines>;
-  readOffers: Offers;
-  invalidate: () => void;
-}) {
+export function ScopedOffers(
+  props: {
+    readOffers: Offers;
+    invalidate: () => void;
+  } & (
+    | {
+        row: SubmittedLine;
+        position: number;
+        readDetail: () => Promise<InquiryLines>;
+        verifySource?: never;
+      }
+    | {
+        verifySource: (live: () => boolean) => Promise<void>;
+        row?: never;
+        position?: never;
+        readDetail?: never;
+      }
+  ),
+) {
+  const { row, position, readDetail, verifySource, readOffers, invalidate } =
+    props;
   const [direction, setDirection] = useState<'ASC' | 'DESC'>('ASC');
   const [needle, setNeedle] = useState('');
   const [refresh, setRefresh] = useState(0);
@@ -337,10 +352,13 @@ function ScopedOffers({
       const verify = async () => {
         checkpoint();
         try {
-          const source = await readDetail();
+          if (verifySource) await verifySource(isCurrent);
+          else {
+            const source = await readDetail();
+            if (!sameSubmittedLine(row, source.lines[position - 1]))
+              throw new Error('row changed');
+          }
           checkpoint();
-          if (!sameSubmittedLine(row, source.lines[position - 1]))
-            throw new Error('row changed');
         } catch {
           if (isCurrent()) invalidate();
           throw new Error('Строка заявки не подтверждена.');
@@ -368,7 +386,7 @@ function ScopedOffers({
         throw new Error('Сервер не подтвердил фильтр предложений без связи.');
       return page;
     },
-    [row, position, readDetail, readOffers, invalidate],
+    [row, position, readDetail, verifySource, readOffers, invalidate],
   );
   return (
     <section className={css.offers} aria-labelledby="src07-offers">
