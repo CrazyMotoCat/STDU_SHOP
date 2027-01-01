@@ -1,5 +1,6 @@
 import type { PublicAttribute, PublicProduct } from '../../lib/catalog/api';
 
+export const comparisonStorageKey = 'stdu.catalog.comparison.v1';
 export const limit = 4;
 export function validItems(values: string[]) {
   return [

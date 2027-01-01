@@ -1,15 +1,19 @@
 'use client';
 import { useSyncExternalStore } from 'react';
-import { comparisonHref, limit, validItems } from './comparison';
+import {
+  comparisonHref,
+  comparisonStorageKey,
+  limit,
+  validItems,
+} from './comparison';
 import styles from './compare.module.css';
 
-const storageKey = 'stdu.catalog.comparison.v1';
 const change = 'stdu:comparison';
 let fallback: string | undefined;
 function read() {
   if (fallback !== undefined) return fallback;
   try {
-    return sessionStorage.getItem(storageKey) ?? '';
+    return sessionStorage.getItem(comparisonStorageKey) ?? '';
   } catch {
     return '';
   }
@@ -17,7 +21,7 @@ function read() {
 function save(items: string[]) {
   const value = items.join(',');
   try {
-    sessionStorage.setItem(storageKey, value);
+    sessionStorage.setItem(comparisonStorageKey, value);
     fallback = undefined;
   } catch {
     fallback = value;
@@ -99,25 +103,10 @@ export function RemoveItem({
   );
   const rest = items.filter((s) => s !== slug);
   const href = rest.length ? comparisonHref(rest, suffix) : backHref;
-  if (!ready) {
-    // When scripting is disabled there is no tab-store writer to wait for:
-    // keep the existing, fully functional URL-based removal.
-    return (
-      <>
-        <span className={styles.removePending} aria-hidden="true">
-          <span className={styles.remove}>Убрать</span>
-        </span>
-        <noscript>
-          <a className={styles.remove} href={href}>
-            Убрать
-          </a>
-        </noscript>
-      </>
-    );
-  }
   return (
     <a
       className={styles.remove}
+      data-stdu-early-compare-remove={ready ? undefined : ''}
       href={href}
       onClick={(event) => {
         if (
