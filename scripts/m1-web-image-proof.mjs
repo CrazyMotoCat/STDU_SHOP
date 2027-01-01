@@ -16,6 +16,7 @@ import {
   runLabel,
   validContainerIdentity,
   validImageIdentity,
+  unconfirmedCreation,
 } from './m1-web-resource-identity.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -128,6 +129,8 @@ function containerByLedger() {
 }
 function cleanup() {
   sameDaemon();
+  if (unconfirmedCreation(ledger))
+    throw new Error('Creation intent has no confirmed receipt; retained.');
   // Check BOTH identities before removing either. Never adopt a resource
   // solely because its name or labels match an unconfirmed creation.
   const image = imageByLedger();
@@ -157,12 +160,20 @@ function cleanup() {
     if (users) throw new Error('Image still used by a container; retained.');
     sameDaemon();
     if (!imageByLedger()) throw new Error('Image changed; retained.');
-    command(['image', 'rm', ledger.image]);
+    command(['image', 'rm', '--no-prune', ledger.image]);
     if (inspect('image', tag) || inspect('image', ledger.image))
       throw new Error(
         'Image cleanup not confirmed; remaining identity retained.',
       );
   }
+  sameDaemon();
+  if (
+    inspect('container', name) ||
+    inspect('image', tag) ||
+    (ledger.container && inspect('container', ledger.container)) ||
+    (ledger.image && inspect('image', ledger.image))
+  )
+    throw new Error('Final resource absence not confirmed.');
   checkpoint('CLEANUP_CONFIRMED');
   console.log('M1_WEB_IMAGE_CLEANUP_CONFIRMED');
   // The sanitized receipt remains in RUNNER_TEMP and in the hosted log.
@@ -359,7 +370,10 @@ if (intent) {
   try {
     cleanup();
   } catch (error) {
-    checkpoint('CLEANUP_BLOCKED', { cleanupReason: error.message });
+    checkpoint('CLEANUP_BLOCKED', {
+      previousState: ledger.state,
+      cleanupReason: error.message,
+    });
     console.error('M1_WEB_IMAGE_CLEANUP_BLOCKED ' + error.message);
     console.error('M1_WEB_IMAGE_LEDGER ' + JSON.stringify(ledger));
     failure ??= error;

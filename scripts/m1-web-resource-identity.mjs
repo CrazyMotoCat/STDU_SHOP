@@ -26,3 +26,12 @@ export function validContainerIdentity(container, ledger) {
     container.Config?.Labels?.[proofLabel] === proof,
   );
 }
+
+// An intent without a confirmed creation receipt is ambiguous even when
+// inspect currently reports absence: the daemon may still be creating it.
+export function unconfirmedCreation(ledger) {
+  return (
+    (ledger.state === 'IMAGE_INTENT' && !ledger.image) ||
+    (ledger.state === 'CONTAINER_INTENT' && !ledger.container)
+  );
+}

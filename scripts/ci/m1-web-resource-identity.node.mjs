@@ -6,6 +6,7 @@ import {
   runLabel,
   validContainerIdentity,
   validImageIdentity,
+  unconfirmedCreation,
 } from '../m1-web-resource-identity.mjs';
 
 const ledger = {
@@ -52,4 +53,20 @@ test('only exact recorded IDs, labels, names and exclusive tags authorize cleanu
     { ...container, Config: { Labels: {} } },
   ])
     assert.equal(validContainerIdentity(changed, ledger), false);
+});
+
+test('unconfirmed creation remains blocked even when no resource is currently visible', () => {
+  assert.equal(unconfirmedCreation({ state: 'IMAGE_INTENT' }), true);
+  assert.equal(
+    unconfirmedCreation({ state: 'CONTAINER_INTENT', image: ledger.image }),
+    true,
+  );
+  assert.equal(
+    unconfirmedCreation({ state: 'IMAGE_CONFIRMED', image: ledger.image }),
+    false,
+  );
+  assert.equal(
+    unconfirmedCreation({ state: 'CONTAINER_CONFIRMED', ...ledger }),
+    false,
+  );
 });
