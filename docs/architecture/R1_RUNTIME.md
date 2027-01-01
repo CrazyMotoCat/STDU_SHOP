@@ -32,7 +32,7 @@ flowchart LR
   Python[services/ingestion] --> UV[uv.lock]
 ```
 
-Пакеты клиентов генерируются из контрактов. Проверки экспорта, снимков и клиентов находятся в [contract runner](../../scripts/ci/contracts.sh). Исходный TypeScript сервера и Python не служат модулями для импорта в Next.js.
+Рабочая область [pnpm-workspace](../../pnpm-workspace.yaml) включает `apps/*` и `packages/*`; схема `apps/api` и транспорт клиентов имеют разных владельцев. Из OpenAPI генерируются TypeScript-схемы клиентов; HTTP-транспорт [staff-client](../../packages/staff-client/src/client.ts) поддерживается отдельно. [Contract runner](../../scripts/ci/contracts.sh) проверяет контракты и часть экспортов; дополнительные проверки клиентов и маршрутов вызываются отдельными шагами [FAST](../../.github/workflows/ci-fast.yml) и [FULL](../../.github/workflows/ci-full.yml). Исходный TypeScript сервера и Python не служат модулями для импорта в Next.js. Границу исходных импортов, включая type-only, проверяет [foundation check](../../scripts/ci/foundation-docs.node.mjs); это статическая проверка, не анализ произвольной динамической загрузки.
 
 ## Взаимодействие при проверке готовности
 

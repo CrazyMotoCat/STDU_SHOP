@@ -106,7 +106,18 @@ export class HttpBoundaryFilter implements ExceptionFilter {
       !contentRequest
     ) {
       const legacy = exception instanceof HttpException ? exception : null;
-      response.status(legacy?.getStatus() ?? 500).json(
+      const status = legacy?.getStatus() ?? 500;
+      // Readiness polling intentionally reports sanitized dependency failure
+      // through its existing 503 body. Do not duplicate every poll in logs.
+      if (
+        status >= 500 &&
+        !(status === 503 && request.path === '/health/ready')
+      ) {
+        const code =
+          status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR';
+        console.error(`requestId=${requestId} code=${code}`);
+      }
+      response.status(status).json(
         legacy?.getResponse() ?? {
           statusCode: 500,
           message: 'Internal server error',

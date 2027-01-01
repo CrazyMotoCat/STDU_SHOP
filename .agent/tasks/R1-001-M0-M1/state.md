@@ -1,5 +1,18 @@
 # M0/M1 FOUNDATION FINALIZATION
 
+- TASK: финальное техническое ревью M0/M1 после #125/#137.
+- BASE: исходно `78ef914ea9e4d000490198da68940627661c85a9` ([FULL](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53093934920)); после #138 `96a5c1dd87dffe3ebe26e706b06c1684e73261fb` ([FULL](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53097714950)).
+- STATUS: технические изменения готовы; [FAST](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561746) и [FULL 19/19](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561745) прошли на head `8cccff92`, merge candidate `53d5c00f`. Новый exact-SHA gate и post-main FULL фиксируются в PR-аудите. Production и бизнес-приёмка не выполнены.
+- BRANCH: `codex/m0-m1-final-review-20270101`.
+- EVIDENCE: [матрица M0/M1](../../../docs/plans/M0_M1_ACCEPTANCE_MATRIX.md), [отчёт](../../../docs/plans/M0_M1_FINAL_ACCEPTANCE_REPORT.md), [CI benchmark](../../../docs/ci/benchmark.md).
+- CONTRACTS: исторические решения и FROZEN API/схема/права не меняются; M2–M5 остаются отдельными.
+- NEXT_ACTION: сверить live HEAD/base/merge candidate и новый обязательный gate; после обычного merge проверить FULL точного SHA main, записать итог в PR-аудит. Изменение метаданных PR запускает новый CI.
+- DO_NOT_REPEAT: не перезапускать исторические сценарии без изменения условий; новые runtime и безопасная очистка требуют фактических проверок.
+- LIMITS: Windows после отключения недоступен; локальное рабочее дерево не использовалось для новых Docker-прогонов. Production, off-site/RPO/RTO и решение владельца отдельно.
+
+## Предыдущая контрольная точка (история)
+
+
 - TASK: M0/M1 FOUNDATION FINALIZATION, R1-001/002/019/020.
 - STATUS: MERGED for #125. Follow-up dependency evidence pending integration.
 - PHASE: foundation merged; verify post-main FULL and isolated OpenAPI dependency patch.
