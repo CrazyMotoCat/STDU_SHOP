@@ -590,6 +590,18 @@ describe('M5-14B exact rational synthetic arithmetic', () => {
       state: 'UNDEFINED',
     });
   });
+  it('rejects missing cost entries in sparse arrays', () => {
+    const emptySlots = new Array<SyntheticCostContribution>(1);
+    const missingSecondCost = [cost('first', '25')];
+    missingSecondCost.length = 2;
+
+    for (const costs of [emptySlots, missingSecondCost]) {
+      rejects(
+        () => calculateSyntheticRationalLine(line({ costs })),
+        'COST_COVERAGE_INCOMPLETE',
+      );
+    }
+  });
   it('rejects incomplete or repeated costs and incompatible currency/basis', () => {
     const p = extendSyntheticRationalProcurement(procurement()).contribution;
     rejects(

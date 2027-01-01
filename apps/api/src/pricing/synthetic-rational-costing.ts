@@ -448,7 +448,7 @@ function sumCosts(
   const refs = new Set<string>(),
     economic = new Set<string>();
   let total = ZERO;
-  const snapshots = rows.map((row) => {
+  const snapshots = Array.from(rows, (row) => {
     if (!row || typeof row !== 'object') fail('COST_COVERAGE_INCOMPLETE');
     const ref = label(row.contributionRef, 'COST_COVERAGE_INCOMPLETE');
     const contributor = label(
