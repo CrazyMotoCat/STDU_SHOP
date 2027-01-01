@@ -129,7 +129,7 @@
       .eq-flow{stroke-dasharray:3 79;stroke-dashoffset:11;opacity:.76}
       @keyframes eq-walk{to{stroke-dashoffset:-153}}
       @keyframes eq-breathe{0%,100%{opacity:.42}55%{opacity:.85}}
-      @media (prefers-reduced-motion:no-preference){
+      @media screen and (forced-colors:none) and (prefers-reduced-motion:no-preference){
         .eq-flow{animation:eq-walk 7s linear infinite}
         .eq-led-halo{animation:eq-breathe 5.8s ease-in-out infinite}
       }

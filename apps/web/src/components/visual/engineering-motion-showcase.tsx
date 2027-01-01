@@ -109,7 +109,7 @@ export function EngineeringMotionShowcase() {
         <figure className="engineering-showcase__figure">
           <picture className={styles.frame} key={stage.id}>
             <source
-              media="(prefers-reduced-motion: reduce)"
+              media="(prefers-reduced-motion: reduce), (forced-colors: active), print"
               srcSet={base + '-still.svg'}
             />
             <Image

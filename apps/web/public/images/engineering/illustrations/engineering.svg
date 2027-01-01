@@ -109,7 +109,7 @@
       .en-packet{fill:none;stroke:#a8f3da;stroke-width:3;stroke-linecap:round;stroke-dasharray:6 450;stroke-dashoffset:-29}
       .en-led{fill:#8cddaa}
       .en-scan{opacity:0}
-      @media (prefers-reduced-motion:no-preference){
+      @media screen and (forced-colors:none) and (prefers-reduced-motion:no-preference){
         .en-packet{animation:en-route 6.4s linear infinite}
         .en-packet-out{animation-delay:-2.1s}
         .en-packet-bus{animation-duration:8.6s;animation-delay:-3.8s}

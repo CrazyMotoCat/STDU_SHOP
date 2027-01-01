@@ -77,7 +77,10 @@ export function CinematicMedia({
         className={imageClassName}
         fill
         preload
-        sizes="(max-width: 760px) 132vw, 100vw"
+        // The mobile lens extends 32% left; desktop cover needs at least
+        // 911px for the 512px minimum hero height at the poster's 16:9 ratio.
+        // calc/max keep Next from filtering out the intermediate image widths.
+        sizes="(max-width: 760px) calc(132vw + 0px), max(100vw, 911px)"
         src="/images/engineering/hero-control-cinematic.webp"
       />
       {enabled && near && !failed && (!paused || frame) && (
