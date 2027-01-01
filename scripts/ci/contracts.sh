@@ -22,3 +22,5 @@ pnpm r1-010d:contract:check
 pnpm r1-010d:contract:test
 node .agent/tasks/R1-004B/verify-contract-lock.mjs
 pnpm cat03:check
+pnpm content:check
+pnpm content:compat:check
