@@ -14,7 +14,7 @@ void startApi(process.env, async () => {
     setTimeout(exit, 1000).unref();
     process.stderr.once('error', exit);
     try {
-      process.stderr.write(`API startup failed; code=${failure}\n`, exit);
+      process.stderr.write(JSON.stringify({ code: failure }) + '\n', exit);
     } catch {
       exit();
     }

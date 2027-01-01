@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { randomUUID } from 'node:crypto';
+import { operationalLog, serverRequestId } from '../operational-log.js';
 import { StaffError, safeMessage } from './errors.js';
 import type { StaffRequest } from './request.js';
 import { CONTENT_ROBOTS, isContentPath } from '../content/ingress.js';
@@ -19,7 +20,7 @@ export class HttpBoundaryFilter implements ExceptionFilter {
     const http = host.switchToHttp();
     const request = http.getRequest<StaffRequest>();
     const response = http.getResponse<Response>();
-    const requestId = request.requestId ?? randomUUID();
+    const requestId = serverRequestId(request.requestId);
     if (isCat03Path(request.path)) {
       const head = request.method === 'HEAD';
       const known = exception instanceof StaffError ? exception : null;
@@ -48,7 +49,7 @@ export class HttpBoundaryFilter implements ExceptionFilter {
       const status = idem ? 409 : error.getStatus();
       response.setHeader('Cache-Control', 'no-store');
       response.setHeader('X-Content-Type-Options', 'nosniff');
-      if (status >= 500) console.error(`requestId=${requestId} code=${code}`);
+      if (status >= 500) operationalLog(code, requestId);
       if (head) {
         response.status(status).end();
         return;
@@ -115,7 +116,7 @@ export class HttpBoundaryFilter implements ExceptionFilter {
       ) {
         const code =
           status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR';
-        console.error(`requestId=${requestId} code=${code}`);
+        operationalLog(code, requestId);
       }
       response.status(status).json(
         legacy?.getResponse() ?? {
@@ -164,7 +165,7 @@ export class HttpBoundaryFilter implements ExceptionFilter {
     const status = error?.getStatus() ?? 500;
     if (error?.retryAfter)
       response.setHeader('Retry-After', String(error.retryAfter));
-    if (status >= 500) console.error(`requestId=${requestId} code=${code}`);
+    if (status >= 500) operationalLog(code, requestId);
     response.status(status).json({
       code,
       message: error ? safeMessage(code) : safeMessage('INTERNAL_ERROR'),

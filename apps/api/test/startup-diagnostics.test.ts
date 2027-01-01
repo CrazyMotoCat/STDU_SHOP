@@ -63,7 +63,7 @@ describe('API startup diagnostics', () => {
     expect(result.status).toBe(1);
     expect(result.stdout).toBe('');
     expect(result.stderr.trim()).toBe(
-      'API startup failed; code=API_CONFIG_FAILED',
+      JSON.stringify({ code: 'API_CONFIG_FAILED' }),
     );
   });
 

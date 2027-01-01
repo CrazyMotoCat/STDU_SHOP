@@ -14,6 +14,7 @@ from ingestion.catalog_import_parser import (
     parse_csv_records,
     parse_xlsx_records,
 )
+from ingestion.operational_log import ReadinessLog
 from ingestion.supplier_backend import router as supplier_backend_router
 
 
@@ -23,6 +24,7 @@ def create_app(
 ) -> FastAPI:
     app = FastAPI(title="STDU ingestion", docs_url=None, redoc_url=None, openapi_url=None)
     app.include_router(supplier_backend_router)
+    readiness_log = ReadinessLog()
 
     @app.get("/health/live")
     async def live() -> dict[str, str]:
@@ -36,11 +38,17 @@ def create_app(
             if not base:
                 raise ValueError("API_INTERNAL_URL is required")
             async with factory() as client:
-                response = await client.get(f"{base.rstrip('/')}/health/ready")
+                response = await client.get(
+                    f"{base.rstrip('/')}/health/ready", follow_redirects=False
+                )
+            readiness_log.observe(
+                "READINESS_UP" if response.status_code == 200 else "READINESS_DOWN",
+                response.headers.get("x-request-id"),
+            )
             if response.status_code == 200:
                 return JSONResponse({"status": "ready"})
-        except httpx.HTTPError, ValueError:
-            pass
+        except httpx.HTTPError, httpx.InvalidURL, ValueError:
+            readiness_log.observe("READINESS_UNREACHABLE")
         return JSONResponse({"status": "not_ready"}, status_code=503)
 
     @app.post("/internal/v1/catalog-import/parse")

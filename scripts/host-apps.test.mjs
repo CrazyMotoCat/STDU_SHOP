@@ -18,6 +18,10 @@ describe('host app ports', () => {
     expect(api.env.INGESTION_INTERNAL_URL).toBe('http://127.0.0.1:28000');
     expect(ingestion.args).toContain('28000');
     expect(ingestion.env.API_INTERNAL_URL).toBe(web.env.API_INTERNAL_URL);
+    expect(ingestion.args).toContain('--no-access-log');
+    expect(ingestion.args[ingestion.args.indexOf('--log-config') + 1]).toMatch(
+      /uvicorn-logging\.json$/,
+    );
   });
 
   it('keeps the normal development bindings', () => {
