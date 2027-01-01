@@ -34,7 +34,7 @@ const paged = (data: unknown[], nextCursor: number | string | null = null) => ({
   data,
   meta: { requestId: req, nextCursor },
 });
-function csv(n = 3): ScopedRun {
+function csv(n = 3): Extract<ScopedRun, { profile: 'csv' }> {
   const value: Run = {
     runId: id,
     documentId: doc,
@@ -338,6 +338,43 @@ describe('SRC-07 file-derived read-only comparison', () => {
       confirmFileRow(mutation, base, s, h, selected),
     ).rejects.toThrow();
   });
+  it.each([
+    'byte count',
+    'result state',
+    'warning count',
+    'warning value',
+  ] as const)(
+    'blocks a CSV selection when the retained %s changes under the same run and hash',
+    async (change) => {
+      const n = 3,
+        source = csv(n),
+        h = head(n);
+      if (change === 'warning value')
+        source.value.result!.warnings.push('ROW_WARNINGS_PRESENT');
+      const { base, read } = transport(
+        source,
+        h,
+        Array.from({ length: n }, (_, i) => fixture(i + 1)),
+      );
+      const chosen = (await fileRows(read, base, source, h))[0]!;
+      const current = structuredClone(source.value);
+      if (change === 'byte count') current.result!.original.size_bytes++;
+      else if (change === 'result state') {
+        current.state = 'NEEDS_MANUAL_REVIEW';
+        current.result!.status = 'NEEDS_MANUAL_REVIEW';
+      } else if (change === 'warning count')
+        current.result!.warnings.push('ROW_WARNINGS_PRESENT');
+      else current.result!.warnings[0] = 'NO_MAPPED_DATA_ROWS';
+      const detailPath = base + '/' + source.value.runId;
+      const reread = vi.fn(async (path: string) =>
+        path === detailPath ? detail(current) : read(path),
+      );
+      await expect(
+        confirmFileRow(reread, base, source, h, chosen),
+      ).rejects.toThrow();
+      expect(reread.mock.calls.map(([path]) => path)).toEqual([detailPath]);
+    },
+  );
   it('does not return a partially-read inventory when the head moves mid-page', async () => {
     const s = csv(3),
       h = head(3),

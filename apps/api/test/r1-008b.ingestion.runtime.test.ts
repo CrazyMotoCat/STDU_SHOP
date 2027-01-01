@@ -566,6 +566,99 @@ describe.skipIf(!enabled)(
       ).toBeGreaterThan(0);
     });
 
+    it('SRC-08: two staff members racing opposite decisions retain one author, one verdict and the original source', async () => {
+      const completed = await finish(
+        String((await run(String((await source()).id))).id),
+      );
+      const [row, sibling] = await owner.ingestionRow.findMany({
+        where: { runId: completed.id },
+        orderBy: { rowNumber: 'asc' },
+      });
+      expect(row?.reviewState).toBe('PENDING');
+      expect(sibling?.reviewState).toBe('PENDING');
+      const reviewers = [
+        full,
+        await actor(['ingestion.review', 'ingestion.read'], 'opposite-verdict'),
+      ];
+      const ids = await Promise.all(
+        reviewers.map(
+          async (reviewer) =>
+            data(await reviewer.request('GET', '/v1/staff/auth/me')).id,
+        ),
+      );
+      expect(new Set(ids).size).toBe(2);
+      const path = BASE + '/rows/' + row!.id + '/decision';
+      const keys = [randomUUID(), randomUUID()];
+      const inputs = ['ACCEPT', 'REJECT'].map((decision) => ({
+        decision,
+        expectedVersion: row!.version,
+        reason: 'TEST concurrent ' + decision,
+      }));
+      const csrf = await Promise.all(
+        reviewers.map((reviewer) => reviewer.csrf()),
+      );
+      const replies = await Promise.all(
+        reviewers.map((reviewer, i) =>
+          reviewer.request('POST', path, inputs[i], keys[i], csrf[i]),
+        ),
+      );
+      expect(replies.map((result) => result.status).sort()).toEqual([200, 409]);
+      const winner = replies.findIndex((r) => r.status === 200);
+      const decision = data(replies[winner]!);
+      expect(decision).toMatchObject({
+        rowId: row!.id,
+        actorId: ids[winner],
+        decision: inputs[winner]!.decision,
+      });
+      expect(
+        (
+          await reviewers[winner]!.write(
+            'POST',
+            path,
+            inputs[winner],
+            keys[winner],
+          )
+        ).body,
+      ).toEqual(replies[winner]!.body);
+      expect(
+        (await full.request('GET', BASE + '/rows/' + row!.id + '/decisions'))
+          .body.data,
+      ).toEqual([decision]);
+      const after = await owner.ingestionRow.findUniqueOrThrow({
+        where: { id: row!.id },
+      });
+      expect(after).toMatchObject({
+        version: row!.version + 1,
+        sourceHash: row!.sourceHash,
+        normalized: row!.normalized,
+        runId: completed.id,
+        rowNumber: row!.rowNumber,
+        reviewState:
+          inputs[winner]!.decision === 'ACCEPT' ? 'ACCEPTED' : 'REJECTED',
+      });
+      expect(
+        await owner.ingestionRow.findUniqueOrThrow({
+          where: { id: sibling!.id },
+        }),
+      ).toEqual(sibling);
+      expect(
+        (
+          await owner.ingestionRun.findUniqueOrThrow({
+            where: { id: completed.id },
+          })
+        ).rawSnapshot,
+      ).toEqual(completed.rawSnapshot);
+      expect(
+        await owner.auditEvent.count({
+          where: {
+            action: 'ingestion.row.decided',
+            changes: { path: ['rowId'], equals: row!.id },
+          },
+        }),
+      ).toBe(1);
+      expect(await unchangedBusiness()).toEqual(baseline);
+    });
+
     it('ING-05: disabling an already queued source and unknown source versions block processing', async () => {
       const src = await source();
       const created = await run(String(src.id));

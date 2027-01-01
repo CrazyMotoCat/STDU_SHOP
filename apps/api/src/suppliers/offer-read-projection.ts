@@ -86,7 +86,7 @@ export function offerFreshnessSql(context: OfferReadContext): Prisma.Sql {
     ELSE 'CURRENT' END`;
 }
 
-function utcText(column: Prisma.Sql): Prisma.Sql {
+export function utcText(column: Prisma.Sql): Prisma.Sql {
   return PrismaRuntime.sql`CASE
     WHEN ${column} IS NULL THEN NULL
     WHEN NOT isfinite(${column}) THEN 'INVALID'

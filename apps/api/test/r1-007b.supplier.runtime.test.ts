@@ -1434,10 +1434,12 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
         const storageKey = storedEntry![0];
 
         if (deniedStatus === 401) {
-          await db!.staffSession.updateMany({
-            where: { staffUserId: recoveryActor.id, revokedAt: null },
-            data: { revokedAt: new Date(), revocationReason: 'ADMIN_REVOKE' },
-          });
+          // Fixture-only revocation. Read and write the instant on the same
+          // PostgreSQL clock as created_at, independent of session timezone.
+          const revoked = await db!.$executeRaw`UPDATE staff_session
+            SET revoked_at=clock_timestamp(), revocation_reason='ADMIN_REVOKE'
+            WHERE staff_user_id=${recoveryActor.id}::uuid AND revoked_at IS NULL`;
+          expect(revoked).toBeGreaterThan(0);
         } else {
           await db!.rolePermission.delete({
             where: { roleId_permissionId: grant },
@@ -3087,6 +3089,395 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
       { label: 'expiry-exact', freshness: 'STALE' },
       { label: 'expiry-future', freshness: 'CURRENT' },
       { label: 'recorded-exact', freshness: 'UNKNOWN' },
+    ]);
+  });
+
+  // The consumer follows the opaque token verbatim. Only the v1 compatibility
+  // witness below rebuilds a previously issued three-digit timestamp token.
+  async function supplierPage(path: string, cursor?: string) {
+    const join = path.includes('?') ? '&' : '?';
+    const result = await actor.agent.request(
+      'GET',
+      path +
+        join +
+        'limit=1' +
+        (cursor ? '&cursor=' + encodeURIComponent(cursor) : ''),
+    );
+    expect(result.status, JSON.stringify(result.body)).toBe(200);
+    const next = record(result.body.meta).nextCursor as string | null;
+    if (next !== null) expect(next).toMatch(/^[A-Za-z0-9_-]{1,512}$/);
+    return { data: result.body.data as JsonRecord[], next };
+  }
+
+  function legacyInstant(cursor: string, field: string, stamp: string) {
+    const keys = JSON.parse(
+      Buffer.from(cursor, 'base64url').toString('utf8'),
+    ) as JsonRecord;
+    keys[field] = stamp.slice(0, 23) + 'Z';
+    return Buffer.from(JSON.stringify(keys)).toString('base64url');
+  }
+
+  it('B04 observedAt: both directions traverse exact UTC microseconds, ties and the former millisecond cursor', async () => {
+    const supplier = await makeSupplier('Observed-time pages ' + randomUUID());
+    const rows: { id: string; utc: string }[] = [];
+    for (const [i, fraction] of [
+      '000801',
+      '000199',
+      '000801',
+      '000803',
+    ].entries()) {
+      const w = await actor.agent.write('POST', '/v1/staff/supplier-offers', {
+        supplierId: supplier.id,
+        supplierPartNumber: 'TIME-' + i,
+        brandId: null,
+        manufacturerName: null,
+        originalPartNumber: null,
+        modification: null,
+        modificationEvidence: 'UNKNOWN',
+        sourceObservedAt: '2025-01-02T12:34:56.' + fraction + '+03:00',
+      });
+      expect(w.status, JSON.stringify(w.body)).toBe(201);
+      rows.push({
+        id: String(payload(w).id),
+        utc: '2025-01-02T09:34:56.' + fraction + 'Z',
+      });
+    }
+    const allAsc = await actor.agent.request(
+      'GET',
+      '/v1/staff/supplier-offers?supplierId=' +
+        supplier.id +
+        '&sortBy=observedAt&sortDirection=ASC',
+    );
+    expect(allAsc.status).toBe(200);
+    expect(
+      (allAsc.body.data as JsonRecord[]).map(
+        (r) => record(r.currentRevision).sourceObservedAt,
+      ),
+    ).toEqual(rows.map((r) => r.utc).sort());
+    for (const dir of ['DESC', 'ASC']) {
+      const ordered = [...rows].sort((a, b) =>
+        a.utc === b.utc
+          ? a.id.localeCompare(b.id)
+          : a.utc.localeCompare(b.utc) * (dir === 'ASC' ? 1 : -1),
+      );
+      const path =
+        '/v1/staff/supplier-offers?supplierId=' +
+        supplier.id +
+        '&sortBy=observedAt&sortDirection=' +
+        dir;
+      let next: string | null = null;
+      for (const [i, wanted] of ordered.entries()) {
+        const page = await supplierPage(path, next ?? undefined);
+        expect(
+          page.data.map((r) => [
+            r.id,
+            record(r.currentRevision).sourceObservedAt,
+          ]),
+        ).toEqual([[wanted.id, wanted.utc]]);
+        if (i === 0 && dir === 'DESC') {
+          const old = await supplierPage(
+            path,
+            legacyInstant(page.next!, 'observedAt', wanted.utc),
+          );
+          expect(old.data.map((r) => r.id)).toEqual([ordered[1]!.id]);
+        }
+        next = page.next;
+        expect(next !== null).toBe(i < ordered.length - 1);
+      }
+    }
+  });
+
+  it('B04 historic ASC cursor: the old server served DESC; finish that traversal without dropping rows', async () => {
+    const supplier = await makeSupplier('Historic order ' + randomUUID());
+    // Distinct exact milliseconds isolate this from the separate precision bug.
+    const expected: string[] = [];
+    for (const ms of ['921', '520', '210', '010']) {
+      const offer = await actor.agent.write(
+        'POST',
+        '/v1/staff/supplier-offers',
+        {
+          supplierId: supplier.id,
+          brandId: null,
+          manufacturerName: null,
+          originalPartNumber: null,
+          modification: null,
+          modificationEvidence: 'UNKNOWN',
+          sourceObservedAt: '2025-01-05T00:00:00.' + ms + 'Z',
+        },
+      );
+      expect(offer.status, JSON.stringify(offer.body)).toBe(201);
+      expected.push(String(payload(offer).id));
+    }
+    const path =
+      '/v1/staff/supplier-offers?supplierId=' +
+      supplier.id +
+      '&sortBy=observedAt&sortDirection=ASC';
+    const fresh = await supplierPage(path);
+    expect(fresh.data.map((r) => r.id)).toEqual([expected[3]]);
+    // Authentic old v1 shape: ASC query fingerprint, but ID and timestamp of
+    // the DESC first page. PostgreSQL/UTC on the previous release emitted .921Z.
+    const unpacked = JSON.parse(
+      Buffer.from(fresh.next!, 'base64url').toString('utf8'),
+    ) as JsonRecord;
+    let token: string | null = Buffer.from(
+      JSON.stringify({
+        v: 1,
+        fingerprint: unpacked.fingerprint,
+        id: expected[0],
+        observedAt: '2025-01-05T00:00:00.921Z',
+      }),
+    ).toString('base64url');
+    for (const id of expected.slice(1)) {
+      expect(token).not.toBeNull();
+      const p = await supplierPage(path, token!);
+      expect(p.data.map((r) => r.id)).toEqual([id]);
+      token = p.next;
+    }
+    expect(token).toBeNull();
+  });
+
+  it('B04 legal supplier name counts supplementary Unicode as characters, consistently with PostgreSQL', async () => {
+    const name = 'TEST-' + '🪛'.repeat(220);
+    const supplier = await makeSupplier(name);
+    const response = await actor.agent.request(
+      'GET',
+      '/v1/staff/suppliers/' + supplier.id,
+    );
+    expect(response.status).toBe(200);
+    expect(payload(response).legalName).toBe(name);
+  });
+
+  it('B04 supplier pricing and name sort: legal multi-byte names produce bounded replayable cursors', async () => {
+    // All characters fit legalName's frozen 240-character bound; normal JSON/base64
+    // alone exceeds the 512-character cursor limit on these valid records.
+    const supplier = await makeSupplier(
+      'Поставщик разных деталей из каталога '.repeat(6) +
+        randomUUID().slice(0, 8),
+    );
+    const { brandId } = await makeCategoryAndBrand();
+    const ids = [];
+    for (const part of ['ONE', 'TWO']) {
+      ids.push(
+        (
+          await makeOffer(
+            supplier.id,
+            brandId,
+            part,
+            '1.0000000000000000001',
+            'RUB',
+          )
+        ).id,
+      );
+    }
+    ids.sort();
+    for (const sort of ['purchaseCost', 'supplierName']) {
+      const path =
+        '/v1/staff/supplier-offers?supplierId=' +
+        supplier.id +
+        '&sortBy=' +
+        sort +
+        '&sortDirection=ASC';
+      const first = await supplierPage(path);
+      expect(first.data.map((r) => r.id)).toEqual(ids.slice(0, 1));
+      const second = await supplierPage(path, first.next!);
+      expect(second.data.map((r) => r.id)).toEqual(ids.slice(1));
+      expect(second.next).toBeNull();
+    }
+  });
+
+  it('B04 immutable long-name page boundary survives a subsequent supplier rename', async () => {
+    const { brandId } = await makeCategoryAndBrand();
+    const a = await makeSupplier(
+      'Альфа технические компоненты '.repeat(7) + randomUUID().slice(0, 8),
+    );
+    const b = await makeSupplier('Бета ' + randomUUID());
+    const firstOffer = await makeOffer(a.id, brandId, 'ALPHA', '3', 'BIF');
+    const nextOffer = await makeOffer(b.id, brandId, 'BETA', '3', 'BIF');
+    const paths = ['purchaseCost', 'supplierName'].map(
+      (sort) =>
+        '/v1/staff/supplier-offers?currency=BIF&sortBy=' +
+        sort +
+        '&sortDirection=ASC',
+    );
+    const pages = [];
+    for (const path of paths) {
+      const page = await supplierPage(path);
+      expect(page.data.map((r) => r.id)).toEqual([firstOffer.id]);
+      pages.push(page);
+    }
+    const rename = await actor.agent.write(
+      'PATCH',
+      '/v1/staff/suppliers/' + a.id,
+      { expectedVersion: a.version, legalName: 'Январь ' + randomUUID() },
+    );
+    expect(rename.status, JSON.stringify(rename.body)).toBe(200);
+    for (const [i, path] of paths.entries()) {
+      // The untouched BETA row remains after the original ALPHA name,
+      // not after its newer, later-sorting name.
+      expect(
+        (await supplierPage(path, pages[i]!.next!)).data.map((r) => r.id),
+      ).toEqual([nextOffer.id]);
+    }
+  });
+
+  it('B04 directory, supplier/offer revisions and supplier offers have independent complete pages', async () => {
+    const a = await makeSupplier('Separate list ' + randomUUID());
+    await makeSupplier('Another directory member ' + randomUUID());
+    const updated = await actor.agent.write(
+      'PATCH',
+      '/v1/staff/suppliers/' + a.id,
+      { expectedVersion: a.version, shortName: 'TEST separate list' },
+    );
+    expect(updated.status).toBe(200);
+    const { brandId } = await makeCategoryAndBrand();
+    const offers = [
+      await makeOffer(a.id, brandId, 'PAGE-A'),
+      await makeOffer(a.id, brandId, 'PAGE-B'),
+    ];
+    const changed = await actor.agent.write(
+      'PATCH',
+      '/v1/staff/supplier-offers/' + offers[0]!.id,
+      {
+        expectedVersion: 1,
+        brandId,
+        manufacturerName: 'Northwind Devices',
+        originalPartNumber: 'PAGE-A',
+        modification: null,
+        modificationEvidence: 'CONFIRMED_NONE',
+        availabilityText: 'TEST available',
+      },
+    );
+    expect(changed.status, JSON.stringify(changed.body)).toBe(200);
+    const dir = await supplierPage('/v1/staff/suppliers');
+    const nextDir = await supplierPage('/v1/staff/suppliers', dir.next!);
+    expect(String(nextDir.data[0]?.id) > String(dir.data[0]?.id)).toBe(true);
+    const paths = [
+      '/v1/staff/suppliers/' + a.id + '/revisions',
+      '/v1/staff/supplier-offers/' + offers[0]!.id + '/revisions',
+      '/v1/staff/suppliers/' + a.id + '/offers',
+    ];
+    const expected = [
+      [payload(updated).revisionId, a.revisionId],
+      [payload(changed).revisionId, offers[0]!.currentRevisionId],
+      offers.map((o) => o.id).sort(),
+    ];
+    const tokens: string[] = [];
+    for (const [i, path] of paths.entries()) {
+      const first = await supplierPage(path);
+      const second = await supplierPage(path, first.next!);
+      expect([...first.data, ...second.data].map((r) => r.id)).toEqual(
+        expected[i],
+      );
+      expect(second.next).toBeNull();
+      tokens.push(first.next!);
+    }
+    // A client changing from the offers tab to the revisions tab must restart
+    // pagination, not silently loop on its first page.
+    const wrong = await actor.agent.request(
+      'GET',
+      paths[0] + '?limit=1&cursor=' + tokens[2],
+    );
+    expect(wrong.status).toBe(400);
+  });
+
+  it('A02/A10 supplier audit: scoped rows and self-read receipts retain native instants and UUID order', async () => {
+    const supplier = await makeSupplier('Audit pages ' + randomUUID());
+    const other = await makeSupplier('Other audit pages ' + randomUUID());
+    const { brandId } = await makeCategoryAndBrand();
+    const offer = await makeOffer(supplier.id, brandId, 'AUDIT-1');
+    const ids = [randomUUID(), randomUUID(), randomUUID()].sort().reverse();
+    // Insert sanitized audit-read receipts into the disposable append-only
+    // journal to place authorized events in one millisecond deterministically.
+    for (const entity of [supplier.id, offer.id]) {
+      const title = entity === offer.id ? 'SupplierOffer' : 'Supplier';
+      const ordered =
+        entity === offer.id
+          ? ids
+              .map(() => randomUUID())
+              .sort()
+              .reverse()
+          : ids;
+      for (const [i, id] of ordered.entries()) {
+        const stamp =
+          '2099-01-02T00:00:00.' + (i === 2 ? '123111' : '123900') + 'Z';
+        const req = randomUUID();
+        await migrationDb!.$executeRaw`
+          INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes)
+          VALUES (${id}::uuid,${stamp}::timestamptz,'STAFF',${actor.id}::uuid,'supplier.audit.read',${title},${entity}::uuid,'SUCCESS',NULL,${req}::uuid,
+            ${JSON.stringify({ entityId: entity, actorId: actor.id, requestId: req })}::jsonb)
+        `;
+      }
+      const path =
+        entity === offer.id
+          ? '/v1/staff/supplier-offers/' + entity + '/audit'
+          : '/v1/staff/suppliers/' + entity + '/audit';
+      const first = await supplierPage(path);
+      expect(first.data).toEqual([
+        {
+          id: ordered[0],
+          entityId: entity,
+          actorId: actor.id,
+          action: 'supplier.audit.read',
+          createdAt: '2099-01-02T00:00:00.123900Z',
+          reasonCode: null,
+          changedFieldNames: [],
+        },
+      ]);
+      const old = await supplierPage(
+        path,
+        legacyInstant(first.next!, 'occurredAt', '2099-01-02T00:00:00.123900Z'),
+      );
+      const second = await supplierPage(path, first.next!);
+      expect(old.data).toEqual(second.data);
+      expect(second.data.map((r) => r.id)).toEqual([ordered[1]]);
+      const third = await supplierPage(path, second.next!);
+      expect(third.data.map((r) => [r.id, r.createdAt])).toEqual([
+        [ordered[2], '2099-01-02T00:00:00.123111Z'],
+      ]);
+    }
+    const otherPage = await supplierPage(
+      '/v1/staff/suppliers/' + other.id + '/audit',
+    );
+    expect(otherPage.data.every((e) => e.entityId === other.id)).toBe(true);
+  });
+
+  it('B04 match proposal queue: one native millisecond can contain multiple proposals including an exact tie', async () => {
+    const { categoryId, brandId } = await makeCategoryAndBrand();
+    const tag = randomUUID().slice(0, 8);
+    const supplier = await makeSupplier('Queue pages ' + tag);
+    const product = await makeProduct(categoryId, brandId, tag);
+    const source = await makeOffer(supplier.id, brandId, 'NW-' + tag);
+    const created = await propose(source, product);
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+    const sourceId = String(payload(created).id);
+    const ids = [randomUUID(), randomUUID(), randomUUID()].sort().reverse();
+    for (const [i, id] of ids.entries()) {
+      const offer = await makeOffer(supplier.id, brandId, 'NW-' + tag);
+      const stamp =
+        '2099-01-02T00:00:00.' + (i === 2 ? '888111' : '888901') + 'Z';
+      // Each pending proposal has its own real offer/revision and the exact
+      // snapshots returned by a successful strict-identity command.
+      await migrationDb!.$executeRaw`
+        INSERT INTO product_match_proposal (id,offer_id,offer_revision_id,proposed_product_id,offer_identity_snapshot,product_identity_snapshot,evidence_kind,state,created_by_staff_user_id,created_at)
+        SELECT ${id}::uuid,${offer.id}::uuid,${offer.currentRevisionId}::uuid,proposed_product_id,offer_identity_snapshot,product_identity_snapshot,evidence_kind,'PENDING',created_by_staff_user_id,${stamp}::timestamptz
+        FROM product_match_proposal WHERE id=${sourceId}::uuid
+      `;
+    }
+    const path = '/v1/staff/supplier-match-proposals?state=PENDING';
+    const first = await supplierPage(path);
+    expect(first.data.map((r) => [r.id, r.createdAt])).toEqual([
+      [ids[0], '2099-01-02T00:00:00.888901Z'],
+    ]);
+    const old = await supplierPage(
+      path,
+      legacyInstant(first.next!, 'createdAt', '2099-01-02T00:00:00.888901Z'),
+    );
+    const second = await supplierPage(path, first.next!);
+    expect(old.data).toEqual(second.data);
+    expect(second.data.map((r) => r.id)).toEqual([ids[1]]);
+    const third = await supplierPage(path, second.next!);
+    expect(third.data.map((r) => [r.id, r.createdAt])).toEqual([
+      [ids[2], '2099-01-02T00:00:00.888111Z'],
     ]);
   });
 
