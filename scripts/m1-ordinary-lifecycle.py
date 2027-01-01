@@ -761,6 +761,61 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         verify_backup(evidence, self.run_id)
         self.observe("logical-backup-restore")
 
+    def operator_state(self, database):
+        # Never persist raw credential verifier bytes. Compare only private synthetic
+        # role state, public relations, and the complete ordered migration ledger.
+        common = self.pg("SELECT jsonb_build_array((SELECT jsonb_agg(to_jsonb(r)) FROM pg_authid r WHERE rolname='stdu_runtime'),(SELECT jsonb_agg(jsonb_build_array(relname,relkind) ORDER BY relname) FROM pg_class WHERE relnamespace='public'::regnamespace),to_regclass('public._prisma_migrations') IS NOT NULL);", database=database)
+        parsed = json.loads(common)
+        ledger = self.pg("SELECT jsonb_agg(to_jsonb(m) ORDER BY migration_name) FROM public._prisma_migrations m;", database=database) if parsed[2] else ""
+        return hashlib.sha256((common + "\n" + ledger).encode()).hexdigest()
+
+    def stale_receipt_refusal(self):
+        # Only the brand-new hosted trial receipt. Hardlink keeps the exact
+        # original inode/mode/bytes for restoration. Never edit a foreign file.
+        directory = ROOT / ".local" / "docker-targets" / self.project
+        receipt = directory / "receipt.json"
+        require(directory.resolve() == directory and receipt.is_file() and not receipt.is_symlink() and receipt.stat().st_nlink == 1, "own ordinary receipt absent or ambiguous")
+        original, original_inode = receipt.read_bytes(), receipt.stat().st_ino
+        data = json.loads(original)
+        require(data.get("target", {}).get("daemon") == self.target["daemon_id"] and data["target"].get("project") == self.project and data["target"].get("workdir") == str(ROOT), "receipt is not this confirmed local installation")
+        require({c["id"] for c in data["resources"]["containers"]} == {self.service(k)["id"] for k in DEPENDENCIES}, "receipt container IDs differ from owned ledger")
+        require({v["name"] for v in data["resources"]["volumes"]} == {v["name"] for (kind, _), v in self.active.items() if kind == "volume"}, "receipt volumes differ from owned ledger")
+        def sample():
+            self.assert_topology(DEPENDENCIES, healthy=True, host=True)
+            return ([self.inspect("container", self.service(k)["id"])["State"]["StartedAt"] for k in sorted(DEPENDENCIES)], self.pg("SELECT system_identifier::text || ':' || pg_postmaster_start_time()::text FROM pg_control_system();"), self.operator_state("stdu"))
+        before = sample()
+        data["target"]["daemon"] = "stale-" + self.run_id
+        stale = json.dumps(data).encode()
+        keep, staged = directory / ("m1-owned-" + self.run_id + ".save"), directory / ("m1-owned-" + self.run_id + ".new")
+        with os.fdopen(os.open(staged, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "wb") as stream:
+            stream.write(stale)
+        os.link(receipt, keep)
+        stale_inode = staged.stat().st_ino
+        os.replace(staged, receipt)
+        try:
+            code, out, err = run_command(["pnpm", "infra:stop"], self.env, self.allowance(60))
+            require(code != 0 and "Docker target is unconfirmed or belongs to a different installation." in out + err, "stale ordinary receipt did not refuse stop for target mismatch")
+            require(before == sample(), "rejected stop changed owned service identities, start times or PostgreSQL state")
+        finally:
+            require(receipt.is_file() and not receipt.is_symlink() and receipt.stat().st_ino == stale_inode and receipt.read_bytes() == stale and keep.stat().st_ino == original_inode and keep.read_bytes() == original, "receipt changed independently; preserve and inspect")
+            os.replace(keep, receipt)
+            require(receipt.stat().st_ino == original_inode and receipt.stat().st_nlink == 1 and receipt.read_bytes() == original, "original receipt was not restored")
+        return {"stale_receipt_stop_refused": True, "resources_unchanged": True, "original_receipt_restored": True}
+
+    def operator_refusals(self):
+        env = dict(self.env)
+        values = dict(line.split("=", 1) for line in ENV.read_text().splitlines() if line)
+        # A valid independent DB in this owned cluster; not a made-up host/DSN.
+        require(self.pg("SELECT current_database() || ':' || current_user;", database="postgres") == "postgres:stdu", "alternate local database unavailable")
+        env["MIGRATION_DATABASE_URL"] = values["MIGRATION_DATABASE_URL"].rsplit("/", 1)[0] + "/postgres"
+        before = [self.operator_state(db) for db in ("stdu", "postgres")]
+        for args in (["node", "--env-file=.env.local", "apps/api/scripts/prepare-runtime-role.mjs"], ["pnpm", "db:migrate:deploy"]):
+            code, out, err = run_command(args, env, self.allowance(60))
+            require(code != 0 and (out + "\n" + err).count("No alternate target was used.") == 1, "wrong target CLI did not fail closed")
+            require(all(secret not in out + err for secret in [env["MIGRATION_DATABASE_URL"], values["POSTGRES_PASSWORD"], values["STDU_RUNTIME_PASSWORD"]]), "operator refusal leaked a synthetic credential")
+            require(before == [self.operator_state(db) for db in ("stdu", "postgres")], "wrong-target operator refusal changed database/role/ledger")
+        return {"actual_commands_refused": ["role", "deploy"], "same_cluster_other_db": True, "both_snapshots_unchanged": True, "no_secret_output": True}
+
     def workload(self):
         self.preflight()
         self.config()
@@ -768,9 +823,19 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.assert_topology(DEPENDENCIES, healthy=True, host=True)
         self.observe("infra-ready")
         self.assert_target()
-        command(["node", "--env-file=.env.local", "apps/api/scripts/prepare-runtime-role.mjs"], self.env, self.allowance(60))
+        db_proof = self.operator_refusals()
+        db_proof.update(self.stale_receipt_refusal())
+        role_output = command(["node", "--env-file=.env.local", "apps/api/scripts/prepare-runtime-role.mjs"], self.env, self.allowance(90))
+        require(role_output.count("PASS stdu_runtime role prepared on verified local PostgreSQL.") == 1, "ordinary role proof missing")
         self.observe("role-initialized")
-        self.pnpm("db:migrate:deploy")
+        deploy = self.pnpm("db:migrate:deploy", timeout=180)
+        require(deploy.count("PASS Prisma deploy on verified local PostgreSQL.") == 1, "ordinary migration proof missing")
+        after = self.operator_state("stdu")
+        repeat = self.pnpm("db:migrate:deploy", timeout=180)
+        require(repeat.count("PASS Prisma deploy on verified local PostgreSQL.") == 1 and self.operator_state("stdu") == after, "ordinary repeat changed ledger, catalog or role")
+        db_proof.update(approved_role=True, approved_deploy=True, repeat_noop=True)
+        self.ledger["operator_target"] = db_proof
+        self.save()
         self.observe("migrated")
         assert_free_ports((3000, 3001))
         self.mutate("compose:up", lambda: self.pnpm("compose:up", timeout=780), creation=True)
@@ -1031,6 +1096,7 @@ def verify_ledgers(directory, commit):
     seen_pg_system_ids = set()
     for p, l in zip(paths, ledgers):
         require(re.fullmatch(r"[0-9a-f]{32}", l["run"]) and p.parent.name == l["run"] and l["project"] == "stdu-m1-" + l["run"] and l["source_commit"] == commit and l["task"] == TASK and l["result"] == "PASS_REAL_ORDINARY_LIFECYCLE" and l["cleanup"] == "CONFIRMED" and l["observations"] == STAGES and not l["residual"] and not l["uncertain"] and l["foreign_resources_untouched"] is True and l.get("ports_released") == list(PORTS) and l.get("checkout_restore") == "CONFIRMED" and l["evidence_saved_before_cleanup"] is True and all(i["outcome"] == "CONFIRMED" for i in l["intents"]), "ordinary lifecycle result/cleanup ledger mismatch")
+        require(l.get("operator_target") == {"actual_commands_refused": ["role", "deploy"], "same_cluster_other_db": True, "both_snapshots_unchanged": True, "no_secret_output": True, "approved_role": True, "approved_deploy": True, "repeat_noop": True, "stale_receipt_stop_refused": True, "resources_unchanged": True, "original_receipt_restored": True}, "ordinary verified database target/repeat proof missing")
         verify_backup(l.get("logical_backup"), l["run"])
         pg_system_ids = {l["logical_backup"]["source_system_id"], l["logical_backup"]["target_system_id"]}
         require(not seen_pg_system_ids.intersection(pg_system_ids), "PostgreSQL system identity reused across independent trials")

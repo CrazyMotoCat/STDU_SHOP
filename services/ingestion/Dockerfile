@@ -9,4 +9,4 @@ COPY services/ingestion/src ./src
 RUN uv sync --frozen --no-dev && useradd --create-home --uid 10001 app
 USER app
 EXPOSE 8000
-CMD [".venv/bin/uvicorn", "ingestion.main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD [".venv/bin/uvicorn", "ingestion.main:app", "--no-access-log", "--log-config", "/app/src/ingestion/uvicorn-logging.json", "--host", "0.0.0.0", "--port", "8000"]

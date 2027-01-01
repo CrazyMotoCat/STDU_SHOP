@@ -73,13 +73,26 @@ describe('legacy HTTP diagnostics preserve response contracts', () => {
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
       try {
-        const response = await fetch(base + path);
+        const spoofedId = 'c6127d72-8b84-4f4a-b452-e426d0e01c48';
+        const response = await fetch(
+          base + path + '?CONFIDENTIAL_QUERY_FIXTURE',
+          {
+            headers: {
+              'x-request-id': spoofedId,
+              cookie: 'secret=CONFIDENTIAL_COOKIE_FIXTURE',
+            },
+          },
+        );
         expect(response.status).toBe(status);
         expect(await response.json()).toEqual(body);
         const requestId = response.headers.get('x-request-id');
         expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(requestId).not.toBe(spoofedId);
         expect(log).toHaveBeenCalledExactlyOnceWith(
-          `requestId=${requestId} code=${status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR'}`,
+          JSON.stringify({
+            code: status === 503 ? 'DEPENDENCY_UNAVAILABLE' : 'INTERNAL_ERROR',
+            requestId,
+          }),
         );
       } finally {
         log.mockRestore();

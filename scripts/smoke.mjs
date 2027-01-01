@@ -3,17 +3,12 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import {
-  loadLocalEnv,
-  requireFreePort,
-  reportFailure,
-  run,
-  root,
-} from './lib.mjs';
+import { loadLocalEnv, requireFreePort, reportFailure, root } from './lib.mjs';
 
 import { smokePorts, withHostApps } from './host-apps.mjs';
 
 import { withSmokeProject } from './smoke-project.mjs';
+import { executeOperator } from '../apps/api/scripts/operator-database.mjs';
 
 const mode = process.argv[2];
 
@@ -169,12 +164,12 @@ async function main() {
       process.env.FILE_STORAGE_ROOT = resolve(dir, 'files');
       await startHealthy(['postgres', 'redis'], 90000);
       signal.throwIfAborted();
-      await run('pnpm', ['db:runtime-role:init'], {
-        signal: AbortSignal.timeout(60000),
+      await executeOperator('role', [], {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
       });
       signal.throwIfAborted();
-      await run('pnpm', ['db:migrate:deploy'], {
-        signal: AbortSignal.timeout(60000),
+      await executeOperator('deploy', [], {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(60000)]),
       });
       signal.throwIfAborted();
       if (mode === 'compose') {

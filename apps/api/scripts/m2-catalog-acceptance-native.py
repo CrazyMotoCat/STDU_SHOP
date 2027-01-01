@@ -502,7 +502,7 @@ def main():
                 SESSION_HMAC_KEY=secrets.token_hex(32),
                 RATE_LIMIT_KEY=secrets.token_hex(32),
             )
-            call(["node", "scripts/prepare-runtime-role.mjs"], env, API, log=log)
+            call(["node", "scripts/m2-native-fixture-role.mjs", tmp / "data"], env, API, log=log)
             migrate = [API / "node_modules/.bin/prisma", "migrate", "deploy"]
             call(migrate, env, API, log=log)
             if set(suites) & {"import", "import-extra"}:

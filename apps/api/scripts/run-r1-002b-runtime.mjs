@@ -1,3 +1,4 @@
+import { prepareLeasedFixtureRole } from './fixture-role.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
@@ -234,11 +235,12 @@ async function waitForRedis(url) {
   );
 }
 
+let pgLease;
 async function provisionRuntimeRole(env) {
-  await run(
-    process.execPath,
-    [resolve(scriptRoot, 'prepare-runtime-role.mjs')],
-    { env, capture: true },
+  await prepareLeasedFixtureRole(
+    pgLease,
+    env.MIGRATION_DATABASE_URL,
+    env.STDU_RUNTIME_PASSWORD,
   );
 }
 
@@ -248,7 +250,7 @@ async function expectRuntimeRoleProvisioningRefusal(env, scenario) {
   } catch (error) {
     if (
       error instanceof Error &&
-      error.stderr?.includes(
+      error.message.includes(
         'Runtime role provisioning refused existing membership, ownership, or privileges.',
       )
     )
@@ -867,7 +869,13 @@ async function verifyPopulatedRepeatMigration(ownerUrl, baseEnv) {
   }
 }
 
-async function runWorkload({ ports: [pgPort, redisPort], storage, dir }) {
+async function runWorkload(lease) {
+  pgLease = lease;
+  const {
+    ports: [pgPort, redisPort],
+    storage,
+    dir,
+  } = lease;
   const configs = prepareToolConfigs(
     dir,
     repoRoot,

@@ -171,9 +171,14 @@ describe('SEC-API-ROUTE-001 HTTP boundary and route matching', () => {
       try {
         const response = await fetch(base + url);
         expect(response.status).toBe(500);
-        expect((await response.json()).code).toBe('INTERNAL_ERROR');
-        expect(log).toHaveBeenCalledWith(
-          expect.stringContaining('code=INTERNAL_ERROR'),
+        const requestId = response.headers.get('x-request-id');
+        expect(requestId).toMatch(/^[a-f0-9-]{36}$/);
+        expect(await response.json()).toMatchObject({
+          code: 'INTERNAL_ERROR',
+          requestId,
+        });
+        expect(log).toHaveBeenCalledExactlyOnceWith(
+          JSON.stringify({ code: 'INTERNAL_ERROR', requestId }),
         );
       } finally {
         log.mockRestore();
