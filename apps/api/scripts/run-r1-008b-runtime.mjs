@@ -10,6 +10,7 @@ import { Client } from 'pg';
 import { Redis } from 'ioredis';
 import { m23CleanEnv, m23CleanDirectEnv } from './m23-acceptance-stand.mjs';
 import { m23Markers, markTtlSeconds } from './m23-runtime-ownership.mjs';
+import { requireM23RuntimeReceipt } from './m23-runtime-receipt.mjs';
 import { runCreateMigrationProof } from './r1-009b-migration-proof.mjs';
 import { withProcesses } from '../../../scripts/process-lifecycle.mjs';
 
@@ -469,23 +470,12 @@ async function main() {
           },
         );
         if (suite === 'm23-cross-track.runtime.test.ts') {
-          const prefix = 'M23_CROSS_RUNTIME_PASS ';
-          const receipts = output
-            .split(/\r?\n/)
-            .filter((line) => line.startsWith(prefix));
           const checkoutSha = await run('git', [
             'rev-parse',
             '--verify',
             'HEAD',
           ]);
-          if (
-            receipts.length !== 1 ||
-            JSON.parse(receipts[0].slice(prefix.length)).checkoutSha !==
-              checkoutSha
-          )
-            throw new Error(
-              'Missing unique M23 runtime receipt for this checkout; a skipped suite is not evidence.',
-            );
+          requireM23RuntimeReceipt(output, checkoutSha);
         }
         console.log(output);
       }
