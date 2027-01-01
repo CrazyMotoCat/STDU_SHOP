@@ -308,12 +308,20 @@ const m46Needs = lines(
   '      [',
   '        plan,',
   '        full,',
+  '        m3-extracted-csv,',
+  '        m3-extracted-pdf,',
   '        m46-admission,',
   '        m46-pdf-dry,',
   '        m46-pdf-db-dry,',
   '        m46-pdf-db-controlled,',
   '        m46-pdf-positive,',
   '        m46-pdf-positive-controlled,',
+  '        m46-pdf-extraction,',
+  '        m46-pdf-extraction-controlled,',
+  '        m46-pdf-technical,',
+  '        m46-pdf-technical-controlled,',
+  '        m46-pdf-restore,',
+  '        m46-xlsx-dry,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -390,6 +398,13 @@ const pdfDryTrial = lines(
   '          print("PDF_DRY_EVIDENCE " + json.dumps({k: ledger[k] for k in ("source_commit", "run", "result", "cleanup", "positive", "negative", "resources")}, separators=(",", ":"), sort_keys=True))',
   '          PY',
 ).trimEnd();
+const m3RuntimeGate = lines(
+  '      - name: Require both actual M3 retained-file comparisons and verified cleanup',
+  '        env:',
+  '          M3_CSV_RESULT: ${{ needs.m3-extracted-csv.result }}',
+  '          M3_PDF_RESULT: ${{ needs.m3-extracted-pdf.result }}',
+  '        run: test "$M3_CSV_RESULT" = success && test "$M3_PDF_RESULT" = success',
+).trimEnd();
 const fullMergeGate = lines(
   "    name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}",
   '    if: ${{ always() }}',
@@ -404,6 +419,7 @@ const fullMergeGate = lines(
   '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
   '        with:',
   '          node-version-file: .node-version',
+  m3RuntimeGate,
   '      - name: Require actual M4.6 hosted admission evidence',
   '        env:',
   '          M46_RESULT: ${{ needs.m46-admission.result }}',
@@ -428,6 +444,30 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_PDF_POSITIVE_CONTROLLED_RESULT: ${{ needs.m46-pdf-positive-controlled.result }}',
   '        run: test "$M46_PDF_POSITIVE_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF extraction and physical provenance',
+  '        env:',
+  '          M46_PDF_EXTRACTION_RESULT: ${{ needs.m46-pdf-extraction.result }}',
+  '        run: test "$M46_PDF_EXTRACTION_RESULT" = success',
+  '      - name: Require separate controlled PDF extraction contract and pinned tests',
+  '        env:',
+  '          M46_PDF_EXTRACTION_CONTROLLED_RESULT: ${{ needs.m46-pdf-extraction-controlled.result }}',
+  '        run: test "$M46_PDF_EXTRACTION_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF retained technical workflow',
+  '        env:',
+  '          M46_PDF_TECHNICAL_RESULT: ${{ needs.m46-pdf-technical.result }}',
+  '        run: test "$M46_PDF_TECHNICAL_RESULT" = success',
+  '      - name: Require separate controlled retained PDF proof',
+  '        env:',
+  '          M46_PDF_TECHNICAL_CONTROLLED_RESULT: ${{ needs.m46-pdf-technical-controlled.result }}',
+  '        run: test "$M46_PDF_TECHNICAL_CONTROLLED_RESULT" = success',
+  '      - name: Require actual sealed PDF paired recovery and verified cleanup',
+  '        env:',
+  '          M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}',
+  '        run: test "$M46_PDF_RESTORE_RESULT" = success',
+  '      - name: Require actual XLSX-TEXT-1 dry evidence without admission',
+  '        env:',
+  '          M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}',
+  '        run: test "$M46_XLSX_DRY_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -448,6 +488,86 @@ function assertPdfDryCoverage(source) {
     fullMergeGate,
   );
 }
+
+function m3RuntimeJob(format) {
+  const csv = format === 'csv';
+  return lines(
+    `    name: M3 SRC-07 retained ${csv ? 'CSV' : 'sealed PDF'} and unlinked supplier comparison`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${csv ? 60 : 75}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    ...(csv
+      ? [
+          '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+          '        with:',
+          '          node-version-file: .node-version',
+          '      - name: M3 retained-file witness unit tests (not runtime evidence)',
+          '        run: node --test scripts/m3-extracted-browser-proof.node.mjs',
+          '      - name: M3 retained-file launcher ledger unit tests (not runtime evidence)',
+          '        run: python3 -B scripts/m3-extracted-launcher.test.py',
+        ]
+      : []),
+    `      - name: Real isolated ${csv ? 'CSV' : 'sealed PDF'} row, exact SKU, two offers and verified cleanup`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m3-extracted-${format}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m3-extracted-owned-run.py --format ${format} | tee "$task_temp/runtime.log"`,
+    `          test "$(grep -c '^M3_FILE_RUNTIME_PASS:' "$task_temp/runtime.log")" = 1`,
+    `          grep -Fxq "M3_FILE_RUNTIME_PASS:${format}:$GITHUB_SHA" "$task_temp/runtime.log"`,
+    '          find "$task_temp" -type f -name ledger.json -print0 >"$task_temp/ledger-paths"',
+    `          mapfile -d '' -t ledgers <"$task_temp/ledger-paths"`,
+    '          test "${#ledgers[@]}" = 1',
+    `          python3 -B scripts/m3-extracted-owned-run.py --verify-ledger "\${ledgers[0]}" --format ${format} --commit "$GITHUB_SHA"`,
+  ).trimEnd();
+}
+
+test('both exact M3 hosted file workflows and their shared witness unit tests are mandatory', () => {
+  for (const [format, start, end] of [
+    ['csv', '\n  m3-extracted-csv:\n', '\n  m3-extracted-pdf:'],
+    ['pdf', '\n  m3-extracted-pdf:\n', '\n  m46-xlsx-dry:'],
+  ]) {
+    assert.equal(section(full, start, end), m3RuntimeJob(format));
+  }
+  assertPdfDryCoverage(full);
+  const gate =
+    'test "$M3_CSV_RESULT" = success && test "$M3_PDF_RESULT" = success';
+  for (const csv of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    for (const pdf of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = {};
+      if (csv !== undefined) env.M3_CSV_RESULT = csv;
+      if (pdf !== undefined) env.M3_PDF_RESULT = pdf;
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(
+        result.status,
+        csv === 'success' && pdf === 'success' ? 0 : 1,
+      );
+    }
+  }
+});
 
 test('PDF dry evidence is mandatory, exact, bounded and separate from admission', () => {
   assertM46Coverage(full);
@@ -764,6 +884,449 @@ test('PDF positive scan-only requires both genuine bounded evidence and separate
       assert.equal(result.error, undefined);
       assert.equal(result.status, state === 'success' ? 0 : 1);
     }
+  }
+});
+
+const pdfExtractionTrial = (mode, name, timeout, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${timeout}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-extraction-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-extraction-owned-run.py --${mode}`,
+    `          python3 -B scripts/m46-pdf-extraction-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const pdfExtractionGenuineTrial = pdfExtractionTrial(
+  'genuine',
+  'M4.6 sealed PDF-TEXT-1 real isolated extraction and physical provenance',
+  60,
+  'Real sealed PDF through independent scan, current fenced private parser, retained physical rows and rollback',
+);
+const pdfExtractionControlledTrial = pdfExtractionTrial(
+  'controlled',
+  'M4.6 sealed PDF extraction controlled contract (separate fresh isolated PostgreSQL)',
+  40,
+  'Controlled PostgreSQL role and atomic rollback regressions and separate networkless pinned verifier and parser tests',
+);
+function assertPdfExtractionCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-extraction:\n',
+      '\n  m46-pdf-extraction-controlled:',
+    ),
+    pdfExtractionGenuineTrial,
+  );
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-extraction-controlled:\n',
+      '\n  m46-pdf-positive:',
+    ),
+    pdfExtractionControlledTrial,
+  );
+  assertPdfPositiveCoverage(source);
+}
+test('PDF extraction requires genuine fenced parser and separate controlled DB on the exact candidate', () => {
+  assertPdfExtractionCoverage(full);
+  for (const [mode, job] of [
+    ['genuine', pdfExtractionGenuineTrial],
+    ['controlled', pdfExtractionControlledTrial],
+  ]) {
+    for (const [before, after] of [
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      [
+        'if: $' +
+          "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+        'if: false',
+      ],
+      [
+        `scripts/m46-pdf-extraction-owned-run.py --${mode}`,
+        `scripts/m46-pdf-extraction-owned-run.py --${mode} || true`,
+      ],
+      [`scripts/m46-pdf-extraction-owned-run.py --${mode}`, 'echo skipped'],
+      [
+        `scripts/m46-pdf-extraction-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        'echo skipped',
+      ],
+      [
+        `scripts/m46-pdf-extraction-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        `scripts/m46-pdf-extraction-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA" || true`,
+      ],
+    ]) {
+      assert.throws(() =>
+        assertPdfExtractionCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+    }
+  }
+  for (const [job, variable] of [
+    ['m46-pdf-extraction', 'M46_PDF_EXTRACTION_RESULT'],
+    ['m46-pdf-extraction-controlled', 'M46_PDF_EXTRACTION_CONTROLLED_RESULT'],
+  ]) {
+    const needs = m46Needs;
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [needs, needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ]) {
+      assert.throws(() =>
+        assertPdfExtractionCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    }
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = state === undefined ? {} : { [variable]: state };
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
+  }
+});
+
+const pdfTechnicalTrial = (mode, name, timeout, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${timeout}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-technical-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-technical-owned-run.py --${mode}`,
+    `          python3 -B scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const pdfTechnicalGenuineTrial = pdfTechnicalTrial(
+  'genuine',
+  'M4.6 sealed PDF-TEXT-1 real retained technical workflow and physical handoff',
+  75,
+  'Real sealed PDF extraction, retained manual engineering, browser and technical-only handoff',
+);
+const pdfTechnicalControlledTrial = pdfTechnicalTrial(
+  'controlled',
+  'M4.6 sealed PDF retained technical controlled contract (separate fresh isolated PostgreSQL)',
+  40,
+  'Controlled retained proof, disjoint role and immutable source drift regressions',
+);
+function assertPdfTechnicalCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-technical:\n',
+      '\n  m46-pdf-technical-controlled:',
+    ),
+    pdfTechnicalGenuineTrial,
+  );
+  assert.equal(
+    section(
+      source,
+      '\n  m46-pdf-technical-controlled:\n',
+      '\n  m46-pdf-extraction:',
+    ),
+    pdfTechnicalControlledTrial,
+  );
+  assertPdfExtractionCoverage(source);
+}
+test('PDF technical requires genuine retained browser workflow and separate controlled DB on the exact candidate', () => {
+  assertPdfTechnicalCoverage(full);
+  for (const [mode, job] of [
+    ['genuine', pdfTechnicalGenuineTrial],
+    ['controlled', pdfTechnicalControlledTrial],
+  ]) {
+    for (const [before, after] of [
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      [
+        'if: $' +
+          "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+        'if: false',
+      ],
+      [
+        `scripts/m46-pdf-technical-owned-run.py --${mode}`,
+        `scripts/m46-pdf-technical-owned-run.py --${mode} || true`,
+      ],
+      [`scripts/m46-pdf-technical-owned-run.py --${mode}`, 'echo skipped'],
+      [
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        'echo skipped',
+      ],
+      [
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+        `scripts/m46-pdf-technical-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA" || true`,
+      ],
+    ]) {
+      assert.throws(() =>
+        assertPdfTechnicalCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+    }
+  }
+  for (const [job, variable] of [
+    ['m46-pdf-technical', 'M46_PDF_TECHNICAL_RESULT'],
+    ['m46-pdf-technical-controlled', 'M46_PDF_TECHNICAL_CONTROLLED_RESULT'],
+  ]) {
+    const needs = m46Needs;
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [needs, needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ]) {
+      assert.throws(() =>
+        assertPdfTechnicalCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    }
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const env = state === undefined ? {} : { [variable]: state };
+      const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
+  }
+});
+
+const pdfRestoreTrial = lines(
+  '    name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 75',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Real sealed PDF technical history and independent paired synthetic recovery',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-restore-genuine-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-restore-owned-run.py --genuine',
+  '          python3 -B scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+).trimEnd();
+
+function assertPdfRestoreCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-pdf-restore:\n', '\n  m46-pdf-technical:'),
+    pdfRestoreTrial,
+  );
+  assertPdfTechnicalCoverage(source);
+}
+test('PDF paired restore requires actual independent source and target recovery on the exact candidate', () => {
+  assertPdfRestoreCoverage(full);
+  for (const [before, after] of [
+    ['set -euo pipefail', 'set +e'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['timeout-minutes: 75', 'timeout-minutes: 75\n    continue-on-error: true'],
+    [
+      'if: $' +
+        "{{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+      'if: false',
+    ],
+    [
+      'scripts/m46-pdf-restore-owned-run.py --genuine',
+      'scripts/m46-pdf-restore-owned-run.py --genuine || true',
+    ],
+    ['scripts/m46-pdf-restore-owned-run.py --genuine', 'echo skipped'],
+    [
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'echo skipped',
+    ],
+    [
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+      'scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA" || true',
+    ],
+  ]) {
+    assert.throws(() =>
+      assertPdfRestoreCoverage(
+        replaceOnce(
+          full,
+          pdfRestoreTrial,
+          replaceOnce(pdfRestoreTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M46_PDF_RESTORE_RESULT';
+  const binding = variable + ': $' + '{{ needs.m46-pdf-restore.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m46-pdf-restore,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertPdfRestoreCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
+});
+
+const xlsxDryTrial = lines(
+  '    name: M4.6 XLSX-TEXT-1 standalone dry evidence (no admission)',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 60',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Run both bounded models and verify real original and every decoded XML scan',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-dry-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py',
+  '          python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+).trimEnd();
+
+function assertXlsxDryCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-xlsx-dry:\n', '\n  m46-pdf-restore:'),
+    xlsxDryTrial,
+  );
+  assertPdfRestoreCoverage(source);
+}
+
+test('standalone XLSX dry evidence is mandatory and cannot replace any prior exact gate', () => {
+  assertXlsxDryCoverage(full);
+  const runner =
+    'RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py';
+  const check =
+    'python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"';
+  for (const [before, after] of [
+    [runner, 'echo skipped'],
+    [runner, runner + ' || true'],
+    [check, 'echo skipped'],
+    [check, check.replace('"$GITHUB_SHA"', 'main')],
+    [check, check + ' || true'],
+    ['set -euo pipefail', 'set +e'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['needs: plan', 'needs: []'],
+    ['timeout-minutes: 60', 'timeout-minutes: 60\n    continue-on-error: true'],
+  ]) {
+    assert.throws(() =>
+      assertXlsxDryCoverage(
+        replaceOnce(
+          full,
+          xlsxDryTrial,
+          replaceOnce(xlsxDryTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M46_XLSX_DRY_RESULT';
+  const binding = variable + ': $' + '{{ needs.m46-xlsx-dry.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m46-xlsx-dry,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertXlsxDryCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
   }
 });
 

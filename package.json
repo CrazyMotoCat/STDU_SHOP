@@ -58,7 +58,7 @@
     "catalog:route:check": "node scripts/catalog-route-check.mjs",
     "catalog:runtime:check": "pnpm --filter @stdu/api exec node scripts/run-r1-004b-migration-check.mjs",
     "client:generate": "node scripts/contracts.mjs generate-client",
-    "specification:contract:check": "node scripts/specification-contract-check.mjs",
+    "specification:contract:check": "node scripts/specification-contract-check.mjs && node scripts/pdf-extraction-contract-check.mjs && node scripts/pdf-technical-contract-check.mjs",
     "inquiry:openapi:export": "node scripts/inquiry-openapi-export.mjs",
     "inquiry:contract:check": "pnpm inquiry:openapi:export && node scripts/validate-openapi.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json && node scripts/inquiry-openapi-contract.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json",
     "r1-010d:contract:check": "node docs/contracts/check-R1-010D.mjs",

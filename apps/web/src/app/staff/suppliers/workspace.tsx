@@ -4,6 +4,14 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import styles from './workspace.module.css';
+import { OfferComparison, type ComparisonPage } from './offer-comparison';
+import { InquiryOfferComparison } from './inquiry-offer-comparison';
+import { InquiryFileMode } from './inquiry-file-mode';
+import {
+  catalogMatchLabel,
+  OfferPriceDates,
+  priceFreshnessLabel,
+} from './offer-price-facts';
 import {
   clearSupplierCreateAttempt,
   prepareSupplierCreateAttempt,
@@ -204,6 +212,10 @@ export default function SupplierWorkspace({
   const [profileRow, setSupplier] = useState<Supplier | null>(null);
   const [revisionRows, setRevisions] = useState<RecordValue[]>([]);
   const [offerRows, setOffers] = useState<Offer[]>([]);
+  const [offersMode, setOffersMode] = useState<
+    'registry' | 'comparison' | 'inquiry'
+  >('registry');
+  const comparisonMode = offersMode !== 'registry';
   const [brandRows, setBrands] = useState<Reference[]>([]);
   const [proposalRows, setProposals] = useState<Proposal[]>([]);
   const [candidateRows, setCandidates] = useState<Candidate[]>([]);
@@ -293,6 +305,9 @@ export default function SupplierWorkspace({
     codes.every((code) => permissionCodes.includes(code));
   const can = (...codes: string[]) =>
     ready('permissions') && mayShowForm(...codes);
+  const canViewInquiryOffers =
+    can('suppliers.offers.read', 'suppliers.read') &&
+    (can('inquiries.read_all') || can('inquiries.read_assigned'));
   const canDecide = can(
     'suppliers.matches.decide',
     'suppliers.offers.read',
@@ -375,6 +390,7 @@ export default function SupplierWorkspace({
     setSupplier(null);
     setRevisions([]);
     setOffers([]);
+    setOffersMode('registry');
     setBrands([]);
     setProposals([]);
     setCandidates([]);
@@ -421,6 +437,40 @@ export default function SupplierWorkspace({
     [clearUserData, request],
   );
 
+  // Comparison uses the same server read and session binding as the registry.
+  // Its filter/cursor state is separate so switching views never resets the
+  // existing unsaved offer form or changes the registry's continuation.
+  const readScopedSource = useCallback(
+    async (path: string): Promise<unknown> => {
+      const epoch = sessionEpoch.current;
+      const knownToken = csrfRef.current;
+      try {
+        await verifyReadBinding(epoch, knownToken);
+        const page = path.startsWith('/v1/staff/specifications/inquiries/')
+          ? await request(path, { redirect: 'error' }, 200)
+          : await request(path);
+        await verifyReadBinding(epoch, knownToken);
+        return page;
+      } catch (caught) {
+        if (
+          epoch === sessionEpoch.current &&
+          caught instanceof SupplierApiError &&
+          caught.status === 401
+        ) {
+          clearUserData();
+          setError('Сеанс завершён. Войдите заново.');
+        }
+        throw caught;
+      }
+    },
+    [clearUserData, request, verifyReadBinding],
+  );
+
+  const readComparisonPage = useCallback(
+    async (path: string): Promise<ComparisonPage> =>
+      readPage<Offer>(await readScopedSource(path)),
+    [readScopedSource],
+  );
   const loadWorkspace = useCallback(async (): Promise<SectionResults> => {
     const epoch = sessionEpoch.current;
     const knownToken = csrfRef.current;
@@ -2030,6 +2080,14 @@ export default function SupplierWorkspace({
                       offer.currentRevision.purchaseCost ?? 'Цена не указана',
                     )}{' '}
                     {String(offer.currentRevision.currency ?? '')}
+                    <small>
+                      {' '}
+                      ·{' '}
+                      {priceFreshnessLabel(
+                        offer.freshness,
+                        offer.currentRevision.purchaseCost,
+                      )}
+                    </small>
                   </span>
                 </Link>
               ))}
@@ -2088,7 +2146,94 @@ export default function SupplierWorkspace({
       )}
 
       {view === 'offers' && (
-        <div className={styles.grid}>
+        <>
+          <div
+            className={styles.inlineActions}
+            role="group"
+            aria-label="Режим просмотра предложений"
+          >
+            <button
+              type="button"
+              className={comparisonMode ? styles.secondary : styles.primary}
+              aria-pressed={!comparisonMode}
+              disabled={busy}
+              onClick={() => setOffersMode('registry')}
+            >
+              Реестр
+            </button>
+            {can('suppliers.offers.read', 'suppliers.read') && (
+              <button
+                type="button"
+                className={
+                  offersMode === 'comparison'
+                    ? styles.primary
+                    : styles.secondary
+                }
+                aria-pressed={offersMode === 'comparison'}
+                disabled={busy}
+                onClick={() => setOffersMode('comparison')}
+              >
+                Сравнение предложений
+              </button>
+            )}
+            {canViewInquiryOffers && (
+              <button
+                type="button"
+                className={
+                  offersMode === 'inquiry' ? styles.primary : styles.secondary
+                }
+                aria-pressed={offersMode === 'inquiry'}
+                disabled={busy}
+                onClick={() => setOffersMode('inquiry')}
+              >
+                По строке заявки
+              </button>
+            )}
+          </div>
+          {offersMode === 'inquiry' && (
+            <div className={styles.stack}>
+              {canViewInquiryOffers ? (
+                process.env.NEXT_PUBLIC_M46_SPECIFICATIONS === 'v1' &&
+                can('specifications.read', 'inquiries.documents.read') ? (
+                  <InquiryFileMode
+                    key={String(identity?.id ?? '')}
+                    read={readScopedSource}
+                    readOffers={readComparisonPage}
+                    pdfEnabled={
+                      process.env.NEXT_PUBLIC_M46_PDF_POSITIVE ===
+                      'sealed-synthetic-v1'
+                    }
+                  />
+                ) : (
+                  <InquiryOfferComparison
+                    key={String(identity?.id ?? '')}
+                    read={readScopedSource}
+                    readOffers={readComparisonPage}
+                  />
+                )
+              ) : (
+                <p className={styles.muted}>Сравнение по заявке недоступно.</p>
+              )}
+            </div>
+          )}
+          {offersMode === 'comparison' && (
+            <div className={styles.stack}>
+              {can('suppliers.offers.read', 'suppliers.read') ? (
+                <OfferComparison read={readComparisonPage} />
+              ) : (
+                <p className={styles.muted}>Сравнение недоступно.</p>
+              )}
+            </div>
+          )}
+        </>
+      )}
+
+      {view === 'offers' && (
+        <div
+          className={styles.grid}
+          hidden={comparisonMode}
+          style={comparisonMode ? { display: 'none' } : undefined}
+        >
           {mayShowForm('suppliers.offers.write') ? (
             <form className={styles.card} onSubmit={createOffer}>
               <div className={styles.sectionHeading}>
@@ -2292,6 +2437,13 @@ export default function SupplierWorkspace({
                       offer.currentRevision.leadTimeText ?? 'Срок не указан',
                     )}
                   </small>
+                  <small>
+                    Связь с каталогом: {catalogMatchLabel(offer.matchStatus)}
+                  </small>
+                  <OfferPriceDates
+                    sourceObservedAt={offer.currentRevision.sourceObservedAt}
+                    expiresAt={offer.currentRevision.expiresAt}
+                  />
                 </div>
                 <div className={styles.offerCost}>
                   <strong>
@@ -2299,8 +2451,10 @@ export default function SupplierWorkspace({
                   </strong>
                   <small>{String(offer.currentRevision.currency ?? '')}</small>
                   <small>
-                    {String(offer.freshness ?? '')} ·{' '}
-                    {String(offer.matchStatus ?? '')}
+                    {priceFreshnessLabel(
+                      offer.freshness,
+                      offer.currentRevision.purchaseCost,
+                    )}
                   </small>
                 </div>
                 <div className={styles.inlineActions}>
@@ -2408,13 +2562,19 @@ export default function SupplierWorkspace({
                   </span>
                 </div>
                 <span className={styles.state}>
-                  {String(currentOffer.matchStatus ?? 'UNMATCHED')}
+                  Связь с каталогом:{' '}
+                  {catalogMatchLabel(currentOffer.matchStatus)}
                 </span>
                 <span>
                   {String(
                     currentOffer.currentRevision.purchaseCost ?? 'Без цены',
                   )}{' '}
                   {String(currentOffer.currentRevision.currency ?? '')}
+                  {' · '}
+                  {priceFreshnessLabel(
+                    currentOffer.freshness,
+                    currentOffer.currentRevision.purchaseCost,
+                  )}
                 </span>
                 {canDecide && currentOffer.currentMatchProposalId && (
                   <button

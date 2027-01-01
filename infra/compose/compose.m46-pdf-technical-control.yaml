@@ -1,0 +1,91 @@
+# Separate fresh disposed 10 SQL-only controlled matrix. No scanner, API,
+# parser endpoint, browser, originals or genuine scan observation.
+x-labels: &labels
+  com.stdu.task: M4.6
+  com.stdu.run: ${M46_RUN_ID:?}
+x-service: &service
+  labels: *labels
+  restart: 'no'
+  init: true
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ['no-new-privileges:true']
+  ipc: none
+  tmpfs: ['/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777']
+  pids_limit: 64
+x-isolated: &isolated
+  M46_ISOLATED_SCAN: v1
+  APP_ENV: development
+  NODE_ENV: test
+  M46_PDF_POSITIVE: sealed-synthetic-v1
+services:
+  m46-postgres:
+    image: postgres:18.6-bookworm
+    labels: *labels
+    restart: 'no'
+    environment:
+      POSTGRES_DB: stdu_m46_isolated
+      POSTGRES_PASSWORD: ${M46_PG_PASSWORD:?}
+    tmpfs: ['/var/lib/postgresql:rw,noexec,nosuid,size=768m']
+    networks: [m46-db]
+    healthcheck:
+      test: [CMD, pg_isready, -U, postgres, -d, stdu_m46_isolated]
+      interval: 1s
+      timeout: 2s
+      retries: 60
+  m46-init:
+    <<: *service
+    image: ${M46_BUILD_IMAGE:?}
+    command: [node, /repo/scripts/m46-pdf-technical-init.mjs]
+    networks: [m46-db]
+    environment:
+      <<: *isolated
+      M46_PDF_POSITIVE_CONTRACT_TEST: controlled-db-only
+      HOME: /tmp
+      XDG_CACHE_HOME: /tmp/cache
+      MIGRATION_DATABASE_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      STDU_RUNTIME_PASSWORD: ${M46_APP_PASSWORD:?}
+      M46_SCANNER_PASSWORD: ${M46_SCANNER_PASSWORD:?}
+      M46_VERIFIER_PASSWORD: ${M46_VERIFIER_PASSWORD:?}
+      M46_PROCESSOR_PASSWORD: ${M46_PROCESSOR_PASSWORD:?}
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+      M46_PDF_POS_RAW_PASSWORD: ${M46_PDF_POS_RAW_PASSWORD:?}
+      M46_PDF_POS_VERIFIER_PASSWORD: ${M46_PDF_POS_VERIFIER_PASSWORD:?}
+      M46_PDF_POS_MONITOR_PASSWORD: ${M46_PDF_POS_MONITOR_PASSWORD:?}
+      M46_PDF_EXTRACTION: sealed-synthetic-v1
+      M46_PDF_TECHNICAL: sealed-synthetic-v1
+      M46_PDF_PROCESSOR_PASSWORD: ${M46_PDF_PROCESSOR_PASSWORD:?}
+    volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-positive-init.mjs:/repo/scripts/m46-pdf-positive-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-extraction-init.mjs:/repo/scripts/m46-pdf-extraction-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-pdf-technical-init.mjs:/repo/scripts/m46-pdf-technical-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-init.mjs:/repo/scripts/m46-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/repo/scripts/m46-synthetic.mjs:ro
+  m46-pdf-control:
+    <<: *service
+    image: ${M46_PDF_TECH_DB_IMAGE:?}
+    platform: linux/amd64
+    entrypoint: [python, -B, -m, technical_db.contract_probe]
+    command: []
+    networks: [m46-db]
+    user: '65532:65532'
+    mem_limit: 512m
+    memswap_limit: 512m
+    cpus: 1.0
+    environment:
+      <<: *isolated
+      HOME: /tmp
+      M46_PDF_POSITIVE_CONTRACT_TEST: controlled-db-only
+      M46_PDF_EXTRACTION: sealed-synthetic-v1
+      M46_PDF_TECHNICAL: sealed-synthetic-v1
+      M46_PDF_PROCESSOR_DATABASE_URL: postgresql://stdu_m46_pdf_processor_test:${M46_PDF_PROCESSOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PDF_TECHNICAL_PROOF_OWNER_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PDF_POS_RAW_DATABASE_URL: postgresql://stdu_m46_pdf_pos_scan_test:${M46_PDF_POS_RAW_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PDF_POS_VERIFIER_DATABASE_URL: postgresql://stdu_m46_pdf_pos_verifier_test:${M46_PDF_POS_VERIFIER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PDF_POS_MONITOR_DATABASE_URL: postgresql://stdu_m46_pdf_pos_monitor_test:${M46_PDF_POS_MONITOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_WORKER_DATABASE_URL: postgresql://stdu_m46_scan_test:${M46_SCANNER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_VERIFIER_DATABASE_URL: postgresql://stdu_m46_verifier_test:${M46_VERIFIER_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      M46_PROCESSOR_DATABASE_URL: postgresql://stdu_m46_processor_test:${M46_PROCESSOR_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+      STAFF_DATABASE_URL: postgresql://stdu_runtime:${M46_APP_PASSWORD:?}@m46-postgres/stdu_m46_isolated
+networks:
+  m46-db: { internal: true, labels: *labels }

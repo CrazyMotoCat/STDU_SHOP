@@ -30,6 +30,175 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m3-extracted-csv:
+    name: M3 SRC-07 retained CSV and unlinked supplier comparison
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - name: M3 retained-file witness unit tests (not runtime evidence)
+        run: node --test scripts/m3-extracted-browser-proof.node.mjs
+      - name: M3 retained-file launcher ledger unit tests (not runtime evidence)
+        run: python3 -B scripts/m3-extracted-launcher.test.py
+      - name: Real isolated CSV row, exact SKU, two offers and verified cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m3-extracted-csv-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m3-extracted-owned-run.py --format csv | tee "$task_temp/runtime.log"
+          test "$(grep -c '^M3_FILE_RUNTIME_PASS:' "$task_temp/runtime.log")" = 1
+          grep -Fxq "M3_FILE_RUNTIME_PASS:csv:$GITHUB_SHA" "$task_temp/runtime.log"
+          find "$task_temp" -type f -name ledger.json -print0 >"$task_temp/ledger-paths"
+          mapfile -d '' -t ledgers <"$task_temp/ledger-paths"
+          test "${#ledgers[@]}" = 1
+          python3 -B scripts/m3-extracted-owned-run.py --verify-ledger "${ledgers[0]}" --format csv --commit "$GITHUB_SHA"
+
+  m3-extracted-pdf:
+    name: M3 SRC-07 retained sealed PDF and unlinked supplier comparison
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real isolated sealed PDF row, exact SKU, two offers and verified cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m3-extracted-pdf-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m3-extracted-owned-run.py --format pdf | tee "$task_temp/runtime.log"
+          test "$(grep -c '^M3_FILE_RUNTIME_PASS:' "$task_temp/runtime.log")" = 1
+          grep -Fxq "M3_FILE_RUNTIME_PASS:pdf:$GITHUB_SHA" "$task_temp/runtime.log"
+          find "$task_temp" -type f -name ledger.json -print0 >"$task_temp/ledger-paths"
+          mapfile -d '' -t ledgers <"$task_temp/ledger-paths"
+          test "${#ledgers[@]}" = 1
+          python3 -B scripts/m3-extracted-owned-run.py --verify-ledger "${ledgers[0]}" --format pdf --commit "$GITHUB_SHA"
+
+  m46-xlsx-dry:
+    name: M4.6 XLSX-TEXT-1 standalone dry evidence (no admission)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Run both bounded models and verify real original and every decoded XML scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-dry-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py
+          python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"
+
+  m46-pdf-restore:
+    name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real sealed PDF technical history and independent paired synthetic recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-restore-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-restore-owned-run.py --genuine
+          python3 -B scripts/m46-pdf-restore-ledger-check.py "$task_temp" "$GITHUB_SHA"
+
+  m46-pdf-technical:
+    name: M4.6 sealed PDF-TEXT-1 real retained technical workflow and physical handoff
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real sealed PDF extraction, retained manual engineering, browser and technical-only handoff
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-technical-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-technical-owned-run.py --genuine
+          python3 -B scripts/m46-pdf-technical-ledger-check.py "$task_temp" genuine "$GITHUB_SHA"
+
+  m46-pdf-technical-controlled:
+    name: M4.6 sealed PDF retained technical controlled contract (separate fresh isolated PostgreSQL)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Controlled retained proof, disjoint role and immutable source drift regressions
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-technical-controlled-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-technical-owned-run.py --controlled
+          python3 -B scripts/m46-pdf-technical-ledger-check.py "$task_temp" controlled "$GITHUB_SHA"
+
+  m46-pdf-extraction:
+    name: M4.6 sealed PDF-TEXT-1 real isolated extraction and physical provenance
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Real sealed PDF through independent scan, current fenced private parser, retained physical rows and rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-extraction-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-extraction-owned-run.py --genuine
+          python3 -B scripts/m46-pdf-extraction-ledger-check.py "$task_temp" genuine "$GITHUB_SHA"
+
+  m46-pdf-extraction-controlled:
+    name: M4.6 sealed PDF extraction controlled contract (separate fresh isolated PostgreSQL)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Controlled PostgreSQL role and atomic rollback regressions and separate networkless pinned verifier and parser tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-pdf-extraction-controlled-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-pdf-extraction-owned-run.py --controlled
+          python3 -B scripts/m46-pdf-extraction-ledger-check.py "$task_temp" controlled "$GITHUB_SHA"
+
   m46-pdf-positive:
     name: M4.6 sealed PDF-TEXT-1 real isolated positive scan-only evidence
     needs: plan
@@ -330,12 +499,20 @@ jobs:
       [
         plan,
         full,
+        m3-extracted-csv,
+        m3-extracted-pdf,
         m46-admission,
         m46-pdf-dry,
         m46-pdf-db-dry,
         m46-pdf-db-controlled,
         m46-pdf-positive,
         m46-pdf-positive-controlled,
+        m46-pdf-extraction,
+        m46-pdf-extraction-controlled,
+        m46-pdf-technical,
+        m46-pdf-technical-controlled,
+        m46-pdf-restore,
+        m46-xlsx-dry,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -347,6 +524,11 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
+      - name: Require both actual M3 retained-file comparisons and verified cleanup
+        env:
+          M3_CSV_RESULT: ${{ needs.m3-extracted-csv.result }}
+          M3_PDF_RESULT: ${{ needs.m3-extracted-pdf.result }}
+        run: test "$M3_CSV_RESULT" = success && test "$M3_PDF_RESULT" = success
       - name: Require actual M4.6 hosted admission evidence
         env:
           M46_RESULT: ${{ needs.m46-admission.result }}
@@ -371,6 +553,30 @@ jobs:
         env:
           M46_PDF_POSITIVE_CONTROLLED_RESULT: ${{ needs.m46-pdf-positive-controlled.result }}
         run: test "$M46_PDF_POSITIVE_CONTROLLED_RESULT" = success
+      - name: Require actual sealed PDF extraction and physical provenance
+        env:
+          M46_PDF_EXTRACTION_RESULT: ${{ needs.m46-pdf-extraction.result }}
+        run: test "$M46_PDF_EXTRACTION_RESULT" = success
+      - name: Require separate controlled PDF extraction contract and pinned tests
+        env:
+          M46_PDF_EXTRACTION_CONTROLLED_RESULT: ${{ needs.m46-pdf-extraction-controlled.result }}
+        run: test "$M46_PDF_EXTRACTION_CONTROLLED_RESULT" = success
+      - name: Require actual sealed PDF retained technical workflow
+        env:
+          M46_PDF_TECHNICAL_RESULT: ${{ needs.m46-pdf-technical.result }}
+        run: test "$M46_PDF_TECHNICAL_RESULT" = success
+      - name: Require separate controlled retained PDF proof
+        env:
+          M46_PDF_TECHNICAL_CONTROLLED_RESULT: ${{ needs.m46-pdf-technical-controlled.result }}
+        run: test "$M46_PDF_TECHNICAL_CONTROLLED_RESULT" = success
+      - name: Require actual sealed PDF paired recovery and verified cleanup
+        env:
+          M46_PDF_RESTORE_RESULT: ${{ needs.m46-pdf-restore.result }}
+        run: test "$M46_PDF_RESTORE_RESULT" = success
+      - name: Require actual XLSX-TEXT-1 dry evidence without admission
+        env:
+          M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}
+        run: test "$M46_XLSX_DRY_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}

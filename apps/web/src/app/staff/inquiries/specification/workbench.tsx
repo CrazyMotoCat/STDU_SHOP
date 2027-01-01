@@ -16,8 +16,13 @@ import {
 import { SpecTransport } from './transport';
 import { Matching } from './matching';
 import { Engineering } from './engineering';
+import { PdfExtractionWorkspace } from './pdf-workbench';
 import shared from '../workspace.module.css';
 import css from './workbench.module.css';
+
+const PDF_PROFILE_ENABLED =
+  process.env.NEXT_PUBLIC_M46_SPECIFICATIONS === 'v1' &&
+  process.env.NEXT_PUBLIC_M46_PDF_POSITIVE === 'sealed-synthetic-v1';
 
 type Document = {
   id: string;
@@ -54,6 +59,11 @@ export default function SpecificationWorkbench({
 }: WorkbenchProps) {
   const [generation, setGeneration] = useState(0);
   const [selected, openRun] = useState('');
+  const [pdfSelected, openPdfRun] = useState('');
+  const pdfEnabled = PDF_PROFILE_ENABLED;
+  const [format, setFormat] = useState<'csv' | 'pdf'>(
+    pdfEnabled ? 'pdf' : 'csv',
+  );
   const client = useMemo(
     () => new SpecTransport({ url: apiUrl, actorId, token, endSession }),
     [apiUrl, actorId, token, endSession],
@@ -100,14 +110,45 @@ export default function SpecificationWorkbench({
           approve,
         }}
       >
-        <ExtractionList
-          key={generation}
-          base={base}
-          documents={documents}
-          inquiryVersion={inquiryVersion}
-          selected={selected}
-          openRun={openRun}
-        />
+        {pdfEnabled && (
+          <nav aria-label="Формат спецификации" className={css.actions}>
+            <button
+              type="button"
+              aria-pressed={format === 'pdf'}
+              disabled={command.busy}
+              onClick={() => setFormat('pdf')}
+            >
+              PDF
+            </button>
+            <button
+              type="button"
+              aria-pressed={format === 'csv'}
+              disabled={command.busy}
+              onClick={() => setFormat('csv')}
+            >
+              CSV
+            </button>
+          </nav>
+        )}
+        {pdfEnabled && format === 'pdf' ? (
+          <PdfExtractionWorkspace
+            key={'pdf-' + generation}
+            base={base}
+            documents={documents}
+            inquiryVersion={inquiryVersion}
+            selected={pdfSelected}
+            openRun={openPdfRun}
+          />
+        ) : (
+          <ExtractionList
+            key={generation}
+            base={base}
+            documents={documents}
+            inquiryVersion={inquiryVersion}
+            selected={selected}
+            openRun={openRun}
+          />
+        )}
       </WorkProvider>
     </section>
   );

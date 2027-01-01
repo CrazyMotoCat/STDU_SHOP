@@ -1,0 +1,169 @@
+.controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1.8fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+}
+.productFilter {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+  min-width: 0;
+}
+.productFilter label {
+  flex: 1;
+  min-width: 0;
+}
+.productFilter button,
+.noConversion {
+  margin-bottom: 14px;
+}
+.noConversion {
+  padding: 11px 12px;
+  border: 1px solid #426759;
+  border-radius: 7px;
+  color: #b7e0cc;
+  font-size: 11px;
+  font-weight: 650;
+}
+.currencyGroup {
+  margin: 20px 0;
+  border: 1px solid #3b4e45;
+  border-radius: 10px;
+  overflow: hidden;
+}
+.groupHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px;
+  background: #243a32;
+}
+.groupHeading h3 {
+  font-size: 15px;
+  font-weight: 650;
+  margin: 0;
+}
+.groupHeading small {
+  color: #b0c1b8;
+  font-size: 12px;
+}
+.desktopTable {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: 100%;
+  text-align: left;
+  font-size: 13px;
+}
+.desktopTable thead th {
+  color: #b0c1b8;
+  background: #15241f;
+  font-size: 12px;
+  font-weight: 600;
+}
+.desktopTable th,
+.desktopTable td {
+  border-top: 1px solid #34463d;
+  padding: 12px 9px;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.desktopTable tbody th {
+  font-weight: normal;
+}
+.desktopTable tbody tr:nth-child(even) {
+  background: #14221e;
+}
+.desktopTable th:nth-child(3),
+.desktopTable th:nth-child(5),
+.desktopTable th:nth-child(7) {
+  width: 16%;
+}
+.cell {
+  display: grid;
+  gap: 7px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.fact {
+  display: grid;
+  gap: 2px;
+}
+.cell small,
+.muted {
+  font-size: 12px;
+  color: #b1c2b9;
+}
+.price {
+  font-variant-numeric: tabular-nums;
+  color: #f0f5f2;
+}
+.current {
+  color: #a4debf;
+}
+.stale {
+  color: #f6c39b;
+}
+.match {
+  color: #d3dfd8;
+}
+.mobileCards {
+  display: none;
+}
+@media (max-width: 1050px) {
+  .desktopTable {
+    display: none;
+  }
+  .mobileCards {
+    display: grid;
+    gap: 0;
+  }
+  .offerCard {
+    padding: 14px;
+    border-top: 1px solid #34463d;
+  }
+  .offerCard dl {
+    margin: 0;
+    display: grid;
+    gap: 12px;
+  }
+  .offerCard dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 10px;
+    overflow-wrap: anywhere;
+  }
+  .offerCard dt {
+    color: #b1c2b9;
+    font-size: 12px;
+  }
+  .offerCard dd {
+    margin: 0;
+    font-size: 13px;
+  }
+  .controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+  .noConversion {
+    justify-self: start;
+    margin-top: 6px;
+  }
+}
+.heading {
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+@media (max-width: 470px) {
+  .productFilter {
+    display: block;
+  }
+}
+.fact {
+  white-space: pre-wrap;
+}
+.controls + p {
+  overflow-wrap: anywhere;
+}
