@@ -6,23 +6,16 @@ import {
   appendFileSync,
 } from 'node:fs';
 import { randomBytes } from 'node:crypto';
+import { parseEnv } from 'node:util';
 import { resolve } from 'node:path';
 import { root } from './lib.mjs';
 
 const file = resolve(root, '.env.local');
 if (existsSync(file)) {
   const contents = readFileSync(file, 'utf8');
-  const values = new Map(
-    contents
-      .split(/\r?\n/)
-      .filter((line) => line && !line.startsWith('#'))
-      .map((line) => {
-        const separator = line.indexOf('=');
-        return separator < 0
-          ? [line, '']
-          : [line.slice(0, separator), line.slice(separator + 1)];
-      }),
-  );
+  // Use the same dotenv grammar as loadLocalEnv, without rewriting the
+  // operator's original file (quotes, comments and line endings included).
+  const values = new Map(Object.entries(parseEnv(contents)));
   const additions = [];
   const addMissing = (key, value) => {
     if (!values.has(key)) {
@@ -30,21 +23,46 @@ if (existsSync(file)) {
       values.set(key, value);
     }
   };
-  const databaseUrl = new URL(
-    values.get('DATABASE_URL') ??
-      'postgresql://stdu:local@127.0.0.1:15432/stdu',
-  );
+  let databaseUrl;
+  try {
+    const raw = values.get('DATABASE_URL');
+    if (!raw) throw new Error();
+    databaseUrl = new URL(raw);
+    if (
+      !['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
+      !databaseUrl.hostname ||
+      databaseUrl.hash ||
+      /\s/.test(raw) ||
+      databaseUrl.pathname.slice(1).includes('/')
+    )
+      throw new Error();
+  } catch {
+    // URL errors can contain the original DSN, including credentials.
+    console.error(
+      'Invalid DATABASE_URL in .env.local; configuration was not changed.',
+    );
+    process.exit(1);
+  }
+  if (
+    values.has('STDU_RUNTIME_PASSWORD') &&
+    !values.get('STDU_RUNTIME_PASSWORD')
+  ) {
+    console.error(
+      'Empty STDU_RUNTIME_PASSWORD in .env.local; configuration was not changed.',
+    );
+    process.exit(1);
+  }
   const database = databaseUrl.pathname.slice(1) || 'stdu';
   const runtimePassword = randomBytes(32).toString('hex');
   addMissing('STDU_RUNTIME_PASSWORD', runtimePassword);
   addMissing('MIGRATION_DATABASE_URL', values.get('DATABASE_URL') ?? '');
   addMissing(
     'STAFF_DATABASE_URL',
-    `postgresql://stdu_runtime:${values.get('STDU_RUNTIME_PASSWORD')}@127.0.0.1:${databaseUrl.port || '5432'}/${database}`,
+    `postgresql://stdu_runtime:${encodeURIComponent(values.get('STDU_RUNTIME_PASSWORD'))}@127.0.0.1:${databaseUrl.port || '5432'}/${database}`,
   );
   addMissing(
     'STAFF_COMPOSE_DATABASE_URL',
-    `postgresql://stdu_runtime:${values.get('STDU_RUNTIME_PASSWORD')}@postgres:5432/${database}`,
+    `postgresql://stdu_runtime:${encodeURIComponent(values.get('STDU_RUNTIME_PASSWORD'))}@postgres:5432/${database}`,
   );
   addMissing('SESSION_HMAC_KEY', randomBytes(32).toString('hex'));
   addMissing('RATE_LIMIT_KEY', randomBytes(32).toString('hex'));
