@@ -50,3 +50,32 @@ FAST target is 60–180 seconds including job setup, subject to cold caches/runn
 For every real run record exact source HEAD, tested merge SHA, base SHA, run URL, job start/completion, workflow queue time separately, result, executed and skipped suites. A new commit invalidates old FULL evidence. Record cold versus warm caches and repeated measurements before comparing.
 
 The ≥50% waiting-time reduction across intermediate commits remains **UNVERIFIED**. During migration legacy FULL remains active on every PR and aggregate wait is not reduced. After separately approved protection activation and legacy retirement, compare actual repeated Draft FAST runs plus one final FULL against the same number of legacy runs. Report arithmetic estimates as estimates only; do not claim success from classifier timings.
+
+## Foundation acceptance: #125 and #137 (2027-01-01)
+
+GitHub's [`main` branch status](https://api.github.com/repos/CrazyMotoCat/STDU_SHOP/branches/main) reported two required contexts: `FAST CI` and `FULL merge gate`, both from GitHub Actions (app 15368). Those are **not** two jobs in total. Both PR candidates below passed 4 FAST and 17 FULL jobs; each post-merge `push` ran 17 FULL jobs. The aggregate gate recorded the exact revision:
+
+| PR                                                         | Source head | Base       | Tested merge candidate                                                                            | Integrated `main`                                                                                 |
+| ---------------------------------------------------------- | ----------- | ---------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------- |
+| [#125](https://github.com/CrazyMotoCat/STDU_SHOP/pull/125) | `2a5d462e`  | `8a7613a7` | [`c987f502`](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53090129495/job/164405278903) | [`c881c835`](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53092070051/job/164410366309) |
+| [#137](https://github.com/CrazyMotoCat/STDU_SHOP/pull/137) | `63c3f274`  | `c881c835` | [`2b12640f`](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53092347828/job/164411262125) | [`78ef914e`](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53093934920/job/164417797095) |
+
+Timing in seconds comes from run `created_at` and job/step `started_at` and `completed_at` (attempt 1). **Initial wait** ends when the first job starts, **wall** ends when the last job finishes. These exclude any time a developer waited before GitHub created the run. Job durations are not summed: FAST jobs overlap, as do the separate M3/M4 profiles in FULL.
+
+| PR FAST                                                                    | Initial wait | Wall | JS job | Python job | Contracts job | Gate job |
+| -------------------------------------------------------------------------- | -----------: | ---: | -----: | ---------: | ------------: | -------: |
+| [#125](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53090129511) |           30 |  168 |    120 |         84 |            77 |       14 |
+| [#137](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53092347726) |            4 |  126 |    110 |         77 |            80 |        9 |
+
+| FULL run                                                                        | Initial wait | Wall | Full job starts after creation | Full job | Locked installs step | Root build step |
+| ------------------------------------------------------------------------------- | -----------: | ---: | -----------------------------: | -------: | -------------------: | --------------: |
+| [#125 PR](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53090129495)   |           16 | 1122 |                             27 |     1079 |                    2 |              21 |
+| [#137 PR](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53092347828)   |            3 |  889 |                             16 |      851 |                    2 |              14 |
+| [#125 main](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53092070051) |            3 |  885 |                             20 |      844 |                    1 |              12 |
+| [#137 main](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53093934920) |            4 | 1189 |                            133 |     1043 |                    2 |              21 |
+
+All rows used hosted `ubuntu-24.04`, the same named jobs within each profile, and the same locked uv dependency cache hit in the FULL and FAST JS jobs. The FULL web builds each reported no Next.js build cache. Other cache state and runner load were not controlled. The two FULL PR samples and the two FULL push samples change in opposite directions; they do not establish an optimization or regression. In particular, do not use these numbers to infer a speedup from earlier local `pnpm deploy --prod` samples on different trees.
+
+On all four FULL runs the sequential `FULL CI` job finished last before the gate. The R1-005 catalog browser step alone took 134–149 s; the ordinary locked install step took 1–2 s. The three substantive FAST jobs each initialize a separate locked environment; the Python job also runs Docker-backed WB checks, unlike the historical no-Docker target above. FULL builds the application and exercises it in disposable containers and host mode. These cover different failure boundaries; removing a runtime profile to eliminate repeated setup is not an equivalent check. No CI policy, check or cache was changed based on these timings.
+
+The [actual #137 main FULL](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53093934920/job/164411651824) reports 165 Node CI-policy tests, 1002 Vitest passes and 206 skips, 383 pytest passes and 4 skips. Of the 206, 205 belong to 12 gated suites and one to a Windows-only process-lifecycle case. The four pytest skips are Windows-only cases (three parameterized junction cases and one file-attribute case). Separate runtime steps ran real PostgreSQL/Redis, including R1-002B 32/32; the R1-010B profile still had one conditional skip (43/44). A passing job does not turn a skipped case into a pass. These are hosted Linux results, not native Windows or WSL reruns.

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkAddedLines } from './hygiene.mjs';
 const read = (path) =>
   readFileSync(new URL('../../' + path, import.meta.url), 'utf8').replaceAll(
@@ -65,7 +73,7 @@ function replaceOnce(source, before, after) {
     2,
     'expected a unique exact anchor',
   );
-  return source.replace(before, after);
+  return source.replace(before, () => after);
 }
 function section(source, start, end) {
   assert.equal(source.split(start).length, 2, 'expected a unique start');
@@ -104,6 +112,40 @@ test('the redundant legacy workflow is retired', () => {
 // Extend the frozen legacy job at exact, unique anchors. Do not normalize
 // away arbitrary workflow text: every prior command, env, action, step order,
 // cleanup and the already-approved additions still have to match literally.
+const r1002bTrials = lines(
+  '      - name: R1-002B PostgreSQL and Redis runtime acceptance (three independent trials)',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          runs="$(mktemp -d "$RUNNER_TEMP/r1-002b-trials-XXXXXXXX")"',
+  '          for trial in 1 2 3; do',
+  '            log="$runs/trial-$trial.log"',
+  '            FORCE_COLOR=0 pnpm test:r1-002b | tee "$log"',
+  '            if grep -q \'SKIP T-25\' "$log"; then exit 1; fi',
+  "            node --input-type=module -e '",
+  '              import { readFileSync } from "node:fs";',
+  '              import { stripVTControlCharacters } from "node:util";',
+  '              // The isolated worker may emit ANSI even under FORCE_COLOR=0.',
+  '              const summaries = readFileSync(process.argv[1], "utf8")',
+  '                .split(/\\r?\\n/)',
+  '                .map((line) => stripVTControlCharacters(line))',
+  '                .filter((line) => /^\\s*Tests\\s+/.test(line));',
+  '              const proof = summaries.length === 1',
+  '                ? /^\\s*Tests\\s+([1-9]\\d*) passed \\(([1-9]\\d*)\\)\\s*$/.exec(summaries[0])',
+  '                : null;',
+  '              if (!proof || proof[1] !== proof[2])',
+  '                throw new Error("Expected one complete positive R1-002B test summary");',
+  '            \' "$log"',
+  '            test "$(grep -c \'^R1_002B_RUN \' "$log")" = 1',
+  '            test "$(grep -c \'^R1_002B_RESOURCE_REPORT \' "$log")" = 1',
+  '            test "$(grep -c \'^DOCKER_CLEANUP: CONFIRMED$\' "$log")" = 1',
+  '            for redis_trial in 1 2 3; do',
+  '              test "$(grep -c "PASS M1-06 Redis trial $redis_trial/3:" "$log")" = 1',
+  '            done',
+  '          done',
+  '          test "$(awk \'/^R1_002B_RUN / {print $2}\' "$runs"/*.log | sort -u | wc -l)" = 3',
+);
+
 function expectedFullJob() {
   const anchor = '  quality-and-integration:\n';
   assert.equal(original.split(anchor).length, 2);
@@ -126,12 +168,24 @@ function expectedFullJob() {
     supplierContract,
     importContract + supplierContract,
   );
+  expected = replaceOnce(
+    expected,
+    lines(
+      '      - name: R1-002B PostgreSQL and Redis runtime acceptance',
+      '        run: pnpm test:r1-002b',
+    ),
+    r1002bTrials,
+  );
   const inquiry =
     '      - name: R1-010B disposable PostgreSQL, Redis and inquiry HTTP acceptance\n';
   expected = replaceOnce(
     expected,
     inquiry,
     ingestionAcceptance + reviewAcceptance + createAcceptance + inquiry,
+  );
+  expected += lines(
+    '      - name: Unified foundation quick command',
+    '        run: pnpm foundation:check --quick',
   );
   return (
     lines(
@@ -246,7 +300,18 @@ test('FULL rejects removing, adding, altering or moving old steps, env, and clea
       "      NEXT_TELEMETRY_DISABLED: '1'\n",
       "      NEXT_TELEMETRY_DISABLED: '0'\n",
     ],
-    ['          pnpm install --frozen-lockfile\n', '          pnpm install\n'],
+    [
+      lines(
+        '      - name: Locked installs',
+        '        run: |',
+        '          pnpm install --frozen-lockfile',
+      ),
+      lines(
+        '      - name: Locked installs',
+        '        run: |',
+        '          pnpm install',
+      ),
+    ],
     [
       lines('        if: always()', '        run: pnpm compose:stop'),
       '        run: pnpm compose:stop\n',
@@ -257,6 +322,13 @@ test('FULL rejects removing, adding, altering or moving old steps, env, and clea
         'node --test scripts/ci/*.node.mjs',
         'echo skip',
       ),
+    ],
+    [
+      lines(
+        '      - name: Unified foundation quick command',
+        '        run: pnpm foundation:check --quick',
+      ),
+      '',
     ],
     [visCatProof, ''],
     [ingestionAcceptance, ''],
@@ -308,6 +380,8 @@ const m46Needs = lines(
   '      [',
   '        plan,',
   '        full,',
+  '        m1-windows-boundaries,',
+  '        m1-ordinary-lifecycle,',
   '        m3-extracted-csv,',
   '        m3-extracted-pdf,',
   '        m46-admission,',
@@ -419,6 +493,14 @@ const fullMergeGate = lines(
   '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
   '        with:',
   '          node-version-file: .node-version',
+  '      - name: Require native Windows foundation boundary tests',
+  '        env:',
+  '          M1_WINDOWS_RESULT: ${{ needs.m1-windows-boundaries.result }}',
+  '        run: test "$M1_WINDOWS_RESULT" = success',
+  '      - name: Require actual M1 ordinary persistent lifecycle and verified cleanup',
+  '        env:',
+  '          M1_ORDINARY_RESULT: ${{ needs.m1-ordinary-lifecycle.result }}',
+  '        run: test "$M1_ORDINARY_RESULT" = success',
   m3RuntimeGate,
   '      - name: Require actual M4.6 hosted admission evidence',
   '        env:',
@@ -1851,4 +1933,247 @@ test('final mandatory hosted chain preserves earlier acceptance and requires act
   const crossed = [...sources];
   crossed[7] += '\nM46_FINAL_ISOLATED: v1\n';
   assert.throws(() => assertFinalRuntimeCoverage(...crossed));
+});
+
+const m1OrdinaryTrial = lines(
+  '    name: M1 ordinary persistent Compose lifecycle and verified cleanup',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 85',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+  '        with:',
+  '          node-version-file: .node-version',
+  '      - uses: pnpm/action-setup@v4',
+  '        with:',
+  '          version: 11.25.0',
+  '      - name: Ordinary lifecycle ownership and failure unit tests (not runtime evidence)',
+  '        run: python3 -B scripts/m1-ordinary-lifecycle.test.py',
+  '      - name: Locked install',
+  '        run: pnpm install --frozen-lockfile',
+  '      - name: Three genuine ordinary persistent lifecycle trials and verified cleanup',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          test "$RUNNER_ENVIRONMENT" = github-hosted',
+  '          test "$RUNNER_OS" = Linux',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m1-ordinary-XXXXXXXX")"',
+  '          python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"',
+  '          python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"',
+).trimEnd();
+function assertM1OrdinaryCoverage(source) {
+  assert.equal(
+    section(source, '\n  m1-ordinary-lifecycle:\n', '\n  m3-extracted-csv:'),
+    m1OrdinaryTrial,
+  );
+  assertPdfDryCoverage(source);
+}
+test('M1 requires all three ordinary persistent trials and cleanup on a hosted runner', () => {
+  assertM1OrdinaryCoverage(full);
+  const runtime =
+    'python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"';
+  const verifier =
+    'python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"';
+  for (const [before, after] of [
+    [runtime, 'echo skipped'],
+    [runtime, runtime + ' || true'],
+    [verifier, 'echo skipped'],
+    [verifier, verifier + ' || true'],
+    ['test "$RUNNER_ENVIRONMENT" = github-hosted', 'true'],
+    ['test "$RUNNER_OS" = Linux', 'true'],
+    ['runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
+    ['pnpm install --frozen-lockfile', 'pnpm install'],
+    ['python3 -B scripts/m1-ordinary-lifecycle.test.py', 'echo skipped'],
+  ]) {
+    assert.throws(() =>
+      assertM1OrdinaryCoverage(
+        replaceOnce(
+          full,
+          m1OrdinaryTrial,
+          replaceOnce(m1OrdinaryTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M1_ORDINARY_RESULT';
+  const binding = variable + ': $' + '{{ needs.m1-ordinary-lifecycle.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m1-ordinary-lifecycle,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertM1OrdinaryCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
+});
+
+test('FULL requires three distinct R1-002B Redis and cleanup proofs', () => {
+  assert.equal(full.split(r1002bTrials).length, 2);
+  for (const [before, after] of [
+    ['for trial in 1 2 3', 'for trial in 1'],
+    ['pnpm test:r1-002b | tee "$log"', 'pnpm test:r1-002b || true'],
+    ['stripVTControlCharacters(line)', 'line'],
+    ['summaries.length === 1', 'summaries.length >= 1'],
+    ['proof[1] !== proof[2]', 'false'],
+    ['DOCKER_CLEANUP: CONFIRMED$', 'DOCKER_CLEANUP:'],
+    ['for redis_trial in 1 2 3', 'for redis_trial in 1'],
+    ['sort -u | wc -l', 'sort | wc -l'],
+  ]) {
+    assert.throws(() =>
+      assert.equal(
+        replaceOnce(
+          full,
+          r1002bTrials,
+          r1002bTrials.replace(before, after),
+        ).split(r1002bTrials).length,
+        2,
+      ),
+    );
+  }
+});
+
+test('R1-002B CI parser accepts ANSI reports and fails closed on missing, incomplete or ambiguous summaries', (t) => {
+  const parser = section(
+    full,
+    '            if grep -q \'SKIP T-25\' "$log"; then exit 1; fi\n',
+    '            test "$(grep -c \'^R1_002B_RUN \' "$log")" = 1\n',
+  );
+  const directory = mkdtempSync(join(tmpdir(), 'stdu-r1-002b-summary-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = join(directory, 'trial.log');
+  // The actual colored summary format observed in the hosted CI.
+  const colored =
+    '\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m34 passed\u001b[39m\u001b[22m\u001b[90m (34)\u001b[39m';
+  const plain = '      Tests 34 passed (34)';
+  for (const [label, report, passes] of [
+    ['colored', colored, true],
+    ['plain', plain, true],
+    ['colored CRLF', ' Test Files 1 passed (1)\r\n' + colored + '\r\n', true],
+    ['missing', ' Test Files 1 passed (1)', false],
+    ['skipped', '      Tests 33 passed | 1 skipped (34)', false],
+    ['failed', '      Tests 1 failed | 33 passed (34)', false],
+    ['incomplete', '      Tests 33 passed (34)', false],
+    ['zero', '      Tests 0 passed (0)', false],
+    ['unrelated suffix', plain + ' ignored', false],
+    ['unrelated prefix', 'message: ' + plain, false],
+    ['duplicated', plain + '\n' + colored, false],
+    ['mixed reports', plain + '\n      Tests 1 failed (1)', false],
+  ]) {
+    writeFileSync(log, report + '\n');
+    const result = spawnSync(
+      'bash',
+      ['-euo', 'pipefail', '-c', 'log="$1"\n' + parser, '_', log],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.error, undefined, label);
+    assert.equal(result.status, passes ? 0 : 1, label + ': ' + result.stderr);
+  }
+});
+
+const m1WindowsTrial = lines(
+  '    name: M1 native Windows process, startup and port boundaries (no Docker)',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: windows-2025',
+  '    timeout-minutes: 35',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+  '        with:',
+  '          node-version-file: .node-version',
+  '      - uses: pnpm/action-setup@v4',
+  '        with:',
+  '          version: 11.25.0',
+  '      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7',
+  '        with:',
+  '          version: 0.13.3',
+  "          python-version: '3.14.3'",
+  '      - name: Locked native Windows setup',
+  '        shell: pwsh',
+  '        run: |',
+  "          $ErrorActionPreference = 'Stop'",
+  '          $PSNativeCommandUseErrorActionPreference = $true',
+  '          pnpm env:init',
+  '          pnpm install --frozen-lockfile',
+  '          uv sync --project services/ingestion --locked',
+  '          pnpm toolchain:check',
+  '          pnpm --filter "@stdu/api" db:generate',
+  '      - name: Native process containment, startup and port regressions',
+  '        shell: pwsh',
+  '        run: |',
+  "          $ErrorActionPreference = 'Stop'",
+  '          $PSNativeCommandUseErrorActionPreference = $true',
+  '          node --test scripts/ci/r1-002b-owned-containers.node.mjs',
+  '          pnpm exec vitest run scripts/process-lifecycle.test.mjs scripts/ops.test.mjs apps/api/test/startup-diagnostics.test.ts apps/api/test/http-boundary-diagnostics.test.ts',
+).trimEnd();
+
+function assertM1WindowsCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      '\n  m1-windows-boundaries:\n',
+      '\n  m1-ordinary-lifecycle:',
+    ),
+    m1WindowsTrial,
+  );
+  assertM1OrdinaryCoverage(source);
+}
+test('native Windows boundaries are required without claiming Docker coverage', () => {
+  assertM1WindowsCoverage(full);
+  for (const [before, after] of [
+    ['runs-on: windows-2025', 'runs-on: ubuntu-24.04'],
+    ['uv sync --project services/ingestion --locked', 'echo skip'],
+    ['node --test scripts/ci/r1-002b-owned-containers.node.mjs', 'echo skip'],
+    ['scripts/process-lifecycle.test.mjs', 'scripts/ops.test.mjs'],
+    ['pnpm install --frozen-lockfile', 'pnpm install'],
+  ]) {
+    assert.throws(() =>
+      assertM1WindowsCoverage(
+        replaceOnce(
+          full,
+          m1WindowsTrial,
+          m1WindowsTrial.replace(before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of ['success', 'failure', 'cancelled', 'skipped', '']) {
+    const result = spawnSync(
+      'sh',
+      ['-ec', 'test "$M1_WINDOWS_RESULT" = success'],
+      { env: { M1_WINDOWS_RESULT: state } },
+    );
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
 });

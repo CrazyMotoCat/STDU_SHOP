@@ -30,6 +30,76 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m1-windows-boundaries:
+    name: M1 native Windows process, startup and port boundaries (no Docker)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: 0.13.3
+          python-version: '3.14.3'
+      - name: Locked native Windows setup
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          pnpm env:init
+          pnpm install --frozen-lockfile
+          uv sync --project services/ingestion --locked
+          pnpm toolchain:check
+          pnpm --filter "@stdu/api" db:generate
+      - name: Native process containment, startup and port regressions
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          node --test scripts/ci/r1-002b-owned-containers.node.mjs
+          pnpm exec vitest run scripts/process-lifecycle.test.mjs scripts/ops.test.mjs apps/api/test/startup-diagnostics.test.ts apps/api/test/http-boundary-diagnostics.test.ts
+
+  m1-ordinary-lifecycle:
+    name: M1 ordinary persistent Compose lifecycle and verified cleanup
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - name: Ordinary lifecycle ownership and failure unit tests (not runtime evidence)
+        run: python3 -B scripts/m1-ordinary-lifecycle.test.py
+      - name: Locked install
+        run: pnpm install --frozen-lockfile
+      - name: Three genuine ordinary persistent lifecycle trials and verified cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$RUNNER_OS" = Linux
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m1-ordinary-XXXXXXXX")"
+          python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"
+          python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"
+
   m3-extracted-csv:
     name: M3 SRC-07 retained CSV and unlinked supplier comparison
     needs: plan
@@ -455,8 +525,37 @@ jobs:
       - run: pnpm test
       - name: Install Chromium for HTTPS browser acceptance
         run: pnpm exec playwright install --with-deps chromium
-      - name: R1-002B PostgreSQL and Redis runtime acceptance
-        run: pnpm test:r1-002b
+      - name: R1-002B PostgreSQL and Redis runtime acceptance (three independent trials)
+        shell: bash
+        run: |
+          set -euo pipefail
+          runs="$(mktemp -d "$RUNNER_TEMP/r1-002b-trials-XXXXXXXX")"
+          for trial in 1 2 3; do
+            log="$runs/trial-$trial.log"
+            FORCE_COLOR=0 pnpm test:r1-002b | tee "$log"
+            if grep -q 'SKIP T-25' "$log"; then exit 1; fi
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import { stripVTControlCharacters } from "node:util";
+              // The isolated worker may emit ANSI even under FORCE_COLOR=0.
+              const summaries = readFileSync(process.argv[1], "utf8")
+                .split(/\r?\n/)
+                .map((line) => stripVTControlCharacters(line))
+                .filter((line) => /^\s*Tests\s+/.test(line));
+              const proof = summaries.length === 1
+                ? /^\s*Tests\s+([1-9]\d*) passed \(([1-9]\d*)\)\s*$/.exec(summaries[0])
+                : null;
+              if (!proof || proof[1] !== proof[2])
+                throw new Error("Expected one complete positive R1-002B test summary");
+            ' "$log"
+            test "$(grep -c '^R1_002B_RUN ' "$log")" = 1
+            test "$(grep -c '^R1_002B_RESOURCE_REPORT ' "$log")" = 1
+            test "$(grep -c '^DOCKER_CLEANUP: CONFIRMED$' "$log")" = 1
+            for redis_trial in 1 2 3; do
+              test "$(grep -c "PASS M1-06 Redis trial $redis_trial/3:" "$log")" = 1
+            done
+          done
+          test "$(awk '/^R1_002B_RUN / {print $2}' "$runs"/*.log | sort -u | wc -l)" = 3
       - run: pnpm build
       - name: R1-006B disposable PostgreSQL, parser, HTTP and Staff UI acceptance
         run: pnpm test:r1-006b
@@ -491,6 +590,8 @@ jobs:
       - name: Restore project to stopped state without deleting volumes
         if: always()
         run: pnpm compose:stop
+      - name: Unified foundation quick command
+        run: pnpm foundation:check --quick
 
   merge-gate:
     name: ${{ github.event_name == 'workflow_dispatch' && 'Supplemental FULL evidence' || 'FULL merge gate' }}
@@ -499,6 +600,8 @@ jobs:
       [
         plan,
         full,
+        m1-windows-boundaries,
+        m1-ordinary-lifecycle,
         m3-extracted-csv,
         m3-extracted-pdf,
         m46-admission,
@@ -524,6 +627,14 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
+      - name: Require native Windows foundation boundary tests
+        env:
+          M1_WINDOWS_RESULT: ${{ needs.m1-windows-boundaries.result }}
+        run: test "$M1_WINDOWS_RESULT" = success
+      - name: Require actual M1 ordinary persistent lifecycle and verified cleanup
+        env:
+          M1_ORDINARY_RESULT: ${{ needs.m1-ordinary-lifecycle.result }}
+        run: test "$M1_ORDINARY_RESULT" = success
       - name: Require both actual M3 retained-file comparisons and verified cleanup
         env:
           M3_CSV_RESULT: ${{ needs.m3-extracted-csv.result }}

@@ -1,5 +1,5 @@
 import 'reflect-metadata';
-import { ValidationPipe } from '@nestjs/common';
+import { type NestApplicationOptions, ValidationPipe } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import express from 'express';
 import type { NextFunction, Request, Response } from 'express';
@@ -14,9 +14,17 @@ import { contentIngress } from './content/ingress.js';
 import { cat03Ingress } from './catalog-document/ingress.js';
 import { specificationIngress } from './specifications/specifications.ingress.js';
 
-export async function createApiApp() {
+export async function createApiApp(
+  startupOptions: Pick<
+    NestApplicationOptions,
+    'abortOnError' | 'bufferLogs' | 'autoFlushLogs'
+  > = {},
+) {
   const config = readConfig(process.env);
-  const app = await NestFactory.create(AppModule, { bodyParser: false });
+  const app = await NestFactory.create(AppModule, {
+    ...startupOptions,
+    bodyParser: false,
+  });
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.use(installRequestBoundary);
   app.use((request: Request, _response: Response, next: NextFunction) => {

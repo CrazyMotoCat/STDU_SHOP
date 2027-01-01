@@ -1,12 +1,22 @@
-import { createApiApp } from './app.factory.js';
+import { startApi, startupNestOptions } from './startup.js';
 
-createApiApp()
-  .then((app) => {
-    const port = Number(process.env.PORT ?? '3001');
-    const host = process.env.HOST ?? '127.0.0.1';
-    return app.listen(port, host);
-  })
-  .catch(() => {
-    console.error('API startup failed; check the required environment keys.');
+void startApi(process.env, async () => {
+  const { createApiApp } = await import('./app.factory.js');
+  return createApiApp(startupNestOptions);
+}).then((failure) => {
+  if (failure) {
+    // Startup failures are fatal even if a partially initialized provider
+    // still has a socket or timer. Write the bounded marker before exit.
     process.exitCode = 1;
-  });
+    const exit = () => process.exit(1);
+    // Allow a normal stderr flush, but don't wait indefinitely for its
+    // callback if a partially initialized provider keeps the process alive.
+    setTimeout(exit, 1000).unref();
+    process.stderr.once('error', exit);
+    try {
+      process.stderr.write(`API startup failed; code=${failure}\n`, exit);
+    } catch {
+      exit();
+    }
+  }
+});
