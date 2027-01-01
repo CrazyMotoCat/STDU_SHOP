@@ -144,7 +144,11 @@ export type LabAudit = {
 };
 export type LabState = {
   schemaVersion: 1;
-  technicalApproval: { technicalRevisionId: string; actorId: string; at: string } | null;
+  technicalApproval: {
+    technicalRevisionId: string;
+    actorId: string;
+    at: string;
+  } | null;
   drafts: LabDraft[];
   revisions: LabRevision[];
   accesses: LabAccess[];
