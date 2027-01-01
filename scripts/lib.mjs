@@ -134,10 +134,18 @@ export function compose(args, options = {}, host = false) {
 }
 
 export async function requireLocalDocker() {
-  const info = JSON.parse(
-    await run('docker', ['context', 'inspect'], { capture: true }),
-  );
-  const endpoint = info[0]?.Endpoints?.docker?.Host ?? '';
+  const options = { capture: true, signal: AbortSignal.timeout(10000) };
+  const context = await run('docker', ['context', 'show'], options);
+  const hostOverride = process.env.DOCKER_CONTEXT
+    ? undefined
+    : process.env.DOCKER_HOST;
+  const endpoint =
+    hostOverride ||
+    (await run(
+      'docker',
+      ['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}', context],
+      options,
+    ));
   if (!endpoint.startsWith('npipe://') && !endpoint.startsWith('unix://')) {
     throw new Error(
       'This command requires a local Docker context (named pipe or Unix socket).',
@@ -145,6 +153,11 @@ export async function requireLocalDocker() {
   }
   if (process.env.APP_ENV !== 'development')
     throw new Error('This command requires APP_ENV=development.');
+  return {
+    context,
+    endpoint,
+    flags: hostOverride ? ['--host', endpoint] : ['--context', context],
+  };
 }
 
 export async function requireFreePort(port) {

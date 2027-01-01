@@ -15,7 +15,7 @@ COPY scripts/prisma-generate.mjs scripts/prisma-generate.mjs
 # Prisma generate does not connect; this build-only placeholder is not a credential.
 ENV DATABASE_URL=postgresql://build:build@127.0.0.1:5432/build
 RUN pnpm --filter @stdu/api build
-RUN pnpm --filter @stdu/api deploy --prod --legacy /runtime
+RUN --mount=type=cache,id=stdu-pnpm,target=/root/.local/share/pnpm/store pnpm --filter @stdu/api deploy --prod --legacy /runtime
 
 FROM node:24.19.0-bookworm-slim AS runtime
 ENV NODE_ENV=production HOST=0.0.0.0 PORT=3001
