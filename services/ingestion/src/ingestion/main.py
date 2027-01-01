@@ -71,8 +71,13 @@ def create_app(
                 "application/octet-stream",
             }:
                 encoding = request.headers.get("x-csv-encoding")
-                delimiter = request.headers.get("x-csv-delimiter")
-                records = parse_csv_records(body, CsvOptions(encoding, delimiter))
+                wire_delimiter = request.headers.get("x-csv-delimiter")
+                # HTTP strips an all-whitespace field value. The private
+                # client encodes U+0009 as exact TAB; the parser still sees
+                # the original delimiter and rejects every other invalid value.
+                delimiter = "\t" if wire_delimiter == "TAB" else wire_delimiter
+                csv_options = CsvOptions(encoding, delimiter)
+                records = parse_csv_records(body, csv_options)
             elif extension == "xlsx" and declared_mime in {
                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                 "application/octet-stream",
@@ -97,10 +102,7 @@ def create_app(
             records = (
                 parse_csv_records(
                     body,
-                    CsvOptions(
-                        request.headers.get("x-csv-encoding"),
-                        request.headers.get("x-csv-delimiter"),
-                    ),
+                    csv_options,
                 )
                 if extension == "csv"
                 else parse_xlsx_records(body)
