@@ -6,6 +6,9 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { chromium } from 'playwright';
+import { m23CleanDirectEnv } from '../../scripts/m23-acceptance-stand.mjs';
+
+export const m2ScaleBrowserEnvironment = () => m23CleanDirectEnv();
 
 // Production-built UI in an owned loopback process. Public SSR reads the same
 // anonymous Nest/PG fixture as the API assertions; no mocked API or interception.
@@ -71,7 +74,7 @@ export async function assertM2ScaleDirectoryUi(
     const sitemap = await fetch(base + '/sitemap.xml');
     assert.equal(sitemap.status, 200);
     assert.doesNotMatch(await sitemap.text(), /<loc>/);
-    browser = await chromium.launch();
+    browser = await chromium.launch({ env: m2ScaleBrowserEnvironment() });
     await mkdir(dir, { recursive: true });
     for (const width of [360, 1280]) {
       const context = await browser.newContext({

@@ -1,13 +1,19 @@
 // Separate single-lab supplement. Never counts as part of the 18-pass matrix.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { assertNoServiceEnv } from './lab-guard.mjs';
-import { passportCommands } from './passport-worker.mjs';
+import {
+  interruptGuard,
+  runOwned,
+  publishAfterCleanup,
+} from './owned-process.mjs';
+import { labInputs } from './lab-inputs.mjs';
+import { publishReceipt } from './receipt-publish.mjs';
 const repo = fileURLToPath(new URL('../..', import.meta.url)),
   web = join(repo, 'apps/web');
 process.chdir(repo);
@@ -30,8 +36,9 @@ const clean = () => {
 clean();
 const exe = process.execPath,
   pr = createRequire(join(repo, 'package.json')),
-  cmd = passportCommands(),
   scratch = await mkdtemp(join(tmpdir(), 'stdu-m2-withdrawals-build-'));
+const guard = interruptGuard();
+let scratchCleaned = false;
 try {
   const build = {
     PATH: process.env.PATH,
@@ -44,7 +51,7 @@ try {
     NEXT_PUBLIC_API_BASE_URL: 'http://127.0.0.1:3001',
     APP_ENV: 'development',
   };
-  await cmd.run(
+  await runOwned(
     exe,
     [
       pr.resolve('next/dist/bin/next', { paths: [web] }),
@@ -52,48 +59,19 @@ try {
       web,
       '--webpack',
     ],
-    { env: build, timeout: 240000, maxBuffer: 256 * 1024 },
+    { env: build, cwd: web, stdio: ['ignore', 'pipe', 'inherit'] },
+    guard,
   );
   clean();
-  const inputs = [
-    'PATH',
-    'HOME',
-    'LD_LIBRARY_PATH',
-    'PLAYWRIGHT_BROWSERS_PATH',
-    'M2_FINAL_CHROMIUM',
-    'M2_FINAL_PG_BIN',
-    'M2_FINAL_REDIS_SERVER',
-    'M2_FINAL_AV_LAYERS',
-    'M2_FINAL_AV_DB',
-    'M2_FINAL_PYTHON_ROOT',
-    'M2_FINAL_PYTHON_WHEELS',
-  ];
-  const env = Object.fromEntries(
-    inputs
-      .filter((k) => process.env[k] !== undefined)
-      .map((k) => [k, process.env[k]]),
-  );
-  // The lab supervises its own process tree and bounded teardown on every phase. The outer CLI must not kill the lab mid-cleanup.
   const lab = join(repo, 'scripts/m2-final/lab.mjs');
-  const { spawn } = await import('node:child_process');
-  const child = spawn(
+  const out = await runOwned(
     exe,
     ['--import', 'tsx', lab, 'cadence-c', '1', '360', '--passport-withdrawals'],
-    { cwd: repo, env, stdio: ['ignore', 'pipe', 'inherit'] },
+    { cwd: repo, env: labInputs(), stdio: ['ignore', 'pipe', 'inherit'] },
+    guard,
+    { graceMs: 150000, timeoutMs: 480000 },
   );
-  let out = '';
-  child.stdout.on('data', (d) => {
-    process.stdout.write(d);
-    out = (out + d).slice(-20000);
-  });
-  await new Promise((ok, bad) => {
-    child.once('error', bad);
-    child.once('close', (code, signal) =>
-      code === 0
-        ? ok()
-        : bad(Error('Supplemental PASSPORT lab failed: ' + (code ?? signal))),
-    );
-  });
+  guard.check();
   clean();
   const id = out.match(/^M2 cleanup confirmed: ([a-f0-9]{16})$/m)?.[1];
   assert.ok(id);
@@ -104,13 +82,25 @@ try {
   assert.equal(proof.labId, id);
   assert.equal(proof.cleanup, true);
   const exact = join(dir, id + '-passport-withdrawals-exact.json');
-  await writeFile(
-    exact,
-    JSON.stringify({ sha, tree, ...proof }, null, 2) + '\n',
-    { mode: 0o600, flag: 'wx' },
+  await publishAfterCleanup(
+    guard,
+    async () => {
+      await rm(scratch, { recursive: true });
+      scratchCleaned = true;
+    },
+    () =>
+      publishReceipt(
+        guard,
+        exact,
+        JSON.stringify({ sha, tree, ...proof }, null, 2) + '\n',
+        () => console.log('M2_PASSPORT_WITHDRAWALS_EXACT:' + sha + ' ' + exact),
+      ),
   );
-  console.log('M2_PASSPORT_WITHDRAWALS_EXACT:' + sha + ' ' + exact);
 } finally {
-  await cmd.close();
-  await rm(scratch, { recursive: true });
+  try {
+    if (!scratchCleaned && !guard.uncertain())
+      await rm(scratch, { recursive: true });
+  } finally {
+    guard.close();
+  }
 }
