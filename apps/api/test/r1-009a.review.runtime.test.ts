@@ -506,9 +506,15 @@ describe.skipIf(!enabled)(
         where: { id: String(offer.revisionId) },
       });
       expect(before.version).toBe(2);
-      expect(before.currentRevision.sourceObservedAt?.toISOString()).toBe(
-        '2026-11-07T00:00:00.000Z',
-      );
+      // Inspect the persisted instant in PostgreSQL, not the driver's Date
+      // projection, which can shift on a non-UTC host. Preserve all six
+      // digits so a sub-millisecond discrepancy also fails this regression.
+      const [stored] = await owner.$queryRaw<{ observed: string | null }[]>`
+        SELECT to_char(source_observed_at AT TIME ZONE 'UTC',
+                       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed
+        FROM supplier_offer_revision WHERE id=${before.currentRevisionId}::uuid
+      `;
+      expect(stored?.observed).toBe('2026-11-07T00:00:00.000000Z');
       expect(before.currentRevision.expiresAt).toEqual(base.expiresAt);
       expect(before.currentRevision.leadTimeText).toBe(base.leadTimeText);
       const second = await runSource(first.sourceId);
