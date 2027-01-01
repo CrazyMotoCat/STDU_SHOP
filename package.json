@@ -11,6 +11,8 @@
   "scripts": {
     "env:init": "node scripts/env-init.mjs",
     "toolchain:check": "node scripts/tasks.mjs toolchain",
+    "quote:lab": "node scripts/quote-lab-start.mjs --enable-synthetic-lab",
+    "quote:lab:acceptance": "node scripts/quote-lab-acceptance.mjs",
     "foundation:check": "node scripts/foundation-check.mjs",
     "infra:up": "node scripts/ops.mjs infra-up",
     "infra:stop": "node scripts/ops.mjs infra-stop",
