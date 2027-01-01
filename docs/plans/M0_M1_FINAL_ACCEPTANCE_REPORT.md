@@ -6,6 +6,14 @@
 
 Исправлены проверка границ исходных импортов и пропущенных условий ТЗ, контроль Redis без повторного исполнения, выбор портов обычного Compose, диагностика запуска и неожиданных HTTP 5xx. Добавлена единая команда `pnpm foundation:check --quick|--full`. Синтетический ordinary lifecycle и безопасное владение ресурсами R1-002B проверяются отдельно; исходные M2–M5, FROZEN API, схема, права и бизнес-правила не менялись. Удалён неиспользуемый dev-пакет `concurrently`; точечно обновлены `eslint` и `typescript-eslint` для устранения двух dev-only MODERATE. Production-граф проверяется отдельно.
 
+### Подтверждённый кандидат
+
+[FAST](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561746) и [FULL](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561745) успешно прошли для head `8cccff92c22c878de291af30e528c2583390ac7f`, tested merge `53d5c00f5ab225c3244a77be3dadefcd5335b776`, base `96a5c1dd87dffe3ebe26e706b06c1684e73261fb`. FULL: 19/19 jobs, 3 × 34/34 R1-002B, 9 Redis-подпроверок, 3 обычных Compose lifecycle с проверенной очисткой, Windows без Docker и foundation quick 11/11.
+
+[Ordinary](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561745/job/164438644456) подтвердил DB-only synthetic dump/restore: 62 таблицы, 86 строк, 140 FK, capture 285–307 мс и restore 491–507 мс. Это не production, не парное восстановление файлов и не RPO/RTO. [Native Windows](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53102561745/job/164438644406) не проверяет Docker.
+
+Редактирование описания PR запускает новые CI и может пересоздать merge candidate при том же head и base. Перед merge нужно сверить новый exact-SHA gate; окончательный результат и post-main FULL фиксируются в PR-аудите. Изменения этого контрольного коммита затрагивают только документы.
+
 ### Проверки кандидата и исправления CI
 
 [Первый FULL](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53099877918) выявил несовместимый Linux Python для subreaper и штатное пересоздание контейнеров Compose, которое прежний журнал отвергал. Очистка ordinary после первого сбоя не была подтверждена; это не успешный прогон. Исправления ограничили выбор системного Python проверкой возможностей до Docker и разрешили только доказанную цепочку замены собственных контейнеров приложений с неизменными образами, томами и сетью.
