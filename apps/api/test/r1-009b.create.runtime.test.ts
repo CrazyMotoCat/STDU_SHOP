@@ -1,7 +1,15 @@
 import 'reflect-metadata';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  it,
+  onTestFinished,
+  vi,
+} from 'vitest';
 import { PrismaClient } from '../src/generated/prisma/client.js';
 import { createApiApp } from '../src/app.factory.js';
 import { IdentityCrypto } from '../src/identity/crypto.js';
@@ -36,6 +44,26 @@ let worker: SupplierIngestionWorker;
 let api = '';
 let full: Agent;
 let brandId = '';
+
+async function retainedUndatedPrice(baseId: string, revisionId: string) {
+  // Native timestamptz/NUMERIC comparison, never two equally truncated JS Dates.
+  const [row] = await owner.$queryRaw<
+    {
+      exact: boolean;
+      sameMoney: boolean;
+      recorded: string;
+      expiry: string;
+    }[]
+  >`
+    SELECT (b.expires_at = a.recorded_at + interval '720 hours') AS exact,
+           ((a.purchase_cost,a.currency) IS NOT DISTINCT FROM (b.purchase_cost,b.currency)) AS "sameMoney",
+           to_char(a.recorded_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded,
+           to_char(b.expires_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expiry
+    FROM supplier_offer_revision a JOIN supplier_offer_revision b ON b.offer_id=a.offer_id
+    WHERE a.id=${baseId}::uuid AND b.id=${revisionId}::uuid
+  `;
+  return row;
+}
 
 function data(result: Result): Json {
   expect(result.body.data).toBeTypeOf('object');
@@ -759,24 +787,35 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
     ).toBe(201);
   });
 
-  it('pins the undated price deadline when clearing availability', async () => {
+  it('pins the exact undated price deadline across a DST boundary when clearing availability', async () => {
     const fixture = await accepted();
-    const created = await full.write('POST', '/v1/staff/supplier-offers', {
-      supplierId: fixture.selectedSupplier,
-      brandId,
-      sourceBrandText: 'TEST Instruments',
-      manufacturerName: 'TEST Instruments',
-      supplierPartNumber: 'TEST-0001',
-      originalPartNumber: 'TEST-CTRL-001',
-      modification: 'A',
-      modificationEvidence: 'SPECIFIED',
-      purchaseCost: '100',
-      currency: 'RUB',
-      availabilityText: 'TEST stock',
+    const id = randomUUID(),
+      revisionId = randomUUID();
+    // Insert a historical synthetic immutable revision with a non-millisecond
+    // instant. Do not edit an existing history row or change the shared clock.
+    await owner.$transaction(async (tx) => {
+      await tx.supplierOffer.create({
+        data: {
+          id,
+          supplierId: fixture.selectedSupplier,
+          state: 'ACTIVE',
+          currentRevisionId: revisionId,
+          createdByStaffUserId: full.userId,
+          updatedByStaffUserId: full.userId,
+        },
+      });
+      await tx.$executeRaw`
+        INSERT INTO supplier_offer_revision (
+          id,offer_id,revision_no,brand_id,supplier_part_number,source_brand_text,manufacturer_name,
+          original_part_number,modification,modification_evidence,purchase_cost,currency,
+          availability_text,origin,recorded_by_staff_user_id,recorded_at
+        ) VALUES (${revisionId}::uuid,${id}::uuid,1,${brandId}::uuid,'TEST-0001','TEST Instruments','TEST Instruments',
+          'TEST-CTRL-001','A','SPECIFIED',100,'RUB','TEST stock','MANUAL',${full.userId}::uuid,
+          TIMESTAMPTZ '2024-03-15 01:02:03.123456+00')
+      `;
     });
-    expect(created.status, JSON.stringify(created.body)).toBe(201);
     const offer = await owner.supplierOffer.findUniqueOrThrow({
-      where: { id: String(data(created).id) },
+      where: { id },
       include: { currentRevision: true },
     });
     const base = offer.currentRevision;
@@ -817,9 +856,12 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
       expect(saved.availabilityText).toBeNull();
       expect(saved.sourceObservedAt).toBeNull();
       expect(saved.purchaseCost?.toString()).toBe('100');
-      expect(saved.expiresAt?.getTime()).toBe(
-        base.recordedAt.getTime() + 30 * 86400000,
-      );
+      expect(await retainedUndatedPrice(base.id, saved.id)).toEqual({
+        exact: true,
+        sameMoney: true,
+        recorded: '2024-03-15T01:02:03.123456Z',
+        expiry: '2024-04-14T01:02:03.123456Z',
+      });
     } finally {
       vi.unstubAllEnvs();
     }
@@ -1201,6 +1243,10 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
   }, 60_000);
 
   it('binds reconciled UPDATE to independently confirmed evidence and current target', async () => {
+    vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', '30');
+    onTestFinished(() => {
+      vi.unstubAllEnvs();
+    });
     const fixture = await staged('offers-v1');
     const baseline = await owner.ingestionRun.findUniqueOrThrow({
       where: { id: fixture.runId },
@@ -1253,6 +1299,8 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
       originalPartNumber: 'TEST-CTRL-001',
       modificationEvidence: 'SPECIFIED',
       modification: 'A',
+      purchaseCost: '0.0000001',
+      currency: 'RUB',
       sourceVatText: 'TEST older value',
     });
     expect(target.status, JSON.stringify(target.body)).toBe(201);
@@ -1459,6 +1507,12 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
       brandId,
       originalPartNumber: 'TEST-CTRL-001',
       modification: 'A',
+    });
+    expect(
+      await retainedUndatedPrice(String(dbOffer.revisionId), revised.id),
+    ).toMatchObject({
+      exact: true,
+      sameMoney: true,
     });
     const legacy = await full.request('GET', path(rowId, 'applications'));
     expect(legacy.body.data).toEqual([

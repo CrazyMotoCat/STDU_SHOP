@@ -8,14 +8,12 @@ import {
   assertHasPermission,
 } from '../permissions/policy.js';
 import { ModificationEvidence } from '../suppliers/suppliers.dto.js';
-import {
-  existingDecimal,
-  retainPriceDeadline,
-} from '../suppliers/offer-freshness.js';
+import { canonicalDecimal } from '../suppliers/offer-freshness.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
 import {
   copyRevision,
   readFreshnessOverrides,
+  retainIngestionPriceDeadline,
 } from './supplier-apply.service.js';
 import type {
   IngestionSubmitCreateIdentityInput,
@@ -451,8 +449,8 @@ export class SupplierReconciliationService {
     if (
       typeof n.purchase_cost === 'string' &&
       (revision.purchaseCost == null ||
-        existingDecimal(n.purchase_cost) !==
-          existingDecimal(revision.purchaseCost))
+        canonicalDecimal(n.purchase_cost) !==
+          canonicalDecimal(revision.purchaseCost))
     ) {
       if (
         !datedFact(priceDays) ||
@@ -470,7 +468,7 @@ export class SupplierReconciliationService {
       sourceUrl: n.source_url,
     };
     let changed =
-      revision.purchaseCost !== target.purchaseCost?.toString() &&
+      revision.purchaseCost !== canonicalDecimal(target.purchaseCost) &&
       revision.purchaseCost !== null;
     for (const field of Object.keys(
       nonMonetary,
@@ -486,7 +484,7 @@ export class SupplierReconciliationService {
       changed = true;
       revision[field] = value;
     }
-    retainPriceDeadline(target, revision);
+    await retainIngestionPriceDeadline(tx, target, revision);
     if (
       revision.purchaseCost !== null &&
       !revision.sourceObservedAt &&

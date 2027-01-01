@@ -1153,6 +1153,15 @@ describe.skipIf(!enabled)(
         before: 'STALE',
         after: 'STALE',
         retained: true,
+        manualCarry: false,
+      },
+      {
+        days: '1',
+        proposedCost: null,
+        before: 'STALE',
+        after: 'STALE',
+        retained: true,
+        manualCarry: true,
       },
       {
         days: '30',
@@ -1160,6 +1169,7 @@ describe.skipIf(!enabled)(
         before: 'CURRENT',
         after: 'CURRENT',
         retained: true,
+        manualCarry: false,
       },
       {
         days: '',
@@ -1167,6 +1177,7 @@ describe.skipIf(!enabled)(
         before: 'UNKNOWN',
         after: 'UNKNOWN',
         retained: false,
+        manualCarry: false,
       },
       {
         days: '1',
@@ -1174,10 +1185,11 @@ describe.skipIf(!enabled)(
         before: 'STALE',
         after: 'CURRENT',
         retained: false,
+        manualCarry: false,
       },
     ])(
-      'REV-13: legacy APPLY keeps the undated price deadline only for carried money ($days, $proposedCost)',
-      async ({ days, proposedCost, before, after, retained }) => {
+      'REV-13: legacy APPLY keeps the undated price deadline only for carried money ($days, $proposedCost, $manualCarry)',
+      async ({ days, proposedCost, before, after, retained, manualCarry }) => {
         vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', days);
         try {
           const fixture = await stage();
@@ -1218,6 +1230,48 @@ describe.skipIf(!enabled)(
             return data(result).freshness;
           };
           expect(await status()).toBe(before);
+          let applyBase: { id: string; revisionId: string; version: number } = {
+            id,
+            revisionId,
+            version: 1,
+          };
+          if (manualCarry) {
+            const manual = await full.write(
+              'PATCH',
+              `/v1/staff/supplier-offers/${id}`,
+              {
+                expectedVersion: 1,
+                brandId: null,
+                supplierPartNumber: item.supplier_part_number,
+                sourceBrandText: item.source_brand_text,
+                manufacturerName: item.manufacturer_name,
+                originalPartNumber: item.original_part_number,
+                modification: item.modification,
+                modificationEvidence: 'SPECIFIED',
+                purchaseCost: '1000',
+                currency: 'RUB',
+                availabilityText: 'TEST manual availability',
+                sourceObservedAt: null,
+                expiresAt: null,
+              },
+            );
+            expect(manual.status, JSON.stringify(manual.body)).toBe(200);
+            expect(await status()).toBe(before);
+            applyBase = {
+              id,
+              revisionId: String(data(manual).revisionId),
+              version: 2,
+            };
+            const intermediate =
+              await owner.supplierOfferRevision.findUniqueOrThrow({
+                where: { id: applyBase.revisionId },
+              });
+            expect(intermediate).toMatchObject({
+              sourceObservedAt: null,
+              expiresAt: null,
+              availabilityText: 'TEST manual availability',
+            });
+          }
           const { rowId, decision } = await captureFixtureRow(fixture, {
             source_observed_at: null,
             purchase_cost: proposedCost,
@@ -1231,7 +1285,7 @@ describe.skipIf(!enabled)(
           const result = await full.write(
             'POST',
             `${BASE}/rows/${rowId}/apply`,
-            applyInput({ id, revisionId, version: 1 }, decision),
+            applyInput(applyBase, decision),
           );
           expect(result.status, JSON.stringify(result.body)).toBe(200);
           expect(await status()).toBe(after);
@@ -1252,7 +1306,7 @@ describe.skipIf(!enabled)(
             cur.purchase_cost::text AS "purchaseCost",cur.availability_text AS availability,
             cur.source_observed_at IS NULL AS undated
           FROM supplier_offer_revision old JOIN supplier_offer_revision cur
-            ON cur.offer_id=old.offer_id AND cur.revision_no=2
+            ON cur.offer_id=old.offer_id AND cur.revision_no=${manualCarry ? 3 : 2}
           WHERE old.id=${revisionId}::uuid
         `;
           expect(proof).toMatchObject({
@@ -1268,6 +1322,105 @@ describe.skipIf(!enabled)(
         }
       },
     );
+
+    // R1-007 accepts 64-character canonical decimals. An existing manual
+    // price can be outside decimal.js's ordinary display range even when
+    // the incoming TEST row contains no money at all.
+    it.each(['0.0000001', '1000000000000000000000'])(
+      'SRC-06: an availability-only APPLY preserves the exact stored price %s',
+      async (cost) => {
+        const fixture = await stage();
+        const offer = await createOffer({ purchaseCost: cost });
+        const { rowId, decision } = await captureFixtureRow(fixture, {
+          purchase_cost: null,
+          currency: null,
+          source_vat_text: null,
+          availability_text: 'TEST availability only',
+          lead_time_text: null,
+          source_observed_at: null,
+          source_url: null,
+        });
+        const head = await preview(rowId, String(offer.id));
+        expect(head).toMatchObject({
+          eligible: true,
+          fields: expect.arrayContaining([
+            {
+              field: 'purchaseCost',
+              current: cost,
+              proposed: null,
+              state: 'MISSING',
+            },
+          ]),
+        });
+        const command = applyInput(offer, decision);
+        const key = randomUUID();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await full.write(
+            'POST',
+            `${BASE}/rows/${rowId}/apply`,
+            command,
+            key,
+          );
+          expect(result.status, JSON.stringify(result.body)).toBe(200);
+        }
+        const history = await owner.$queryRaw<
+          { cost: string; currency: string; availability: string }[]
+        >`
+          SELECT trim_scale(purchase_cost)::text AS cost, currency, availability_text AS availability
+          FROM supplier_offer_revision WHERE offer_id=${String(offer.id)}::uuid ORDER BY revision_no
+        `;
+        expect(history).toEqual([
+          { cost, currency: 'RUB', availability: 'TEST previous availability' },
+          { cost, currency: 'RUB', availability: 'TEST availability only' },
+        ]);
+        expect(
+          await owner.ingestionApplication.count({ where: { rowId } }),
+        ).toBe(1);
+      },
+    );
+
+    it('SRC-06: comparing unchanged large canonical cost must not create a duplicate revision', async () => {
+      // A 22-digit integer is allowed by BOTH the source and offer profiles.
+      const cost = '1000000000000000000000';
+      const fixture = await stage();
+      const offer = await createOffer({ purchaseCost: cost });
+      const { rowId, decision } = await captureFixtureRow(fixture, {
+        purchase_cost: cost,
+        currency: 'RUB',
+        source_vat_text: null,
+        availability_text: null,
+        lead_time_text: null,
+        source_observed_at: null,
+        source_url: null,
+      });
+      const head = await preview(rowId, String(offer.id));
+      expect(head).toMatchObject({
+        eligible: false,
+        blockedReason: 'NO_CHANGED_FIELDS',
+        fields: expect.arrayContaining([
+          {
+            field: 'purchaseCost',
+            current: cost,
+            proposed: cost,
+            state: 'UNCHANGED',
+          },
+        ]),
+      });
+      const result = await full.write(
+        'POST',
+        `${BASE}/rows/${rowId}/apply`,
+        applyInput(offer, decision),
+      );
+      expect(result.status).toBe(409);
+      expect(
+        await owner.supplierOfferRevision.count({
+          where: { offerId: String(offer.id) },
+        }),
+      ).toBe(1);
+      expect(await owner.ingestionApplication.count({ where: { rowId } })).toBe(
+        0,
+      );
+    });
 
     it('REV-10: revoking offer write permission denies replay of an already committed application', async () => {
       const { rows } = await stage();

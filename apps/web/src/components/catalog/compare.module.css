@@ -15,17 +15,6 @@
   font-size: 0.875rem;
   font-weight: 700;
 }
-/* Only scripting-enabled clients wait for hydration. Reserve the actual
-   label's footprint, without a clickable or announced duplicate. */
-.removePending {
-  display: none;
-}
-@media (scripting: enabled) {
-  .removePending {
-    display: contents;
-    visibility: hidden;
-  }
-}
 .pick {
   cursor: pointer;
   background: white;

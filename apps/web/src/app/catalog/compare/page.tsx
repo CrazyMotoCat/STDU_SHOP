@@ -15,6 +15,7 @@ import {
 } from '../../../lib/catalog/query';
 import { ComparisonTable } from '../../../components/catalog/comparison-table';
 import { RemoveItem } from '../../../components/catalog/compare-button';
+import { comparisonRemovalBootstrap } from '../../../components/catalog/comparison-removal-bootstrap';
 import styles from '../../../components/catalog/compare.module.css';
 
 export const metadata = {
@@ -45,6 +46,11 @@ export default async function ComparePage({ searchParams }: Props) {
   }
   return (
     <main className={`container ${styles.page}`} id="main" tabIndex={-1}>
+      {items.length > 0 && (
+        <script id="stdu-comparison-native-removal">
+          {comparisonRemovalBootstrap}
+        </script>
+      )}
       <a href={backHref}>
         {origin ? '← К результатам поиска' : '← Каталог оборудования'}
       </a>

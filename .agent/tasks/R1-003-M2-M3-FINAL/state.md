@@ -3,12 +3,16 @@
 TASK: R1-003…009 / public R1-018
 STATUS: IN_PROGRESS
 CHECKPOINT_STATUS: UNSAFE
-PHASE: protected PR #138, strict CI receipt correction
-UPDATED_AT: 2027-01-01T05:36:00Z
-BRANCH: codex/m2-m3-final-acceptance
-LAST_SAFE_COMMIT: 300d1ea5c29e79c98a8ae89300330ece837453da
+PHASE: independently reviewed remediation; exact scoped runtime verified, publication pending
+UPDATED_AT: 2027-01-01T07:12:00Z
+BRANCH: codex/m23-independent-audit-remediation
+LAST_SAFE_COMMIT: 96a5c1dd87dffe3ebe26e706b06c1684e73261fb
+
+`LAST_SAFE_COMMIT` identifies the historically integrated and CI-verified baseline, not a new independent acceptance or GO. `UNSAFE` remains for the open audit follow-up.
 
 ## COMPLETED
+
+- Historical integration status: MERGED. Protected [PR #138](https://github.com/CrazyMotoCat/STDU_SHOP/pull/138), head `a07b9465b81ca44d744fa28a4a6a08d9365ebb69`, merge candidate `b3046dd4c7059294473e8ec21e28fd4af82dd0d5`, merged 2027-01-01T06:00:08Z into `main` `96a5c1dd87dffe3ebe26e706b06c1684e73261fb` (tree `a89f99d9a3bf44c7c088656b154c7e02ba1890e8`). Do not repeat this merge.
 
 - Fresh main and existing work verified. Initial base `8a7613a76d14f701d0ef3e4113972171f0518b40`. Parallel M0/M1 #125 subsequently merged `c881c8352c02fcfe12a159328d1e6e2cb27dcac5`; normal local merge with exact native merge-tree, no overlapping changed paths. Root dependencies, DB module, Docker and roadmap preserve foreign changes. Current frozen pnpm install on new base PASS. Ordinary protected [PR #138](https://github.com/CrazyMotoCat/STDU_SHOP/pull/138) opened from one owned branch; first CI was not accepted.
 - Six independent workstreams, one integration owner. All reviewed product/test contributions integrated in the local tracked source candidate. See [final report](../../../docs/plans/M2_M3_FINAL_ACCEPTANCE_REPORT.md) for precise evidence and limits.
@@ -21,11 +25,15 @@ LAST_SAFE_COMMIT: 300d1ea5c29e79c98a8ae89300330ece837453da
 - Independent reviewed native slices (source SHAs, not final combined SHA): M2 A/B/C 18/18 on `c250e592`, six fresh labs, exact 475B original in all C; G02 withdrawals on `dee66455`, two assets with independent revoke/archives, wrong role 403 and old URLs 404; catalog 19/19, R1-006B 16/16 in UTC and Berlin, extras 7/7, R1-018 11/11+1/1 on `32daa75`; independent comparison layout reserve on `c2effd6` 27/27 visits and 6/6 slow-/no-JS. M2 current scope 32 VERIFIED + 1 previously ACCEPTED design + 5 REVIEW_REQUIRED = 38.
 - M3 B04/A10 eight actual RED → GREEN; `1b6fba4` R1-007B 31/31 twice Warsaw/UTC independent, R1-008B 13/13, R1-009B 16/16 + populated restore; supplier audit projection parity, frozen checker22/22. `11e98c04` SRC-07 stale header four RED → GREEN, 17/17 targeted, standalone 23/23 live direct EQUIPMENT+compare. `e0a6ebc` cross 009A18/18+cross1/1 Berlin and B05 1/1 UTC, exact one product/offer/run/decision/source, no public price or auto publish. Independent CODE/DOC/TEST GO each.
 - Fresh exact combined source `99de071a76f450019687cad6ec331898787a0846` tree `4d884684ac5a4fb0f2d7d86cbc7d09b5f76857e5`: independent 18/18 with six labs cleaned; G02 withdrawals PASS, real catalogue/import/018 53/53 plus 2 browser. After exact test-only pagination fix `fdc36d0` (local `ce4289d`) stock 009A18/18 + cross1/1 actual second page [20,13], independent GO. All on locked #125 dependencies and fresh own labs. No production or real source.
-- Locally verified exact be62b7f full lint/format/typecheck/build, 1014 Vitest PASS / 217 SKIP, 383 Python PASS / 4 SKIP, ui:smoke and catalog:ui:smoke PASS; subsequent test-only pagination fix has its actual cross proof. Hosted initial FAST 4/4 and both actual SRC-07 CSV/PDF exact markers PASS; FULL failed at receipt parser. Strict colored output fix 5480ddc (local 300d1ea) 18/18 unit and true forced-color 009A18/18 + cross1/1, raw marker count0, stripped1 exact; independent GO. New exact FULL and post-main pending.
+- Locally verified exact be62b7f full lint/format/typecheck/build, 1014 Vitest PASS / 217 SKIP, 383 Python PASS / 4 SKIP, ui:smoke and catalog:ui:smoke PASS; subsequent test-only pagination fix has its actual cross proof. Hosted initial FAST 4/4 and both actual SRC-07 CSV/PDF exact markers PASS; FULL failed at receipt parser. Strict colored output fix 5480ddc (local 300d1ea) 18/18 unit and true forced-color 009A18/18 + cross1/1, raw marker count0, stripped1 exact; independent GO. At this historical pre-merge checkpoint, exact FULL and post-main were pending.
+- Final exact PR [FULL 53095766936](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53095766936) 17/17 and [merge gate](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53095766936/job/164422755927) PASS on `b3046dd4c7059294473e8ec21e28fd4af82dd0d5`; actual post-main [FULL 53097714950](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53097714950) 17/17 and [exact push gate](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53097714950/job/164429472452) PASS on `96a5c1dd87dffe3ebe26e706b06c1684e73261fb`. These are historical outcomes of the merged baseline, not evidence that the open audit findings are resolved.
+- 2027-01-01, independent follow-up after the merge: review revealed discrepancies requiring requalification of applicable criteria. Historical evidence and counts are retained; a new GO and updated acceptance status have not been established.
+
+- Follow-up exact source `e0982946784df394936dd72f4a645eef39fa56ad`: separate actual A/B 12/12 + C 6/6 (fresh daily28228 and exact 475B original), cross 1/1 plus 009A 21/21 and strict parser; all independent GO/cleanup, no single 18-row full matrix claim. Owner subsequently approved M3-PRICE-BASIS-1 limited to development/synthetic. Exact product/test tree `a0ace26d107dde5c75f63d503efd28e3eb42dfb2` from final `4ac7b16deb3ab6e67f9cfc1cec0600a5a77bfa80` and local equivalent `01631ef511bdb2569004fc5c80f57bdd5a03bfa6`: independent CODE/SEC GO, 4/4 Warsaw + 4/4 UTC manual freshness, 22/22 frozen; independent product-identical oracle and manual→APPLY actual PASS. Final stock `1494602678d46eb465793621a46dd4f574862894`: 009A22/22, 009B16/16 real Warsaw, one test fixture only, actual cleanup. Owner-approved R1-018 exact docs restore `5c25dd796c9b20a7dc20657e79714221d747e40d`, 175/175 frozen tests, 84/84 protected + 8/8 own, compatible generators; independent CODE/DOC/FROZEN GO and separate 175/175, 0 SKIP. See final report evidence.
 
 ## UNCOMMITTED
 
-- Only final reports and this checkpoint, not unexpected source. Agent source commits integrated locally. Own ignored test config and outputs not staged; no secrets or real customer material.
+- No uncommitted changes in the historical delivered revision. The independent audit follow-up is separate from the already merged PR #138.
 
 ## DECISIONS
 
@@ -35,12 +43,13 @@ LAST_SAFE_COMMIT: 300d1ea5c29e79c98a8ae89300330ece837453da
 
 ## BLOCKERS
 
-- No local Windows Graphify/desktop or Docker daemon. Native actual service tests available; protected hosted CI is required. Do not equate older test SHA or local SKIP with new main.
+- Independent audit product/harness fixes reviewed, scoped runtime verified. Historical drift R1-018 restored following explicit owner approval, 175/175; final PRICE-BASIS stocked runtime verified. Current exact PR/main hosted evidence remains open. No new final GO.
+- Historical local limitation: no Windows Graphify/desktop or Docker daemon; native actual service tests and protected hosted CI provided distinct evidence. Do not equate older test SHA or local SKIP with new main.
 - Real public price, actual commercial assortment/media/credentials, potential other document types and external supplier permission are separate owner decisions. M2 05.02/10.01/10.03/11.02/13.04 remain listed.
 
 ## NEXT_ACTION
 
-Verify latest main, publish only reviewed final scoped tree to one normal protected PR, verify exact candidate checks/current reviews, merge and verify FULL push on actual main SHA. No bypass or foreign PR edits.
+Recheck latest main and foreign #139 without editing it, publish one non-draft scoped follow-up PR, verify exact candidate and post-main FULL. PR #138 is already merged. No gate bypass or foreign PR edits.
 
 ## DO_NOT_REPEAT
 

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { createWriteStream } from 'node:fs';
-import { readFile } from 'node:fs/promises';
+import { open, readFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { WEB, API } from './catalog-fixture.mjs';
+import { browserInputs } from './lab-inputs.mjs';
+import { browserCloser } from './owned-process.mjs';
 
 const homeSearch = (page) =>
   page.getByRole('searchbox', { name: 'Поиск оборудования на главной' });
@@ -81,7 +82,7 @@ async function compareTwo(page, pair) {
   await frequency.waitFor();
 }
 
-async function journeyA(page) {
+async function journeyA(page, fixture) {
   await page.goto(WEB, { waitUntil: 'domcontentloaded' });
   const navigation = page.getByRole('navigation', {
     name: 'Основная навигация',
@@ -125,7 +126,29 @@ async function journeyA(page) {
       assert.equal(await mobile.getAttribute('aria-expanded'), 'false');
     }
   }
-  return { destinations: 3, visibleReturns: 3, focusRestorations: 2 };
+  // Same tab: submit a real search from the home screen and assert the seeded
+  // product is present in the returned catalogue, then use its visible return.
+  const field = homeSearch(page);
+  await field.fill(fixture.target.sku);
+  await field.press('Enter');
+  await page.waitForURL(
+    (u) =>
+      u.pathname === '/catalog' &&
+      u.searchParams.get('q') === fixture.target.sku,
+  );
+  await pageHeading(page, 'Инженерное оборудование').waitFor();
+  await compare(page, fixture.target).waitFor();
+  await page
+    .getByRole('link', { name: 'STDU SHOP — на главную', exact: true })
+    .click();
+  await hrefIs(page, '/');
+  await pageHeading(page, /Оборудование\s+и электрощиты/).waitFor();
+  return {
+    destinations: 3,
+    visibleReturns: 3,
+    focusRestorations: 2,
+    actualSearchRoundTrip: true,
+  };
 }
 async function archive(browser, credentials, product, width) {
   const ctx = await browser.newContext({ viewport: { width, height: 900 } });
@@ -174,41 +197,47 @@ async function archive(browser, credentials, product, width) {
     await ctx.close();
   }
 }
-// Slow real scripts, never substitute a successful response. The server may
-// show the notice before its client-side session writer is ready. A JavaScript
-// visitor must not be offered a native link that can silently lose the write.
-async function reopenBeforeHydration(page, notice) {
+// Exercise the actual click before React can run. A delayed or failed asset is
+// a negative transport condition, not a substitute successful response. Only
+// a fresh document opened by "Убрать" can complete the tab-state assertion.
+async function reopenAndRemoveWithoutReact(
+  page,
+  notice,
+  fixture,
+  mode,
+  inspect,
+) {
   const pattern = /\/_next\/static\/[^?#]+\.js(?:\?.*)?$/;
-  let unblock;
-  const held = new Promise((resolve) => {
-    unblock = resolve;
+  let unblock, signalRequest;
+  const held = new Promise((ok) => {
+    unblock = ok;
   });
-  let signalRequest;
-  let routeFailure;
-  const firstRealScript = new Promise((resolve) => {
-    signalRequest = resolve;
+  const firstScript = new Promise((ok) => {
+    signalRequest = ok;
   });
-  let timer;
-  const firstOrDeadline = () =>
-    Promise.race([
-      firstRealScript,
-      new Promise((_, reject) => {
-        timer = setTimeout(
-          () =>
-            reject(
-              new Error('No actual delayed script request before the deadline'),
-            ),
-          15000,
-        );
-      }),
-    ]);
+  let timer,
+    releasing = false,
+    scriptRequests = 0;
+  const routeProblems = [];
   const handler = async (route) => {
+    scriptRequests++;
     signalRequest();
-    await held;
     try {
-      await route.continue();
+      if (mode === 'failed') await route.abort('failed');
+      else {
+        await held;
+        await route.continue();
+      }
     } catch (e) {
-      routeFailure = e;
+      // Navigation cancels still-held old document requests. Treat an
+      // earlier routing failure, or any unrelated release error, as a failure.
+      if (
+        !releasing ||
+        !/cancel|abort|no resource|no such request|invalid interception|target.*closed/i.test(
+          String(e),
+        )
+      )
+        routeProblems.push(String(e));
     }
   };
   await page.route(pattern, handler);
@@ -222,19 +251,56 @@ async function reopenBeforeHydration(page, notice) {
         .click({ noWaitAfter: true }),
     ]);
     await notice.waitFor();
-    await firstOrDeadline();
+    await Promise.race([
+      firstScript,
+      new Promise((_, no) => {
+        timer = setTimeout(() => no(Error('No actual JS request')), 15000);
+      }),
+    ]);
+    const readSelection = () =>
+      page.evaluate(() =>
+        (sessionStorage.getItem('stdu.catalog.comparison.v1') ?? '')
+          .split(',')
+          .filter(Boolean),
+      );
+    assert.deepEqual(await readSelection(), [
+      fixture.target.slug,
+      fixture.survivor.slug,
+    ]);
+    const link = notice.getByRole('link', { name: 'Убрать', exact: true });
     assert.equal(
-      await notice.getByRole('link', { name: 'Убрать' }).count(),
-      0,
-      'Removing before hydration would update only the URL, not the saved selection',
+      await link.getAttribute('data-stdu-early-compare-remove'),
+      '',
+      'client handler must not have hydrated',
+    );
+    await inspect();
+    await Promise.all([
+      page.waitForURL(
+        (u) =>
+          u.pathname === '/catalog/compare' &&
+          JSON.stringify(u.searchParams.getAll('item')) ===
+            JSON.stringify([fixture.survivor.slug]),
+        { waitUntil: 'commit' },
+      ),
+      link.click({ noWaitAfter: true }),
+    ]);
+    assert.deepEqual(
+      await readSelection(),
+      [fixture.survivor.slug],
+      'native navigation and tab selection must agree before the destination hydrates',
     );
   } finally {
     clearTimeout(timer);
+    releasing = true;
     unblock();
     await page.unrouteAll({ behavior: 'wait' });
   }
-  if (routeFailure) throw routeFailure;
-  await notice.getByRole('link', { name: 'Убрать' }).waitFor();
+  assert.deepEqual(routeProblems, []);
+  assert.ok(scriptRequests > 0);
+  // A deliberately offline destination is not proof of normal recovery:
+  // reload the real destination after lifting the failure, then continue B.
+  await page.reload({ waitUntil: 'domcontentloaded' });
+  return { mode, scriptRequests };
 }
 async function assertNoScriptFallback(browser, url, fixture) {
   const noJs = await browser.newContext({ javaScriptEnabled: false });
@@ -254,7 +320,7 @@ async function assertNoScriptFallback(browser, url, fixture) {
     await noJs.close();
   }
 }
-async function journeyB(browser, page, fixture, staff, shot) {
+async function journeyB(browser, page, fixture, staff, shot, repeat) {
   await searchHome(page, fixture.query);
   await compareTwo(page, fixture);
   assert.equal((await exactProduct(page, fixture.target.slug)).status(), 200);
@@ -271,24 +337,24 @@ async function journeyB(browser, page, fixture, staff, shot) {
   const notice = page
     .locator('p')
     .filter({ hasText: 'Товар недоступен · ' + fixture.target.slug });
-  await reopenBeforeHydration(page, notice);
-  await assertNoScriptFallback(browser, page.url(), fixture);
-  await shot(notice);
-  await page
-    .getByRole('columnheader', { name: new RegExp(fixture.survivor.name) })
-    .waitFor();
-  assert.equal(
-    await page
-      .getByRole('columnheader', { name: new RegExp(fixture.target.name) })
-      .count(),
-    0,
-  );
-  await notice.getByRole('link', { name: 'Убрать' }).click();
-  await page.waitForURL(
-    (u) =>
-      u.pathname === '/catalog/compare' &&
-      JSON.stringify(u.searchParams.getAll('item')) ===
-        JSON.stringify([fixture.survivor.slug]),
+  const early = await reopenAndRemoveWithoutReact(
+    page,
+    notice,
+    fixture,
+    repeat === 1 ? 'delayed' : 'failed',
+    async () => {
+      await assertNoScriptFallback(browser, page.url(), fixture);
+      await shot(notice);
+      await page
+        .getByRole('columnheader', { name: new RegExp(fixture.survivor.name) })
+        .waitFor();
+      assert.equal(
+        await page
+          .getByRole('columnheader', { name: new RegExp(fixture.target.name) })
+          .count(),
+        0,
+      );
+    },
   );
   await page.getByText(/Для сравнения добавьте/).waitFor();
   await resultsNav(page).click();
@@ -312,7 +378,7 @@ async function journeyB(browser, page, fixture, staff, shot) {
     reselected: [fixture.replacement.sku, fixture.survivor.sku],
     archivedSku: fixture.target.sku,
     remainingSku: fixture.survivor.sku,
-    withheldUntilHydration: true,
+    earlyRemovalBeforeHydration: early,
     noScriptRemoval: true,
     staffArchive: 200,
     publicAfterArchive: 404,
@@ -492,15 +558,30 @@ export async function runJourneys({
   repeat,
   width,
   mode = 'full',
+  signal,
+  onCleanupUncertain,
 }) {
   assert.ok(['navigation', 'full', 'cadence-c'].includes(mode));
-  const browser = await chromium.launch({
-    headless: true,
-    ...(process.env.M2_FINAL_CHROMIUM
-      ? { executablePath: process.env.M2_FINAL_CHROMIUM }
-      : {}),
-  });
-  const stream = createWriteStream(report, { flags: 'wx', mode: 0o600 });
+  signal?.throwIfAborted();
+  const browser = await chromium
+    .launch({
+      headless: true,
+      env: browserInputs(),
+      ...(process.env.M2_FINAL_CHROMIUM
+        ? { executablePath: process.env.M2_FINAL_CHROMIUM }
+        : {}),
+    })
+    .catch((e) => {
+      onCleanupUncertain();
+      throw e;
+    });
+  const closeBrowser = browserCloser(browser, onCleanupUncertain);
+  const abort = () => {
+    void closeBrowser().catch(() => {});
+  };
+  signal?.addEventListener('abort', abort, { once: true });
+  if (signal?.aborted) abort();
+  let handle;
   const evidence = [];
   const journeys =
     mode === 'navigation'
@@ -508,13 +589,15 @@ export async function runJourneys({
       : mode === 'cadence-c'
         ? ['C']
         : ['A', 'B', 'C'];
-  const write = (row) => {
+  const write = async (row) => {
+    await handle.writeFile(JSON.stringify(row) + '\n');
     evidence.push(row);
-    stream.write(JSON.stringify(row) + '\n');
   };
   try {
+    handle = await open(report, 'wx', 0o600);
     assert.ok([1, 2].includes(repeat) && [360, 768, 1440].includes(width));
     for (const scenario of journeys) {
+      signal?.throwIfAborted();
       const ctx = await browser.newContext({
         viewport: { width, height: 900 },
         acceptDownloads: true,
@@ -546,11 +629,12 @@ export async function runJourneys({
       const start = performance.now();
       try {
         if (scenario === 'C') await beforeC?.();
+        signal?.throwIfAborted();
         const value =
           scenario === 'A'
-            ? await journeyA(page)
+            ? await journeyA(page, catalog.b)
             : scenario === 'B'
-              ? await journeyB(browser, page, catalog.b, staff, shot)
+              ? await journeyB(browser, page, catalog.b, staff, shot, repeat)
               : await journeyC(
                   page,
                   catalog.c,
@@ -559,12 +643,13 @@ export async function runJourneys({
                   fault,
                   shot,
                 );
+        signal?.throwIfAborted();
         assert.deepEqual(
           errors,
           [],
           'Unexpected browser exception or hydration warning',
         );
-        write({
+        await write({
           scenario,
           width,
           repeat,
@@ -575,7 +660,7 @@ export async function runJourneys({
           ...value,
         });
       } catch (e) {
-        write({
+        await write({
           scenario,
           width,
           repeat,
@@ -591,10 +676,11 @@ export async function runJourneys({
     assert.equal(evidence.length, journeys.length);
     return evidence;
   } finally {
-    await browser.close();
-    await new Promise((resolve, reject) => {
-      stream.on('error', reject);
-      stream.end(resolve);
-    });
+    signal?.removeEventListener('abort', abort);
+    try {
+      await closeBrowser();
+    } finally {
+      await handle?.close();
+    }
   }
 }
