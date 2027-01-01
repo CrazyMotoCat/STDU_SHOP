@@ -63,6 +63,12 @@ const cat03Acceptance = lines(
   '      - name: Frozen CAT-03 V2 contract and isolated route inventory',
   '        run: pnpm cat03:check',
 );
+const contentAcceptance = lines(
+  '      - name: Frozen R1-018 content contract, generated routes and legacy compatibility',
+  '        run: |',
+  '          pnpm content:check',
+  '          pnpm content:compat:check',
+);
 const catalogTrace = lines(
   '      - name: R1-004B frozen contract trace',
   '        run: node .agent/tasks/R1-004B/verify-contract-lock.mjs',
@@ -162,7 +168,7 @@ function expectedFullJob() {
   expected = replaceOnce(
     expected,
     catalogTrace,
-    cat03Acceptance + catalogTrace,
+    cat03Acceptance + contentAcceptance + catalogTrace,
   );
   expected = replaceOnce(
     expected,
@@ -198,6 +204,8 @@ function expectedFullJob() {
 }
 function assertFullCoverage(workflow) {
   assert.equal(workflow.split('pnpm cat03:check').length, 2);
+  for (const command of ['pnpm content:check', 'pnpm content:compat:check'])
+    assert.equal(workflow.split(command).length, 2);
   assert.equal(
     workflow.split('node --test docs/contracts/check-R1-006-contract.test.mjs')
       .length,
@@ -233,7 +241,7 @@ test('FULL rejects a missing, duplicate, altered, skipped or moved CAT-03 step',
         '        continue-on-error: true\n        run:',
       ),
     ],
-    [cat03Acceptance + catalogTrace, catalogTrace + cat03Acceptance],
+    [cat03Acceptance + contentAcceptance, contentAcceptance + cat03Acceptance],
     [
       '        run: node scripts/ci/classify-changes.mjs\n',
       '        run: node scripts/ci/classify-changes.mjs\n' + cat03Acceptance,
@@ -243,6 +251,38 @@ test('FULL rejects a missing, duplicate, altered, skipped or moved CAT-03 step',
     const changed = replaceOnce(full, before, after);
     assert.throws(() => assertFullCoverage(changed));
   }
+});
+test('FULL rejects missing, duplicate, altered, skipped or moved R1-018 content checks', () => {
+  for (const [before, after] of [
+    [contentAcceptance, ''],
+    [contentAcceptance, contentAcceptance + contentAcceptance],
+    ['          pnpm content:check\n', ''],
+    ['          pnpm content:compat:check\n', ''],
+    [
+      '          pnpm content:check\n',
+      '          pnpm content:check || true\n',
+    ],
+    [
+      '          pnpm content:compat:check\n',
+      '          pnpm content:compat:check || true\n',
+    ],
+    [
+      contentAcceptance,
+      contentAcceptance.replace(
+        '        run:',
+        '        if: false\n        run:',
+      ),
+    ],
+    [
+      contentAcceptance,
+      contentAcceptance.replace(
+        '        run:',
+        '        continue-on-error: true\n        run:',
+      ),
+    ],
+    [contentAcceptance + catalogTrace, catalogTrace + contentAcceptance],
+  ])
+    assert.throws(() => assertFullCoverage(replaceOnce(full, before, after)));
 });
 test('FULL rejects missing, duplicate, altered, skipped or moved R1-006 contract steps', () => {
   const mutations = [
@@ -376,11 +416,79 @@ const m46Gate = lines(
   '          M46_RESULT: ${{ needs.m46-admission.result }}',
   '        run: test "$M46_RESULT" = success',
 );
+const m2ContentTrial = lines(
+  '    name: M2 R1-018 actual isolated content and CAT-03 default-closed acceptance',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 60',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+  '        with:',
+  '          node-version-file: .node-version',
+  '      - uses: pnpm/action-setup@v4',
+  '        with:',
+  '          version: 11.25.0',
+  '      - name: Pinned native PostgreSQL, Redis, actual content browser, and closed CAT-03',
+  '        shell: bash',
+  '        run: bash scripts/ci/r1-018-native-hosted.sh',
+).trimEnd();
+const m2ContentGate = lines(
+  '      - name: Require actual R1-018 and CAT-03 closed-current isolated evidence',
+  '        env:',
+  '          M2_CONTENT_RESULT: ${{ needs.m2-content-isolated.result }}',
+  '        run: test "$M2_CONTENT_RESULT" = success',
+);
+function assertM2ContentCoverage(source) {
+  assert.equal(
+    section(source, '\n  m2-content-isolated:\n', '\n  m1-windows-boundaries:'),
+    m2ContentTrial,
+  );
+  assert.equal(source.split(m2ContentGate).length, 2);
+  assert(source.includes('if: ${{ always() }}\n' + m46Needs));
+}
+test('FULL requires actual isolated R1-018 and default-closed CAT-03 on the exact candidate', () => {
+  assertM2ContentCoverage(full);
+  for (const [before, after] of [
+    ['run: bash scripts/ci/r1-018-native-hosted.sh', 'run: echo skipped'],
+    [
+      'run: bash scripts/ci/r1-018-native-hosted.sh',
+      'run: bash scripts/ci/r1-018-native-hosted.sh || true',
+    ],
+    [
+      m2ContentTrial,
+      m2ContentTrial.replace('ref: ${{ github.sha }}', 'ref: main'),
+    ],
+    [
+      m2ContentTrial,
+      m2ContentTrial.replace(
+        'persist-credentials: false',
+        'persist-credentials: true',
+      ),
+    ],
+    [m2ContentTrial, m2ContentTrial.replace(/if: .+/, 'if: false')],
+    [m2ContentGate, ''],
+    [
+      'M2_CONTENT_RESULT: ${{ needs.m2-content-isolated.result }}',
+      'M2_CONTENT_RESULT: success',
+    ],
+    ['run: test "$M2_CONTENT_RESULT" = success', 'run: true'],
+    [m46Needs, m46Needs.replace('        m2-content-isolated,\n', '')],
+  ])
+    assert.throws(() =>
+      assertM2ContentCoverage(replaceOnce(full, before, after)),
+    );
+});
 const m46Needs = lines(
   '    needs:',
   '      [',
   '        plan,',
   '        full,',
+  '        m2-content-isolated,',
   '        m1-windows-boundaries,',
   '        m1-ordinary-lifecycle,',
   '        m3-extracted-csv,',
@@ -494,6 +602,7 @@ const fullMergeGate = lines(
   '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
   '        with:',
   '          node-version-file: .node-version',
+  m2ContentGate.trimEnd(),
   '      - name: Require native Windows foundation boundary tests',
   '        env:',
   '          M1_WINDOWS_RESULT: ${{ needs.m1-windows-boundaries.result }}',
@@ -1588,6 +1697,8 @@ function expectedFastBundle() {
     'set -euo pipefail',
     ...commands,
     'pnpm cat03:check',
+    'pnpm content:check',
+    'pnpm content:compat:check',
   ).trimEnd();
 }
 function assertFastBundle(bundle) {
@@ -1598,6 +1709,8 @@ test('FAST retains every original contract and lock command plus mandatory CAT-0
 });
 test('FAST rejects missing, duplicate, changed, moved or fail-open additive checks, and changes to prior commands', () => {
   const cat03 = 'pnpm cat03:check\n';
+  const content = 'pnpm content:check\n';
+  const compat = 'pnpm content:compat:check\n';
   const lock = 'node .agent/tasks/R1-004B/verify-contract-lock.mjs\n';
   const spec = 'pnpm specification:contract:check\n';
   const inquiry = 'pnpm inquiry:contract:check\n';
@@ -1610,6 +1723,14 @@ test('FAST rejects missing, duplicate, changed, moved or fail-open additive chec
     [cat03, cat03 + cat03],
     [cat03, 'pnpm cat03:check || true\n'],
     [lock + cat03, cat03 + lock],
+    [content, ''],
+    [compat, ''],
+    [content, content + content],
+    [compat, compat + compat],
+    [content, 'pnpm content:check || true\n'],
+    [compat, 'pnpm content:compat:check || true\n'],
+    [content + compat, compat + content],
+    [cat03 + content, content + cat03],
     ['set -euo pipefail\n', 'set +e\n'],
     [lock, ''],
     ['pnpm contract:check\n', 'pnpm contract:check || true\n'],

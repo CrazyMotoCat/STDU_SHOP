@@ -62,6 +62,36 @@ def test_catalog_import_parser_returns_versioned_csv_ndjson() -> None:
     assert records[3]["cells"][1]["rawValue"] == "00017"
 
 
+@pytest.mark.parametrize(
+    "delimiter,status", [("TAB", 200), ("tab", 400), ("\\t", 400), ("TABULAR", 400), ("", 400)]
+)
+def test_catalog_import_parser_exact_tab_transport(delimiter: str, status: int) -> None:
+    with TestClient(create_app("http://api:3001")) as client:
+        response = client.post(
+            "/internal/v1/catalog-import/parse",
+            content=b"Name\tSKU,Note\nRelay\t00017,inside\n",
+            headers={
+                "x-source-filename": "items.csv",
+                "x-source-mime": "text/csv",
+                "x-csv-encoding": "UTF-8",
+                "x-csv-delimiter": delimiter,
+            },
+        )
+    assert response.status_code == status
+    if status == 200:
+        records = [__import__("json").loads(line) for line in response.content.splitlines()]
+        assert [record["type"] for record in records] == [
+            "START",
+            "SHEET",
+            "ROW",
+            "ROW",
+            "COMPLETE",
+        ]
+        assert [cell["rawValue"] for cell in records[3]["cells"]] == ["Relay", "00017,inside"]
+    else:
+        assert response.json() == {"code": "VALIDATION_ERROR"}
+
+
 def test_catalog_import_parser_rejects_ambiguous_csv_delimiter() -> None:
     with TestClient(create_app("http://api:3001")) as client:
         response = client.post(

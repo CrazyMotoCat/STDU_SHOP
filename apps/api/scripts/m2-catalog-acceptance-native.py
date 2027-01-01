@@ -17,7 +17,15 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 API = ROOT / "apps/api"
-SUITES = ("scale", "catalog", "import", "import-extra", "content", "content-browser")
+DEFAULT_SUITES = (
+    "scale",
+    "catalog",
+    "import",
+    "import-extra",
+    "content",
+    "content-browser",
+)
+SUITES = (*DEFAULT_SUITES, "cat03-closed-current")
 TESTS = {
     "scale": ["r1-004b.catalog.runtime.test.ts", "-t", "M2-SCALE"],
     "catalog": [
@@ -29,6 +37,7 @@ TESTS = {
     "import-extra": ["m2-import-enum-base.runtime.test.ts"],
     "content": ["content-runtime.test.ts"],
     "content-browser": ["content-browser-runtime.test.ts"],
+    "cat03-closed-current": ["cat03-api-http.test.ts"],
 }
 
 
@@ -218,7 +227,7 @@ def main():
         help="new directory, must not already exist",
     )
     parser.add_argument("--zone", choices=("UTC", "Europe/Berlin"), default="UTC")
-    parser.add_argument("--suites", nargs="+", choices=SUITES, default=SUITES)
+    parser.add_argument("--suites", nargs="+", choices=SUITES, default=DEFAULT_SUITES)
     args = parser.parse_args()
     if sys.platform != "linux":
         raise RuntimeError("Use the stock Docker runner outside Linux")
@@ -236,6 +245,13 @@ def main():
                 "Refusing a checkout containing environment files; use a clean test worktree"
             )
     suites = list(dict.fromkeys(args.suites))
+    if "cat03-closed-current" in suites and set(suites) - {
+        "cat03-closed-current",
+        "content",
+        "content-browser",
+    }:
+        raise RuntimeError("CAT-03 requires its own compatible disposable owner lab")
+    owner_role = "lab_owner" if "cat03-closed-current" in suites else "postgres"
     if any(s in suites for s in ("scale", "content-browser")):
         for path in ("server.js", ".next/static"):
             if not (ROOT / "apps/web/.next/standalone/apps/web" / path).exists():
@@ -290,7 +306,14 @@ def main():
         "native": True,
         "dockerUsed": False,
         "dbTimezone": args.zone,
+        "sourceCommit": sp.check_output(
+            ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+        ).strip(),
+        "sourceTree": sp.check_output(
+            ["git", "rev-parse", "HEAD^{tree}"], cwd=ROOT, text=True
+        ).strip(),
         "suites": {},
+        "profiles": {},
         "cleaned": False,
     }
 
@@ -324,6 +347,8 @@ def main():
         sig: signal.signal(sig, interrupted) for sig in (signal.SIGTERM, signal.SIGINT)
     }
     tmp = Path(tempfile.mkdtemp(prefix="stdu-m2-catalog-owned-"))
+    base["TMPDIR"] = str(tmp)
+    selected_ports = []
     with (out / "setup.log").open("w") as log:
 
         def launch(command, env, name, cwd=ROOT):
@@ -345,6 +370,9 @@ def main():
             pg_port, redis_port, parser_port = [port() for _ in range(3)]
             if len({pg_port, redis_port, parser_port}) != 3:
                 raise RuntimeError("Ephemeral port collision; retry")
+            selected_ports = [pg_port, redis_port] + (
+                [parser_port] if set(suites) & {"import", "import-extra"} else []
+            )
             pwfile = tmp / "initpw"
             pwfile.touch(mode=0o600)
             pwfile.write_text(pw)
@@ -356,7 +384,7 @@ def main():
                     "-D",
                     tmp / "data",
                     "-U",
-                    "postgres",
+                    owner_role,
                     "--auth-host=scram-sha-256",
                     "--auth-local=scram-sha-256",
                     "--pwfile",
@@ -406,7 +434,7 @@ def main():
                         "-p",
                         str(pg_port),
                         "-U",
-                        "postgres",
+                        owner_role,
                         "-d",
                         db,
                         "-c",
@@ -447,7 +475,7 @@ def main():
             )
 
             def urls(db):
-                ou = f"postgresql://postgres:{pw}@127.0.0.1:{pg_port}/{db}"
+                ou = f"postgresql://{owner_role}:{pw}@127.0.0.1:{pg_port}/{db}"
                 ru = f"postgresql://stdu_runtime:{runtime}@127.0.0.1:{pg_port}/{db}"
                 return {
                     "MIGRATION_DATABASE_URL": ou,
@@ -536,8 +564,13 @@ def main():
                     sql("postgres", f"ALTER DATABASE {db} SET TimeZone TO '{zone}'")
                     sql(
                         db,
-                        f"CREATE SCHEMA r1_018_test_guard; CREATE TABLE r1_018_test_guard.lab_identity(run_id text NOT NULL); INSERT INTO r1_018_test_guard.lab_identity VALUES ('{ident}')",
+                        f"CREATE SCHEMA r1_018_test_guard; REVOKE ALL ON SCHEMA r1_018_test_guard FROM PUBLIC; CREATE TABLE r1_018_test_guard.lab_identity(run_id text NOT NULL); INSERT INTO r1_018_test_guard.lab_identity VALUES ('{ident}')",
                     )
+                    summary["profiles"][suite] = {
+                        "runId": ident,
+                        "zone": zone,
+                        "database": db,
+                    }
                     active.update(
                         urls(db),
                         R1_018_RUNTIME_TEST="1",
@@ -565,6 +598,61 @@ def main():
                             R1_018_BROWSER_EVIDENCE=str(out / "content-browser"),
                             R1_018_BROWSER_CHROMIUM=str(args.chromium.resolve()),
                         )
+                if suite == "cat03-closed-current":
+                    ident = secrets.token_hex(8)
+                    db = "stdu_cat03_test_" + ident
+                    sql("postgres", "CREATE DATABASE " + db)
+                    sql(
+                        "postgres", f"ALTER DATABASE {db} SET TimeZone TO '{args.zone}'"
+                    )
+                    sql(
+                        db,
+                        f"CREATE SCHEMA cat03_test_guard; REVOKE ALL ON SCHEMA cat03_test_guard FROM PUBLIC; CREATE TABLE cat03_test_guard.lab_identity(id text PRIMARY KEY); INSERT INTO cat03_test_guard.lab_identity VALUES ('{ident}')",
+                    )
+                    run_dir = tmp / ("cat03-" + ident)
+                    (run_dir / "files").mkdir(mode=0o700, parents=True)
+                    summary["profiles"][suite] = {
+                        "runId": ident,
+                        "zone": args.zone,
+                        "database": db,
+                        "policy": "INACTIVE",
+                        "authority": "NONE",
+                    }
+                    active.update(
+                        urls(db),
+                        CAT03_LAB_ID=ident,
+                        CAT03_LAB_ZONE=args.zone,
+                        CAT03_LAB_RUN_DIR=str(run_dir),
+                        CAT03_HTTP_TEST="1",
+                        CAT03_HTTP_ADMITTED_TEST="0",
+                        CAT03_REAL_SCANNER_TEST="0",
+                        CAT03_HTTP_CLOSED_CURRENT_TEST="1",
+                        FILE_STORAGE_ROOT=str(run_dir / "files"),
+                        INQUIRY_PUBLIC_ENABLED="false",
+                        SUPPLIER_INGESTION_WORKER_ENABLED="false",
+                        SUPPLIER_INGESTION_CREATE_ENABLED="false",
+                        SUPPLIER_INGESTION_CLEAR_ENABLED="false",
+                        SUPPLIER_INGESTION_RECONCILE_CREATE_ENABLED="false",
+                        SUPPLIER_INGESTION_RECONCILE_UPDATE_ENABLED="false",
+                        SEC_API_02_SYNTHETIC_SCAN_ENABLED="false",
+                        INGESTION_INTERNAL_URL="http://127.0.0.1:1",
+                        SUPPLIER_INGESTION_URL="http://127.0.0.1:1",
+                    )
+                    call(migrate, active, API, log=log)
+                    call(
+                        [
+                            redis / "redis-cli",
+                            "-h",
+                            "127.0.0.1",
+                            "-p",
+                            str(redis_port),
+                            "SET",
+                            "cat03-test:run-id",
+                            ident,
+                        ],
+                        dict(base, REDISCLI_AUTH=key),
+                        log=log,
+                    )
                 test, *opts = TESTS[suite]
                 raw = out / (suite + ".vitest.json")
                 child = launch(
@@ -603,13 +691,19 @@ def main():
                     "import-extra": 7,
                     "content": 11,
                     "content-browser": 1,
+                    "cat03-closed-current": 2,
                 }[suite]
                 verified = (
                     code == 0
                     and data.get("success") is True
                     and failed == 0
-                    and passed >= minimum
-                    and (suite == "scale" or pending == 0)
+                    and (
+                        (passed == minimum and pending == 0)
+                        if suite.startswith("content")
+                        else (passed == 2 and pending == 5)
+                        if suite == "cat03-closed-current"
+                        else (passed >= minimum and (suite == "scale" or pending == 0))
+                    )
                 )
                 summary["suites"][suite] = {
                     "status": "PASS" if verified else "FAIL",
@@ -638,7 +732,23 @@ def main():
                         shutil.rmtree(tmp)
                     except OSError as error:
                         errors.append(f"Owned directory cleanup: {error}")
-                summary["cleaned"] = stopped and not tmp.exists() and not errors
+                ports_released = True
+                for selected in selected_ports:
+                    try:
+                        with socket.socket() as check:
+                            check.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                            check.bind(("127.0.0.1", selected))
+                    except OSError:
+                        ports_released = False
+                summary["loopbackPortsReleased"] = ports_released and bool(
+                    selected_ports
+                )
+                summary["cleaned"] = (
+                    stopped
+                    and not tmp.exists()
+                    and not errors
+                    and summary["loopbackPortsReleased"]
+                )
                 if errors:
                     summary["cleanupErrors"] = errors
                     if original:

@@ -551,6 +551,8 @@ export function ProductSearchForm({
 
   const sort = query.sort ?? 'name_asc';
   const includeDescendants = query.includeDescendants ?? true;
+  const pageSize = query.pageSize ?? 24;
+  const pageSizes = [...new Set([24, 48, 100, pageSize])].sort((a, b) => a - b);
 
   return (
     <form className={styles.searchForm} action={action} method="get">
@@ -623,13 +625,12 @@ export function ProductSearchForm({
             </label>
             <label className={styles.field}>
               <span>На странице</span>
-              <select
-                name="pageSize"
-                defaultValue={String(query.pageSize ?? 24)}
-              >
-                <option value="24">24</option>
-                <option value="48">48</option>
-                <option value="100">100</option>
+              <select name="pageSize" defaultValue={String(pageSize)}>
+                {pageSizes.map((size) => (
+                  <option value={size} key={size}>
+                    {size}
+                  </option>
+                ))}
               </select>
             </label>
           </div>
@@ -842,13 +843,19 @@ export function ProductPagination({
   pathname: string;
   searchParams: PageSearchParams;
 }) {
-  const previous = meta.page > 1 ? meta.page - 1 : undefined;
+  const previous =
+    meta.page > 1 && meta.totalPages > 0
+      ? Math.min(meta.page - 1, meta.totalPages)
+      : undefined;
   const next = meta.page < meta.totalPages ? meta.page + 1 : undefined;
+  const stalePage = meta.totalPages > 0 && meta.page > meta.totalPages;
   return (
     <nav className={styles.pagination} aria-label="Страницы каталога">
       <span>
-        Страница {meta.page} из {Math.max(meta.totalPages, 1)} · {meta.total}{' '}
-        товаров
+        {stalePage
+          ? `Страница ${meta.page} недоступна`
+          : `Страница ${meta.page} из ${Math.max(meta.totalPages, 1)}`}{' '}
+        · {meta.total} товаров
       </span>
       <div>
         {previous ? (
@@ -891,6 +898,13 @@ export function CatalogResults({
 }) {
   const requestedView = firstView(searchParams.view);
   const suffix = productLinkSuffix(pathname, searchParams);
+  // A concurrent publication change or an old URL may leave the requested
+  // page empty while matching products still exist. Keep the query intact.
+  const stalePage =
+    products.length === 0 &&
+    meta.total > 0 &&
+    meta.totalPages > 0 &&
+    meta.page > meta.totalPages;
   return (
     <section
       className={styles.resultsSection}
@@ -902,8 +916,8 @@ export function CatalogResults({
             Оборудование
           </h2>
           <p className={styles.resultCount}>
-            Найдено: {meta.total} · страница {meta.page} из{' '}
-            {Math.max(meta.totalPages, 1)}
+            Найдено: {meta.total} · страница {meta.page}{' '}
+            {stalePage ? 'недоступна' : `из ${Math.max(meta.totalPages, 1)}`}
           </p>
         </div>
         <ViewSwitcher
@@ -919,6 +933,20 @@ export function CatalogResults({
           view={requestedView}
           suffix={suffix}
         />
+      ) : stalePage ? (
+        <EmptyCatalog
+          title="Страница недоступна"
+          href={
+            hrefWithQuery(pathname, searchParams, {
+              page: String(meta.totalPages),
+            }) + '#products-heading'
+          }
+          linkLabel="Перейти на последнюю страницу"
+        >
+          Условиям подбора соответствуют товары, но запрошенная страница
+          недоступна. Перейдите к доступным товарам; параметры подбора
+          сохранятся.
+        </EmptyCatalog>
       ) : (
         <EmptyCatalog
           title="Ничего не найдено"
