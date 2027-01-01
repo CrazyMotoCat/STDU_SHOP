@@ -241,7 +241,7 @@ export default function ReferencesWorkspace() {
           )}
         </div>
       </header>
-      <CatalogNavigation current="references" dirty={dirty} />
+      <CatalogNavigation current="references" dirty={dirty} session={session} />
       {error && (
         <p className={styles.error} role="alert">
           {error} {session && <SessionHelp message={error} />}

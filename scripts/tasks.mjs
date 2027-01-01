@@ -31,6 +31,8 @@ async function main() {
         'check',
         'services/ingestion',
         'scripts/windows_job.py',
+        'scripts/m1_windows_ingestion_proof.py',
+        'scripts/test_m1_windows_ingestion_proof.py',
       ]);
       break;
     case 'format-check':
@@ -48,6 +50,8 @@ async function main() {
         ...(action === 'format' ? [] : ['--check']),
         'services/ingestion',
         'scripts/windows_job.py',
+        'scripts/m1_windows_ingestion_proof.py',
+        'scripts/test_m1_windows_ingestion_proof.py',
       ]);
       break;
     case 'typecheck':
@@ -67,6 +71,7 @@ async function main() {
         'win32',
         '--check-untyped-defs',
         'scripts/windows_job.py',
+        'scripts/m1_windows_ingestion_proof.py',
       ]);
       break;
     case 'test':

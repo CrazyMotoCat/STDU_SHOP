@@ -1,0 +1,95 @@
+.shell {
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: clamp(1rem, 3vw, 2.5rem);
+  color: #173d47;
+}
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+.card {
+  margin: 1.5rem 0;
+  padding: 1.25rem;
+  border: 1px solid #b8cfd2;
+  border-radius: 0.75rem;
+  background: #f3f8f8;
+}
+.card form,
+.card label {
+  display: grid;
+  gap: 0.5rem;
+}
+.card form {
+  max-width: 28rem;
+  gap: 1rem;
+}
+.card input,
+.shell button,
+.card a {
+  min-height: 44px;
+  padding: 0.55rem 0.8rem;
+}
+.shell button {
+  cursor: pointer;
+  border: 1px solid #11636b;
+  border-radius: 0.4rem;
+  background: white;
+  color: #173d47;
+  font-weight: 700;
+}
+.shell button:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+.card ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+  gap: 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+.card a {
+  display: flex;
+  align-items: center;
+  background: white;
+  border: 1px solid #b8cfd2;
+  border-radius: 0.4rem;
+  color: #173d47;
+}
+.shell :focus-visible {
+  outline: 3px solid #11636b;
+  outline-offset: 2px;
+}
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+.error {
+  color: #922b22;
+}
+.shell h1,
+.shell h2 {
+  line-height: 1.2;
+}
+.card > button {
+  margin-top: 1rem;
+}
+.card input {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid #799a9e;
+  border-radius: 0.4rem;
+  background: white;
+  color: #173d47;
+}
+.card label {
+  font-weight: 600;
+}
+@media (max-width: 480px) {
+  .card {
+    padding: 1rem;
+  }
+}
