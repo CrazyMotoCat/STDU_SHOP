@@ -21,15 +21,16 @@ import {
   type UploadIntent,
   type UploadScope,
 } from './upload-intent';
+import {
+  isSourceOnlySheet,
+  mergeImportRuns,
+  readImportRunPage,
+  type ImportRunListItem,
+} from './run-list-page';
 import styles from './workspace.module.css';
 
 type RecordValue = Record<string, unknown>;
-type Run = RecordValue & {
-  id: string;
-  state: string;
-  version: number;
-  mappingVersion: number;
-};
+type Run = ImportRunListItem;
 type Row = RecordValue & {
   id: string;
   sourceRowNumber: number;
@@ -129,6 +130,31 @@ async function readUploadAuthority(signal?: AbortSignal) {
   };
 }
 
+type RunMutation = { epoch: number; scope: UploadScope };
+
+async function confirmWorkspaceScope(
+  scope: UploadScope | null,
+  required: readonly string[] = ['catalog.products.read'],
+) {
+  const authority = await readUploadAuthority();
+  if (
+    !scope ||
+    !authority.scope ||
+    !sameUploadScope(scope, authority.scope) ||
+    !required.every((permission) => authority.permissions.includes(permission))
+  ) {
+    throw new UploadAuthorityChanged('Сессия или доступ к импорту изменились.');
+  }
+  return authority;
+}
+
+function lostWorkspaceScope(error: unknown) {
+  return (
+    error instanceof UploadAuthorityChanged ||
+    (error instanceof RequestError && [401, 403].includes(error.status))
+  );
+}
+
 export default function CatalogImportsWorkspace() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -138,11 +164,20 @@ export default function CatalogImportsWorkspace() {
   const write = permissions?.includes('catalog.products.write');
   const references = permissions?.includes('catalog.references.read');
   const [runs, setRuns] = useState<Run[]>([]);
+  const [runCursor, setRunCursor] = useState<string | null>(null);
+  const [runsLoading, setRunsLoading] = useState(false);
+  const [runsError, setRunsError] = useState('');
+  const runListEpoch = useRef(0);
+  const runListInFlight = useRef(false);
+  const runDetailInFlight = useRef(false);
+  const runMutationInFlight = useRef<RunMutation | null>(null);
+  const consumedRunCursors = useRef(new Set<string>());
   const [run, setRun] = useState<Run | null>(null);
   const [rows, setRows] = useState<Row[]>([]);
   const [categories, setCategories] = useState<Reference[]>([]);
   const [brands, setBrands] = useState<Reference[]>([]);
   const [sheetMaps, setSheetMaps] = useState<Record<number, SheetMap>>({});
+  const [sheetChoices, setSheetChoices] = useState<Record<number, boolean>>({});
   const [referenceDraft, setReferenceDraft] = useState<Record<number, string>>(
     {},
   );
@@ -169,6 +204,37 @@ export default function CatalogImportsWorkspace() {
   const counts = run?.rowCounts as RecordValue | undefined;
   const canMap = canProcess && !counts?.applied && !counts?.rejected;
   const [mappingDirty, setMappingDirty] = useState(false);
+  const clearPrivateWorkspace = useCallback(() => {
+    workspaceEpoch.current++;
+    runReadEpoch.current++;
+    runListEpoch.current++;
+    runListInFlight.current = false;
+    runDetailInFlight.current = false;
+    runMutationInFlight.current = null;
+    consumedRunCursors.current.clear();
+    sessionActor.current = null;
+    uploadScope.current = null;
+    uploadAttempt.current = null;
+    setUploadOutcomePending(false);
+    setPermissions(null);
+    setPassword('');
+    setFile(null);
+    setRun(null);
+    setRuns([]);
+    setRunCursor(null);
+    setRunsLoading(false);
+    setRunsError('');
+    setRows([]);
+    setRowCursor(null);
+    setCategories([]);
+    setBrands([]);
+    setSheetMaps({});
+    setSheetChoices({});
+    setReferenceDraft({});
+    setMappingDirty(false);
+    setBusy(false);
+    setMessage('');
+  }, []);
   const canDecide =
     canProcess &&
     !mappingDirty &&
@@ -217,35 +283,125 @@ export default function CatalogImportsWorkspace() {
   }, []);
   const loadReferences = useCallback(async () => {
     const epoch = workspaceEpoch.current;
-    const [categories, brands] = await Promise.all([
-      readAll<Reference>('/v1/staff/catalog/categories'),
-      readAll<Reference>('/v1/staff/catalog/brands'),
-    ]);
-    if (epoch !== workspaceEpoch.current) return;
-    setCategories(categories.filter((item) => item.state === 'ACTIVE'));
-    setBrands(brands.filter((item) => item.state === 'ACTIVE'));
-  }, []);
+    const scope = uploadScope.current;
+    const required = ['catalog.products.read', 'catalog.references.read'];
+    try {
+      await confirmWorkspaceScope(scope, required);
+      if (epoch !== workspaceEpoch.current) return;
+      const [categories, brands] = await Promise.all([
+        readAll<Reference>('/v1/staff/catalog/categories'),
+        readAll<Reference>('/v1/staff/catalog/brands'),
+      ]);
+      if (epoch !== workspaceEpoch.current) return;
+      await confirmWorkspaceScope(scope, required);
+      if (epoch !== workspaceEpoch.current) return;
+      setCategories(categories.filter((item) => item.state === 'ACTIVE'));
+      setBrands(brands.filter((item) => item.state === 'ACTIVE'));
+    } catch (caught) {
+      if (epoch !== workspaceEpoch.current) return;
+      if (lostWorkspaceScope(caught)) {
+        clearPrivateWorkspace();
+        setError(
+          'Сессия или доступ к импорту изменились. Войдите снова. Перед повтором операции проверьте историю импортов.',
+        );
+        return;
+      }
+      throw caught;
+    }
+  }, [clearPrivateWorkspace]);
 
-  const loadRuns = useCallback(async () => {
-    const epoch = workspaceEpoch.current;
-    const result = getData<Run[]>(
-      await request('/v1/staff/catalog/imports?pageSize=100'),
-    );
-    if (epoch === workspaceEpoch.current) setRuns(result);
-  }, [request]);
+  const loadRunPage = useCallback(
+    async (cursor: string | null, readback = false) => {
+      if (
+        runListInFlight.current ||
+        runDetailInFlight.current ||
+        (!readback && (runMutationInFlight.current || uploadInFlight.current))
+      )
+        return;
+      const page = ++runListEpoch.current;
+      const epoch = workspaceEpoch.current;
+      const scope = uploadScope.current;
+      const current = () =>
+        epoch === workspaceEpoch.current && page === runListEpoch.current;
+      runListInFlight.current = true;
+      // A refresh replaces the journal only after its new first page is
+      // confirmed. A failed same-scope refresh leaves the old prefix/cursor.
+      setRunsLoading(true);
+      setRunsError('');
+      try {
+        // Both reads are authenticated by the existing API. Bracket every
+        // continuation with the same actor/session as the open workspace; a
+        // changed cookie in another tab cannot append that actor's runs.
+        await confirmWorkspaceScope(scope);
+        if (!current()) return;
+        const params = new URLSearchParams({ pageSize: '100' });
+        if (cursor) params.set('cursor', cursor);
+        const response = await request('/v1/staff/catalog/imports?' + params);
+        if (!current()) return;
+        await confirmWorkspaceScope(scope);
+        if (!current()) return;
+        const result = readImportRunPage(
+          response,
+          cursor,
+          cursor ? consumedRunCursors.current : new Set(),
+        );
+        if (cursor) consumedRunCursors.current.add(cursor);
+        else consumedRunCursors.current.clear();
+        setRuns((prior) => mergeImportRuns(cursor ? prior : [], result.data));
+        setRunCursor(result.nextCursor);
+      } catch (caught) {
+        if (!current()) return;
+        if (lostWorkspaceScope(caught)) {
+          clearPrivateWorkspace();
+          const reason =
+            'Сессия или доступ к импорту изменились. Войдите снова. Перед повтором операции проверьте историю импортов.';
+          setError(reason);
+          throw new UploadAuthorityChanged(reason);
+        }
+        const reason =
+          caught instanceof Error
+            ? caught.message
+            : 'Не удалось прочитать список импортов.';
+        setRunsError(reason);
+        throw caught;
+      } finally {
+        if (current()) {
+          runListInFlight.current = false;
+          setRunsLoading(false);
+        }
+      }
+    },
+    [request, clearPrivateWorkspace],
+  );
+  const loadRuns = useCallback(
+    (readback = false) => loadRunPage(null, readback),
+    [loadRunPage],
+  );
 
   const loadRun = useCallback(
-    async (id: string, reset = false, saved?: Run) => {
+    async (id: string, reset = false, saved?: Run, readback = false) => {
+      if (
+        runListInFlight.current ||
+        runDetailInFlight.current ||
+        (!readback && (runMutationInFlight.current || uploadInFlight.current))
+      )
+        return;
+      runDetailInFlight.current = true;
       const selection = ++runReadEpoch.current;
       const owner = workspaceEpoch.current;
+      const scope = uploadScope.current;
       const current = () =>
         selection === runReadEpoch.current && owner === workspaceEpoch.current;
       setBusy(true);
       setError('');
       try {
+        await confirmWorkspaceScope(scope);
+        if (!current()) return;
         const selected = getData<Run>(
           await request(`/v1/staff/catalog/imports/${id}`),
         );
+        if (!current()) return;
+        await confirmWorkspaceScope(scope);
         if (!current()) return;
         // A run response contains versions, never the saved sheet mappings.
         if (!reset && !saved && mappingDirty && run?.id === id) {
@@ -273,6 +429,8 @@ export default function CatalogImportsWorkspace() {
           `/v1/staff/catalog/imports/${id}/rows?pageSize=100`,
         );
         if (!current()) return;
+        await confirmWorkspaceScope(scope);
+        if (!current()) return;
         const listed = getData<Row[]>(rowResponse);
         const meta = rowResponse.meta as RecordValue | undefined;
         setRowCursor(
@@ -283,25 +441,45 @@ export default function CatalogImportsWorkspace() {
         if (clear) {
           if (reset) setMessage('');
           setReferenceDraft({});
+          setSheetChoices({});
           setMappingDirty(false);
         }
         setSheetMaps((prior) => withNewSheets(clear ? {} : prior, listed));
       } catch (caught) {
-        if (current())
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : 'Не удалось открыть импорт.',
-          );
+        if (current()) {
+          if (lostWorkspaceScope(caught)) {
+            clearPrivateWorkspace();
+            setError('Сессия или доступ к импорту изменились. Войдите снова.');
+          } else
+            setError(
+              caught instanceof Error
+                ? caught.message
+                : 'Не удалось открыть импорт.',
+            );
+        }
       } finally {
-        if (current()) setBusy(false);
+        if (current()) {
+          runDetailInFlight.current = false;
+          if (!runMutationInFlight.current && !uploadInFlight.current)
+            setBusy(false);
+        }
       }
     },
-    [request, mappingDirty, run],
+    [request, mappingDirty, run, clearPrivateWorkspace],
   );
 
   const loadMoreRows = useCallback(async () => {
-    if (!run || !rowCursor) return;
+    if (
+      !run ||
+      !rowCursor ||
+      runListInFlight.current ||
+      runDetailInFlight.current ||
+      runMutationInFlight.current ||
+      uploadInFlight.current
+    )
+      return;
+    runDetailInFlight.current = true;
+    const scope = uploadScope.current;
     const selection = runReadEpoch.current;
     const owner = workspaceEpoch.current;
     const page = ++pageReadEpoch.current;
@@ -312,9 +490,13 @@ export default function CatalogImportsWorkspace() {
     setBusy(true);
     setError('');
     try {
+      await confirmWorkspaceScope(scope);
+      if (!current()) return;
       const result = await request(
         `/v1/staff/catalog/imports/${run.id}/rows?pageSize=100&cursor=${encodeURIComponent(rowCursor)}`,
       );
+      if (!current()) return;
+      await confirmWorkspaceScope(scope);
       if (!current()) return;
       const listed = getData<Row[]>(result);
       setSheetMaps((prior) => withNewSheets(prior, listed));
@@ -324,35 +506,45 @@ export default function CatalogImportsWorkspace() {
         typeof meta?.nextCursor === 'string' ? meta.nextCursor : null,
       );
     } catch (caught) {
-      if (current())
-        setError(
-          caught instanceof Error
-            ? caught.message
-            : 'Не удалось загрузить следующие строки.',
-        );
+      if (current()) {
+        if (lostWorkspaceScope(caught)) {
+          clearPrivateWorkspace();
+          setError('Сессия или доступ к импорту изменились. Войдите снова.');
+        } else
+          setError(
+            caught instanceof Error
+              ? caught.message
+              : 'Не удалось загрузить следующие строки.',
+          );
+      }
     } finally {
-      if (current()) setBusy(false);
+      if (current()) {
+        runDetailInFlight.current = false;
+        setBusy(false);
+      }
     }
-  }, [request, rowCursor, run]);
+  }, [request, rowCursor, run, clearPrivateWorkspace]);
 
   const refresh = useCallback(async () => {
-    await loadRuns();
-    if (run) await loadRun(run.id);
+    const epoch = workspaceEpoch.current;
+    await loadRuns(true);
+    if (run && epoch === workspaceEpoch.current)
+      await loadRun(run.id, false, undefined, true);
   }, [loadRun, loadRuns, run]);
 
   useEffect(() => {
     if (!read) return;
     const epoch = workspaceEpoch.current;
-    void Promise.all([loadRuns(), references && loadReferences()]).catch(
-      (caught: unknown) => {
+    void loadRuns().catch(() => undefined);
+    if (references)
+      void loadReferences().catch((caught: unknown) => {
         if (epoch === workspaceEpoch.current)
           setError(
             caught instanceof Error
               ? caught.message
-              : 'Не удалось загрузить данные.',
+              : 'Не удалось загрузить справочники.',
           );
-      },
-    );
+      });
   }, [read, references, loadReferences, loadRuns]);
 
   useEffect(() => {
@@ -400,28 +592,16 @@ export default function CatalogImportsWorkspace() {
 
   function invalidateUploadWorkspace(form: HTMLFormElement) {
     clearUploadSelection(form);
-    workspaceEpoch.current++;
-    runReadEpoch.current++;
-    sessionActor.current = null;
-    uploadScope.current = null;
-    setPermissions(null);
-    setPassword('');
-    setRun(null);
-    setRuns([]);
-    setRows([]);
-    setRowCursor(null);
-    setCategories([]);
-    setBrands([]);
-    setSheetMaps({});
-    setReferenceDraft({});
-    setMappingDirty(false);
-    setMessage('');
+    clearPrivateWorkspace();
   }
 
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
       uploadInFlight.current ||
+      runListInFlight.current ||
+      runDetailInFlight.current ||
+      runMutationInFlight.current ||
       busy ||
       !read ||
       !write ||
@@ -435,6 +615,8 @@ export default function CatalogImportsWorkspace() {
     const encoding = csvEncoding;
     const delimiter = csvDelimiter;
     const expectedActor = sessionActor.current;
+    const operationEpoch = workspaceEpoch.current;
+    const currentUpload = () => operationEpoch === workspaceEpoch.current;
     uploadInFlight.current = true;
     setBusy(true);
     setError('');
@@ -447,6 +629,7 @@ export default function CatalogImportsWorkspace() {
           'Не удалось подтвердить сотрудника. Перечитайте страницу.',
         );
       const identity = await uploadIdentity(selectedFile, encoding, delimiter);
+      if (!currentUpload()) return;
       const prior = uploadAttempt.current;
       if (
         prior?.unresolved &&
@@ -461,23 +644,25 @@ export default function CatalogImportsWorkspace() {
       // current identity and rights before dispatch. A switched browser session
       // cannot use the old credential; server auth remains authoritative.
       const authority = await readUploadAuthority();
+      if (!currentUpload()) return;
       if (
         authority.scope?.actorId !== expectedActor ||
         sessionActor.current !== expectedActor
       ) {
         invalidateUploadWorkspace(uploadForm);
-        throw new Error(
+        setError(
           'Сотрудник или сессия изменились. Старый файл не отправлен. Войдите снова и проверьте историю импортов.',
         );
+        return;
       }
       const scope = authority.scope;
       setPermissions(authority.permissions);
       if (uploadScope.current && !sameUploadScope(uploadScope.current, scope)) {
-        uploadScope.current = scope;
-        clearUploadSelection(uploadForm);
-        throw new Error(
-          'Сессия изменилась. Старый файл не отправлен. Проверьте список импортов и выберите файл для новой загрузки.',
+        invalidateUploadWorkspace(uploadForm);
+        setError(
+          'Сессия изменилась. Старый файл не отправлен. Войдите снова и проверьте историю импортов перед повтором.',
         );
+        return;
       }
       uploadScope.current = scope;
       if (
@@ -528,6 +713,7 @@ export default function CatalogImportsWorkspace() {
           },
         },
       );
+      if (!currentUpload()) return;
       if (!validUploadReceipt(response, identity))
         throw new Error('Сервер вернул неполное подтверждение загрузки.');
       const result = getData<Run>(response);
@@ -540,6 +726,7 @@ export default function CatalogImportsWorkspace() {
       // retry it or display its private result until the same scope is checked.
       try {
         const confirmed = await readUploadAuthority();
+        if (!currentUpload()) return;
         if (
           !confirmed.scope ||
           !sameUploadScope(scope, confirmed.scope) ||
@@ -549,6 +736,7 @@ export default function CatalogImportsWorkspace() {
           throw new Error('Upload scope changed');
         setPermissions(confirmed.permissions);
       } catch {
+        if (!currentUpload()) return;
         invalidateUploadWorkspace(uploadForm);
         setError(
           'Сервер подтвердил загрузку, но текущую сессию проверить не удалось. Не повторяйте загрузку; войдите и проверьте историю импортов.',
@@ -557,21 +745,28 @@ export default function CatalogImportsWorkspace() {
       }
       setRun(result);
       setSheetMaps({});
+      setSheetChoices({});
       setReferenceDraft({});
       setMappingDirty(false);
       setRows([]);
       setRowCursor(null);
+      const readbackEpoch = workspaceEpoch.current;
       try {
-        await Promise.all([loadRuns(), loadRun(result.id, true)]);
+        await loadRuns(true);
+        if (readbackEpoch === workspaceEpoch.current)
+          await loadRun(result.id, true, undefined, true);
       } catch {
+        if (readbackEpoch !== workspaceEpoch.current) return;
         setError(
           'Источник сохранён, но список импортов не обновлён. Перечитайте его.',
         );
       }
+      if (readbackEpoch !== workspaceEpoch.current) return;
       setMessage(
         'Источник сохранён приватно; его статус безопасности остался UNCHECKED.',
       );
     } catch (caught) {
+      if (!currentUpload()) return;
       const reason =
         caught instanceof Error ? caught.message : 'Загрузка не выполнена.';
       if (caught instanceof UploadAuthorityChanged) {
@@ -616,7 +811,7 @@ export default function CatalogImportsWorkspace() {
       }
     } finally {
       uploadInFlight.current = false;
-      setBusy(false);
+      if (currentUpload()) setBusy(false);
     }
   }
 
@@ -624,6 +819,10 @@ export default function CatalogImportsWorkspace() {
     () =>
       [...new Set(rows.map((item) => item.sheetIndex))].sort((a, b) => a - b),
     [rows],
+  );
+
+  const includedSheets = sheets.filter(
+    (index) => !isSourceOnlySheet(index, rows, sheetChoices),
   );
 
   function updateSheet(sheetIndex: number, update: Partial<SheetMap>) {
@@ -663,13 +862,111 @@ export default function CatalogImportsWorkspace() {
     });
   }
 
-  async function saveMapping() {
-    if (!run || !canMap || busy || rowCursor || !mappingDirty) return;
+  function currentMutation(operation: RunMutation) {
+    return (
+      runMutationInFlight.current === operation &&
+      workspaceEpoch.current === operation.epoch &&
+      uploadScope.current !== null &&
+      sameUploadScope(operation.scope, uploadScope.current)
+    );
+  }
+
+  function beginMutation() {
+    const scope = uploadScope.current;
+    if (
+      !scope ||
+      busy ||
+      runListInFlight.current ||
+      runDetailInFlight.current ||
+      runMutationInFlight.current ||
+      uploadInFlight.current
+    )
+      return null;
+    const operation = { epoch: workspaceEpoch.current, scope };
+    runMutationInFlight.current = operation;
     setBusy(true);
     setError('');
     setMessage('');
+    return operation;
+  }
+
+  async function mutate(
+    operation: RunMutation,
+    path: string,
+    init: RequestInit,
+  ) {
+    const permissions = [
+      'catalog.products.read',
+      'catalog.products.write',
+      'catalog.references.read',
+    ];
+    const authority = await confirmWorkspaceScope(operation.scope, permissions);
+    if (!currentMutation(operation))
+      throw new UploadAuthorityChanged('Сессия изменилась.');
+    // Use this confirmed session's credential, never acquire a new actor's
+    // CSRF token for a previously selected private run.
+    const headers = new Headers(init.headers);
+    headers.set('Accept', 'application/json');
+    headers.set('X-CSRF-Token', authority.csrf);
+    let result: RecordValue;
     try {
-      const selectedSheets = sheets.map((index) => {
+      result = await staffRequest<RecordValue>(path, { ...init, headers });
+    } catch (caught) {
+      if (!currentMutation(operation))
+        throw new UploadAuthorityChanged('Сессия изменилась.');
+      await confirmWorkspaceScope(operation.scope, permissions);
+      throw caught;
+    }
+    if (!currentMutation(operation))
+      throw new UploadAuthorityChanged('Сессия изменилась.');
+    await confirmWorkspaceScope(operation.scope, permissions);
+    if (!currentMutation(operation))
+      throw new UploadAuthorityChanged('Сессия изменилась.');
+    return result;
+  }
+
+  function mutationFailed(
+    operation: RunMutation,
+    caught: unknown,
+    fallback: string,
+  ) {
+    if (!currentMutation(operation)) return;
+    if (lostWorkspaceScope(caught)) {
+      clearPrivateWorkspace();
+      setError(
+        'Сессия или доступ к импорту изменились. Операция могла быть записана. Войдите снова и проверьте историю перед повтором.',
+      );
+    } else
+      setError(
+        (caught instanceof Error ? caught.message : fallback) +
+          (caught instanceof RequestError && [400, 409].includes(caught.status)
+            ? ''
+            : ' Результат мог быть записан; перечитайте импорт и проверьте историю перед повтором.'),
+      );
+  }
+
+  function finishMutation(operation: RunMutation) {
+    if (!currentMutation(operation)) return;
+    runMutationInFlight.current = null;
+    setBusy(false);
+  }
+
+  async function saveMapping() {
+    if (
+      !run ||
+      !canMap ||
+      busy ||
+      rowCursor ||
+      !mappingDirty ||
+      includedSheets.length === 0
+    )
+      return;
+    const operation = beginMutation();
+    if (!operation) return;
+    try {
+      // Omission is the FROZEN source-only rule. Do not send a malformed
+      // empty mapping or validate unused local fields for an omitted sheet.
+      const selectedSheets = includedSheets.map((index) => {
         const sheet = sheetMaps[index];
         if (!sheet) throw new Error('Для листа не найдено сопоставление.');
         const referenceText = referenceDraft[index];
@@ -691,7 +988,7 @@ export default function CatalogImportsWorkspace() {
         return { ...sheet, referenceMappings };
       });
       const result = getData<Run>(
-        await request(`/v1/staff/catalog/imports/${run.id}/mapping`, {
+        await mutate(operation, `/v1/staff/catalog/imports/${run.id}/mapping`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -701,48 +998,45 @@ export default function CatalogImportsWorkspace() {
           }),
         }),
       );
+      if (!currentMutation(operation)) return;
       setRun(result);
       setMappingDirty(false);
       setMessage('Mapping сохранён с контролем версии.');
-      await loadRun(run.id, false, result);
+      await loadRun(run.id, false, result, true);
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Mapping не сохранён.',
-      );
+      mutationFailed(operation, caught, 'Mapping не сохранён.');
     } finally {
-      setBusy(false);
+      finishMutation(operation);
     }
   }
 
   async function preview() {
     if (!run || !canPreview || busy) return;
-    setBusy(true);
-    setError('');
-    setMessage('');
+    const operation = beginMutation();
+    if (!operation) return;
     try {
       const result = getData<Run>(
-        await request(`/v1/staff/catalog/imports/${run.id}/preview`, {
+        await mutate(operation, `/v1/staff/catalog/imports/${run.id}/preview`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
         }),
       );
+      if (!currentMutation(operation)) return;
       setRun(result);
-      await loadRun(run.id);
+      await loadRun(run.id, false, undefined, true);
+      if (!currentMutation(operation)) return;
       setMessage('Предпросмотр пересчитан по сохранённым исходным строкам.');
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Предпросмотр не выполнен.',
-      );
+      mutationFailed(operation, caught, 'Предпросмотр не выполнен.');
     } finally {
-      setBusy(false);
+      finishMutation(operation);
     }
   }
 
   async function decide(row: Row, action: string) {
     if (!run || !canDecide || busy) return;
-    setBusy(true);
-    setError('');
-    setMessage('');
+    const operation = beginMutation();
+    if (!operation) return;
     try {
       const body: RecordValue = {
         expectedRowVersion: row.version,
@@ -756,7 +1050,8 @@ export default function CatalogImportsWorkspace() {
         body.expectedProductVersion = row.expectedProductVersion;
         body.expectedCurrentRevisionId = row.expectedCurrentRevisionId;
       }
-      const result = await request(
+      const result = await mutate(
+        operation,
         `/v1/staff/catalog/imports/${run.id}/rows/${row.id}/decision`,
         {
           method: 'POST',
@@ -767,21 +1062,27 @@ export default function CatalogImportsWorkspace() {
           body: JSON.stringify(body),
         },
       );
+      if (!currentMutation(operation)) return;
       const decision = getData<RecordValue>(result);
       setMessage(
         `Решение ${decision.outcome} записано для строки ${row.sourceRowNumber}.`,
       );
       await refresh();
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Решение не записано.',
-      );
+      mutationFailed(operation, caught, 'Решение не записано.');
     } finally {
-      setBusy(false);
+      finishMutation(operation);
     }
   }
 
   async function logout() {
+    if (
+      runListInFlight.current ||
+      runDetailInFlight.current ||
+      runMutationInFlight.current ||
+      uploadInFlight.current
+    )
+      return;
     setBusy(true);
     try {
       await request('/v1/staff/auth/logout', { method: 'POST' });
@@ -795,25 +1096,8 @@ export default function CatalogImportsWorkspace() {
     } finally {
       setBusy(false);
     }
-    setMappingDirty(false);
-    workspaceEpoch.current++;
-    runReadEpoch.current++;
-    sessionActor.current = null;
-    uploadScope.current = null;
-    uploadAttempt.current = null;
-    setUploadOutcomePending(false);
-    setPermissions(null);
-    setFile(null);
-    setCategories([]);
-    setBrands([]);
-    setMessage('');
+    clearPrivateWorkspace();
     setError('');
-    setRun(null);
-    setRows([]);
-    setRuns([]);
-
-    setSheetMaps({});
-    setReferenceDraft({});
   }
 
   if (checking) return <main className={styles.shell}>Проверка сессии…</main>;
@@ -852,7 +1136,9 @@ export default function CatalogImportsWorkspace() {
                   required
                 />
               </label>
-              <button disabled={busy}>{busy ? 'Проверка…' : 'Войти'}</button>
+              <button disabled={busy || runsLoading}>
+                {busy ? 'Проверка…' : 'Войти'}
+              </button>
             </form>
             {error && (
               <p role="alert" className={styles.error}>
@@ -877,7 +1163,7 @@ export default function CatalogImportsWorkspace() {
         </div>
         <button
           className={styles.secondary}
-          disabled={busy}
+          disabled={busy || runsLoading}
           onClick={() => {
             if (
               discardMapping() &&
@@ -934,7 +1220,7 @@ export default function CatalogImportsWorkspace() {
             <label>
               CSV или XLSX
               <input
-                disabled={busy}
+                disabled={busy || runsLoading}
                 data-testid="import-file"
                 type="file"
                 accept=".csv,.xlsx"
@@ -947,7 +1233,7 @@ export default function CatalogImportsWorkspace() {
                 <label>
                   Кодировка
                   <select
-                    disabled={busy}
+                    disabled={busy || runsLoading}
                     value={csvEncoding}
                     onChange={(event) => setCsvEncoding(event.target.value)}
                   >
@@ -958,19 +1244,19 @@ export default function CatalogImportsWorkspace() {
                 <label>
                   Разделитель
                   <select
-                    disabled={busy}
+                    disabled={busy || runsLoading}
                     value={csvDelimiter}
                     onChange={(event) => setCsvDelimiter(event.target.value)}
                   >
                     <option value="">Определить однозначно</option>
                     <option value=",">Запятая</option>
                     <option value=";">Точка с запятой</option>
-                    <option value="\t">Табуляция</option>
+                    <option value={'\t'}>Табуляция</option>
                   </select>
                 </label>
               </>
             )}
-            <button disabled={busy || !file}>
+            <button disabled={busy || runsLoading || !file}>
               {busy ? 'Загрузка…' : 'Загрузить приватно'}
             </button>
           </form>
@@ -983,24 +1269,39 @@ export default function CatalogImportsWorkspace() {
               <h2>Импорты</h2>
               <button
                 className={styles.secondary}
-                disabled={busy}
-                onClick={() =>
-                  void loadRuns().catch((error) => setError(error.message))
-                }
+                disabled={busy || runsLoading}
+                onClick={() => void loadRuns().catch(() => undefined)}
               >
                 Обновить
               </button>
             </div>
+            {runsLoading && <p role="status">Загрузка импортов…</p>}
+            {runsError && (
+              <p
+                role="alert"
+                data-testid="import-runs-error"
+                className={styles.error}
+              >
+                {runsError}
+              </p>
+            )}
             {runs.length === 0 ? (
-              <p className={styles.muted}>Пока нет импортов.</p>
+              !runsLoading &&
+              !runsError && <p className={styles.muted}>Пока нет импортов.</p>
             ) : (
               <ul className={styles.runList}>
                 {runs.map((item) => (
-                  <li key={item.id}>
+                  <li key={item.id} data-testid="import-run">
                     <button
                       className={item.id === run?.id ? styles.selectedRun : ''}
-                      disabled={busy}
+                      disabled={busy || runsLoading}
                       onClick={() => {
+                        if (
+                          runMutationInFlight.current ||
+                          uploadInFlight.current ||
+                          runListInFlight.current
+                        )
+                          return;
                         const switching = item.id !== run?.id;
                         if (!switching || discardMapping())
                           void loadRun(item.id, switching);
@@ -1015,6 +1316,21 @@ export default function CatalogImportsWorkspace() {
                 ))}
               </ul>
             )}
+            {runCursor && (
+              <button
+                className={styles.secondary}
+                type="button"
+                disabled={busy || runsLoading}
+                onClick={() =>
+                  void loadRunPage(runCursor).catch(() => undefined)
+                }
+              >
+                Загрузить ещё импорты
+              </button>
+            )}
+            {!runCursor && runs.length > 0 && !runsLoading && !runsError && (
+              <p className={styles.muted}>Все доступные импорты загружены.</p>
+            )}
           </section>
           {run && (
             <section className={styles.panel}>
@@ -1028,7 +1344,7 @@ export default function CatalogImportsWorkspace() {
                 </div>
                 <button
                   className={styles.secondary}
-                  disabled={busy}
+                  disabled={busy || runsLoading}
                   onClick={() => void loadRun(run.id)}
                 >
                   Перечитать
@@ -1036,7 +1352,7 @@ export default function CatalogImportsWorkspace() {
                 {mappingDirty && (
                   <button
                     className={styles.secondary}
-                    disabled={busy}
+                    disabled={busy || runsLoading}
                     onClick={() => {
                       if (discardMapping()) void loadRun(run.id, true);
                     }}
@@ -1083,26 +1399,37 @@ export default function CatalogImportsWorkspace() {
                   Выберите заголовок и назначьте поля. Фиксированные справочники
                   действуют только на этот лист.
                   {run.mappingVersion > 0 &&
-                    ' Форма показывает только локальный ввод. Сохранённые настройки не загружаются. Новое сохранение заменит их.'}
+                    ' Форма показывает локальный ввод. Сохранённые настройки не загружаются. Листы с IGNORED отмечены только как источник; для остальных проверьте назначение вручную, включая листы с ошибками. Новое сохранение заменит все настройки.'}
                   {rowCursor &&
                     ' Перед сохранением загрузите все строки, чтобы проверить каждый лист.'}
+                  {
+                    ' Служебные листы можно оставить только источником; они не импортируются.'
+                  }
                 </p>
               </div>
               {mappingDirty && (
                 <p role="status">Сохраните изменения перед проверкой строк.</p>
               )}
+              {sheets.length > 0 && includedSheets.length === 0 && (
+                <p role="status">Включите хотя бы один лист для импорта.</p>
+              )}
               <div className={styles.actions}>
                 <button
                   className={styles.secondary}
                   disabled={
-                    busy || !canMap || Boolean(rowCursor) || !mappingDirty
+                    busy ||
+                    runsLoading ||
+                    !canMap ||
+                    Boolean(rowCursor) ||
+                    !mappingDirty ||
+                    includedSheets.length === 0
                   }
                   onClick={() => void saveMapping()}
                 >
                   Сохранить mapping
                 </button>
                 <button
-                  disabled={busy || !canPreview}
+                  disabled={busy || runsLoading || !canPreview}
                   onClick={() => void preview()}
                 >
                   Проверить строки
@@ -1110,12 +1437,13 @@ export default function CatalogImportsWorkspace() {
               </div>
             </div>
             <fieldset
-              disabled={busy || !canMap}
+              disabled={busy || runsLoading || !canMap}
               className={styles.sheetGrid}
               onChange={() => setMappingDirty(true)}
             >
               {sheets.map((index) => {
                 const sheet = sheetMaps[index];
+                const sourceOnly = isSourceOnlySheet(index, rows, sheetChoices);
                 const header = rows.find(
                   (item) =>
                     item.sheetIndex === index &&
@@ -1134,147 +1462,175 @@ export default function CatalogImportsWorkspace() {
                       )}
                     </h3>
                     <label>
-                      Строка заголовка
-                      <input
-                        type="number"
-                        min="1"
-                        value={sheet?.headerRowNumber ?? 1}
+                      Назначение листа {index + 1}
+                      <select
+                        value={sourceOnly ? 'source-only' : 'include'}
                         onChange={(event) =>
-                          updateSheet(index, {
-                            headerRowNumber: Number(event.target.value),
-                          })
-                        }
-                      />
-                    </label>
-                    <div className={styles.referenceGrid}>
-                      <label>
-                        Фиксированная категория
-                        <select
-                          value={sheet?.fixedCategoryId ?? ''}
-                          onChange={(event) =>
-                            updateSheet(index, {
-                              fixedCategoryId: event.target.value || undefined,
-                            })
-                          }
-                        >
-                          <option value="">Не задана</option>
-                          {categories.map((item) => (
-                            <option value={item.id} key={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                      <label>
-                        Фиксированный бренд
-                        <select
-                          value={sheet?.fixedBrandId ?? ''}
-                          onChange={(event) =>
-                            updateSheet(index, {
-                              fixedBrandId: event.target.value || undefined,
-                            })
-                          }
-                        >
-                          <option value="">Не задан</option>
-                          {brands.map((item) => (
-                            <option value={item.id} key={item.id}>
-                              {item.name}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                    {cells.map((cell) => {
-                      const columnIndex = Number(cell.columnIndex);
-                      const mapping = sheet?.columnMappings.find(
-                        (item) => item.columnIndex === columnIndex,
-                      );
-                      return (
-                        <div className={styles.mapRow} key={columnIndex}>
-                          <span>
-                            <b>{columnIndex + 1}.</b>{' '}
-                            {String(
-                              cell.rawValue || `Колонка ${columnIndex + 1}`,
-                            )}
-                          </span>
-                          <select
-                            aria-label={`Назначение колонки ${columnIndex + 1}`}
-                            value={mapping?.target ?? ''}
-                            onChange={(event) =>
-                              updateColumn(
-                                index,
-                                columnIndex,
-                                event.target.value,
-                              )
-                            }
-                          >
-                            <option value="">Не использовать</option>
-                            {targets.map(([value, label]) => (
-                              <option value={value} key={value}>
-                                {label}
-                              </option>
-                            ))}
-                          </select>
-                          {mapping?.target === 'attribute' && (
-                            <>
-                              <input
-                                aria-label={`Attribute definition ${columnIndex + 1}`}
-                                placeholder="AttributeDefinition UUID"
-                                value={mapping.attributeDefinitionId ?? ''}
-                                onChange={(event) =>
-                                  updateColumnAttribute(
-                                    index,
-                                    columnIndex,
-                                    event.target.value,
-                                    mapping.categoryId ??
-                                      sheet?.fixedCategoryId ??
-                                      '',
-                                  )
-                                }
-                              />
-                              <input
-                                aria-label={`Attribute category ${columnIndex + 1}`}
-                                placeholder="Category UUID"
-                                value={
-                                  mapping.categoryId ??
-                                  sheet?.fixedCategoryId ??
-                                  ''
-                                }
-                                onChange={(event) =>
-                                  updateColumnAttribute(
-                                    index,
-                                    columnIndex,
-                                    mapping.attributeDefinitionId ?? '',
-                                    event.target.value,
-                                  )
-                                }
-                              />
-                            </>
-                          )}
-                        </div>
-                      );
-                    })}
-                    <label>
-                      Явные справочные сопоставления (JSON)
-                      <textarea
-                        rows={4}
-                        aria-label={`Reference mappings sheet ${index + 1}`}
-                        value={
-                          referenceDraft[index] ??
-                          JSON.stringify(
-                            sheet?.referenceMappings ?? [],
-                            null,
-                            2,
-                          )
-                        }
-                        onChange={(event) =>
-                          setReferenceDraft((prior) => ({
+                          setSheetChoices((prior) => ({
                             ...prior,
-                            [index]: event.target.value,
+                            [index]: event.target.value === 'source-only',
                           }))
                         }
-                      />
+                      >
+                        <option value="include">Импортировать</option>
+                        <option value="source-only">
+                          Только источник (без импорта)
+                        </option>
+                      </select>
                     </label>
+                    {sourceOnly ? (
+                      <p className={styles.muted}>
+                        Исходные строки остаются доступны. Лист исключён из
+                        сопоставления; уже найденные ошибки источника
+                        сохраняются.
+                      </p>
+                    ) : (
+                      <>
+                        <label>
+                          Строка заголовка
+                          <input
+                            type="number"
+                            min="1"
+                            value={sheet?.headerRowNumber ?? 1}
+                            onChange={(event) =>
+                              updateSheet(index, {
+                                headerRowNumber: Number(event.target.value),
+                              })
+                            }
+                          />
+                        </label>
+                        <div className={styles.referenceGrid}>
+                          <label>
+                            Фиксированная категория
+                            <select
+                              value={sheet?.fixedCategoryId ?? ''}
+                              onChange={(event) =>
+                                updateSheet(index, {
+                                  fixedCategoryId:
+                                    event.target.value || undefined,
+                                })
+                              }
+                            >
+                              <option value="">Не задана</option>
+                              {categories.map((item) => (
+                                <option value={item.id} key={item.id}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            Фиксированный бренд
+                            <select
+                              value={sheet?.fixedBrandId ?? ''}
+                              onChange={(event) =>
+                                updateSheet(index, {
+                                  fixedBrandId: event.target.value || undefined,
+                                })
+                              }
+                            >
+                              <option value="">Не задан</option>
+                              {brands.map((item) => (
+                                <option value={item.id} key={item.id}>
+                                  {item.name}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        {cells.map((cell) => {
+                          const columnIndex = Number(cell.columnIndex);
+                          const mapping = sheet?.columnMappings.find(
+                            (item) => item.columnIndex === columnIndex,
+                          );
+                          return (
+                            <div className={styles.mapRow} key={columnIndex}>
+                              <span>
+                                <b>{columnIndex + 1}.</b>{' '}
+                                {String(
+                                  cell.rawValue || `Колонка ${columnIndex + 1}`,
+                                )}
+                              </span>
+                              <select
+                                aria-label={`Назначение колонки ${columnIndex + 1}`}
+                                value={mapping?.target ?? ''}
+                                onChange={(event) =>
+                                  updateColumn(
+                                    index,
+                                    columnIndex,
+                                    event.target.value,
+                                  )
+                                }
+                              >
+                                <option value="">Не использовать</option>
+                                {targets.map(([value, label]) => (
+                                  <option value={value} key={value}>
+                                    {label}
+                                  </option>
+                                ))}
+                              </select>
+                              {mapping?.target === 'attribute' && (
+                                <>
+                                  <input
+                                    aria-label={`Attribute definition ${columnIndex + 1}`}
+                                    placeholder="AttributeDefinition UUID"
+                                    value={mapping.attributeDefinitionId ?? ''}
+                                    onChange={(event) =>
+                                      updateColumnAttribute(
+                                        index,
+                                        columnIndex,
+                                        event.target.value,
+                                        mapping.categoryId ??
+                                          sheet?.fixedCategoryId ??
+                                          '',
+                                      )
+                                    }
+                                  />
+                                  <input
+                                    aria-label={`Attribute category ${columnIndex + 1}`}
+                                    placeholder="Category UUID"
+                                    value={
+                                      mapping.categoryId ??
+                                      sheet?.fixedCategoryId ??
+                                      ''
+                                    }
+                                    onChange={(event) =>
+                                      updateColumnAttribute(
+                                        index,
+                                        columnIndex,
+                                        mapping.attributeDefinitionId ?? '',
+                                        event.target.value,
+                                      )
+                                    }
+                                  />
+                                </>
+                              )}
+                            </div>
+                          );
+                        })}
+                        <label>
+                          Явные справочные сопоставления (JSON)
+                          <textarea
+                            rows={4}
+                            aria-label={`Reference mappings sheet ${index + 1}`}
+                            value={
+                              referenceDraft[index] ??
+                              JSON.stringify(
+                                sheet?.referenceMappings ?? [],
+                                null,
+                                2,
+                              )
+                            }
+                            onChange={(event) =>
+                              setReferenceDraft((prior) => ({
+                                ...prior,
+                                [index]: event.target.value,
+                              }))
+                            }
+                          />
+                        </label>
+                      </>
+                    )}
                   </article>
                 );
               })}
@@ -1326,7 +1682,7 @@ export default function CatalogImportsWorkspace() {
                     {row.candidateState === 'NEW' ||
                     row.candidateState === 'NO_DEDUP_KEY' ? (
                       <button
-                        disabled={busy}
+                        disabled={busy || runsLoading}
                         onClick={() => void decide(row, 'ACCEPT_CREATE')}
                       >
                         Создать DRAFT
@@ -1334,7 +1690,7 @@ export default function CatalogImportsWorkspace() {
                     ) : null}
                     {row.candidateState === 'EXACT_MATCH' ? (
                       <button
-                        disabled={busy}
+                        disabled={busy || runsLoading}
                         onClick={() => void decide(row, 'ACCEPT_REVISION')}
                       >
                         Создать DRAFT-редакцию
@@ -1346,14 +1702,14 @@ export default function CatalogImportsWorkspace() {
                       <>
                         <button
                           className={styles.secondary}
-                          disabled={busy}
+                          disabled={busy || runsLoading}
                           onClick={() => void decide(row, 'HOLD')}
                         >
                           Отложить
                         </button>
                         <button
                           className={styles.danger}
-                          disabled={busy}
+                          disabled={busy || runsLoading}
                           onClick={() => void decide(row, 'REJECT')}
                         >
                           Отклонить строку
@@ -1367,7 +1723,7 @@ export default function CatalogImportsWorkspace() {
             {rowCursor && (
               <button
                 className={styles.secondary}
-                disabled={busy}
+                disabled={busy || runsLoading}
                 onClick={() => void loadMoreRows()}
               >
                 Загрузить следующие строки

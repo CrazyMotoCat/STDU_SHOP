@@ -4,6 +4,40 @@ import { parseImportSource } from '../src/catalog-import/import-parser.client.js
 afterEach(() => vi.unstubAllGlobals());
 
 describe('catalog import parser protocol client', () => {
+  it.each([
+    ['\t', 'TAB'],
+    [',', ','],
+    [';', ';'],
+    [undefined, null],
+  ] as const)(
+    'preserves the delimiter semantics through normalized HTTP headers: %j',
+    async (delimiter, expected) => {
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url, init: RequestInit) => {
+          const headers = new Headers(init.headers);
+          expect(headers.get('x-csv-delimiter')).toBe(expected);
+          return new Response(
+            [
+              '{"type":"START","protocolVersion":1,"sourceFormat":"CSV"}',
+              '{"type":"SHEET","sheetIndex":0,"sheetName":"CSV"}',
+              '{"type":"COMPLETE","parserVersion":"1.0.0","sourceParseIssues":[]}',
+              '',
+            ].join('\n'),
+            { headers: { 'content-type': 'application/x-ndjson' } },
+          );
+        }),
+      );
+      await parseImportSource({
+        content: Buffer.from('Name,SKU\nRelay,17\n'),
+        filename: 'fixture.csv',
+        declaredMime: 'text/csv',
+        format: 'CSV',
+        ...(delimiter === undefined ? {} : { csvDelimiter: delimiter }),
+      });
+    },
+  );
+
   it('accepts a ROW larger than the metadata limit after a completed 250-row batch', async () => {
     const lines = [
       JSON.stringify({

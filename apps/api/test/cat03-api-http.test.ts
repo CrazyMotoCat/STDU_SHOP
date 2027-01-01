@@ -9,7 +9,7 @@ import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { Redis } from 'ioredis';
-import { readdir, readFile } from 'node:fs/promises';
+import { lstat, readdir, readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { createApiApp } from '../src/app.factory.js';
@@ -17,6 +17,7 @@ import { IdentityCrypto } from '../src/identity/crypto.js';
 const lab = process.env.CAT03_LAB_ID;
 const enabled = process.env.CAT03_HTTP_TEST === '1';
 const admitted = process.env.CAT03_HTTP_ADMITTED_TEST === '1';
+const closedCurrent = process.env.CAT03_HTTP_CLOSED_CURRENT_TEST === '1';
 const realScanner = process.env.CAT03_REAL_SCANNER_TEST === '1';
 const origin = 'http://127.0.0.1:3000';
 const password = 'CAT03 synthetic fixture ' + randomBytes(12).toString('hex');
@@ -177,6 +178,30 @@ async function upload(
     headers: rsp.headers,
   };
 }
+async function assertClosedCurrentPolicy() {
+  expect(
+    (
+      await owner.query(
+        'SELECT profile_version,active,ready_until,signature_set_fingerprint,signature_db_date FROM catalog_document_policy_readiness',
+      )
+    ).rows,
+  ).toEqual([
+    {
+      profile_version: 'PDF-PASSIVE-1',
+      active: false,
+      ready_until: null,
+      signature_set_fingerprint: null,
+      signature_db_date: null,
+    },
+  ]);
+  expect(
+    (
+      await owner.query(
+        "SELECT rolcanlogin FROM pg_roles WHERE rolname='stdu_catalog_document_scanner'",
+      )
+    ).rows,
+  ).toEqual([{ rolcanlogin: false }]);
+}
 function boundaries(r: { headers: Headers }) {
   expect(r.headers.get('Cache-Control')).toBe('no-store');
   expect(r.headers.get('X-Content-Type-Options')).toBe('nosniff');
@@ -193,6 +218,7 @@ describe.skipIf(!enabled)(
     beforeAll(async () => {
       expect(lab).toMatch(/^[a-f0-9]{16}$/);
       expect(!realScanner || admitted).toBe(true);
+      expect(!(closedCurrent && admitted)).toBe(true);
       const own = checkSafe(process.env.MIGRATION_DATABASE_URL!, 'lab_owner'),
         staff = checkSafe(process.env.STAFF_DATABASE_URL!, 'stdu_runtime');
       expect(own.port).toBe(staff.port);
@@ -209,6 +235,25 @@ describe.skipIf(!enabled)(
       expect(process.env.FILE_STORAGE_ROOT).toBe(
         join(process.env.CAT03_LAB_RUN_DIR!, 'files'),
       );
+      if (closedCurrent) {
+        const runDir = process.env.CAT03_LAB_RUN_DIR!;
+        expect(runDir.endsWith('/cat03-' + lab)).toBe(true);
+        expect(await realpath(runDir)).toBe(runDir);
+        const files = process.env.FILE_STORAGE_ROOT!;
+        expect(await realpath(files)).toBe(files);
+        expect((await lstat(files)).isDirectory()).toBe(true);
+        expect(await readdir(files)).toEqual([]);
+        for (const flag of [
+          'INQUIRY_PUBLIC_ENABLED',
+          'SUPPLIER_INGESTION_WORKER_ENABLED',
+          'SUPPLIER_INGESTION_CREATE_ENABLED',
+          'SUPPLIER_INGESTION_CLEAR_ENABLED',
+          'SUPPLIER_INGESTION_RECONCILE_CREATE_ENABLED',
+          'SUPPLIER_INGESTION_RECONCILE_UPDATE_ENABLED',
+          'SEC_API_02_SYNTHETIC_SCAN_ENABLED',
+        ])
+          expect(process.env[flag]).toBe('false');
+      }
       owner = new Client({ connectionString: own.toString() });
       await owner.connect();
       const guard = await owner.query(
@@ -222,10 +267,45 @@ describe.skipIf(!enabled)(
           zone: process.env.CAT03_LAB_ZONE,
         },
       ]);
+      if (closedCurrent) {
+        expect(
+          (
+            await owner.query(
+              "SELECT session_user::text AS actor,host(inet_server_addr()) AS address,inet_server_port() AS port,(SELECT nspowner::regrole::text FROM pg_namespace WHERE nspname='cat03_test_guard') AS marker_owner",
+            )
+          ).rows,
+        ).toEqual([
+          {
+            actor: 'lab_owner',
+            address: '127.0.0.1',
+            port: Number(own.port),
+            marker_owner: 'lab_owner',
+          },
+        ]);
+        expect(
+          (
+            await owner.query(
+              "SELECT (SELECT count(*)::int FROM file_object WHERE purpose='CATALOG_DOCUMENT') AS objects,(SELECT count(*)::int FROM catalog_document_asset) AS assets,(SELECT count(*)::int FROM catalog_document_upload_command) AS commands,(SELECT count(*)::int FROM catalog_document_scan_job) AS jobs,(SELECT count(*)::int FROM catalog_document_eligibility) AS eligible,(SELECT count(*)::int FROM catalog_document_publication_attestation) AS attestations,(SELECT count(*)::int FROM catalog_revision_document) AS links,(SELECT count(*)::int FROM audit_event WHERE action=ANY(cat03_actions())) AS events",
+            )
+          ).rows,
+        ).toEqual([
+          {
+            objects: 0,
+            assets: 0,
+            commands: 0,
+            jobs: 0,
+            eligible: 0,
+            attestations: 0,
+            links: 0,
+            events: 0,
+          },
+        ]);
+      }
       const floor = await owner.query(
         "SELECT pg_get_constraintdef(oid) AS definition FROM pg_constraint WHERE conrelid='public.file_object'::regclass AND conname='file_object_cat03_floor_check'",
       );
-      if (!admitted) {
+      if (!admitted && !closedCurrent) {
+        // Historical Stage B remains a separate, unchanged compatibility profile.
         expect(floor.rows).toHaveLength(1);
         expect(floor.rows[0].definition).toContain("purpose = 'LEGACY'::text");
         expect(
@@ -236,8 +316,9 @@ describe.skipIf(!enabled)(
           ).rows,
         ).toEqual([{ active: false }]);
       } else {
-        // The admission-mode suite never changes the compatibility gate.
-        // It requires a separately approved, already activated synthetic lab.
+        // Both Stage C profiles require the exact actual migration ledger and
+        // replacement gate. The suite never activates or relaxes either gate.
+        // Admitted mode still requires its separately approved synthetic lab.
         expect(floor.rows).toHaveLength(0);
         const names = [
           '20261227160000_cat03_compat_floor',
@@ -277,7 +358,17 @@ describe.skipIf(!enabled)(
               "SELECT active FROM catalog_document_policy_readiness WHERE profile_version='PDF-PASSIVE-1'",
             )
           ).rows,
-        ).toEqual([{ active: true }]);
+        ).toEqual([{ active: admitted }]);
+        if (closedCurrent) {
+          await assertClosedCurrentPolicy();
+          expect(
+            (
+              await owner.query(
+                "SELECT has_schema_privilege('stdu_runtime','cat03_test_guard','USAGE') AS allowed",
+              )
+            ).rows,
+          ).toEqual([{ allowed: false }]);
+        }
       }
       app = await createApiApp();
       await app.listen(0, '127.0.0.1');
@@ -321,7 +412,9 @@ describe.skipIf(!enabled)(
       await owner?.end();
     }, 30000);
     it.skipIf(admitted)(
-      'Stage B remains closed: upload creates no typed asset or audit SUCCESS, closed HEAD and strict JSON',
+      closedCurrent
+        ? 'Stage C current remains closed: upload creates no typed asset or audit SUCCESS, closed HEAD and strict JSON'
+        : 'Stage B remains closed: upload creates no typed asset or audit SUCCESS, closed HEAD and strict JSON',
       async () => {
         const path =
           '/v2/staff/catalog/products/' + product + '/document-files';
@@ -437,6 +530,16 @@ describe.skipIf(!enabled)(
         expect(deniedHead.status).toBe(404);
         expect((await deniedHead.arrayBuffer()).byteLength).toBe(0);
         boundaries(deniedHead);
+        if (closedCurrent) {
+          expect(
+            (
+              await owner.query(
+                'SELECT (SELECT count(*)::int FROM catalog_document_scan_job) AS jobs, (SELECT count(*)::int FROM catalog_document_eligibility) AS eligible, (SELECT count(*)::int FROM catalog_document_publication_attestation) AS attestations, (SELECT count(*)::int FROM catalog_revision_document) AS links',
+              )
+            ).rows,
+          ).toEqual([{ jobs: 0, eligible: 0, attestations: 0, links: 0 }]);
+          await assertClosedCurrentPolicy();
+        }
       },
       60000,
     );

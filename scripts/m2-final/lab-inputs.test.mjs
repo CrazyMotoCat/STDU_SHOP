@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { browserInputs, catalogReadTarget, labInputs } from './lab-inputs.mjs';
+import {
+  browserInputs,
+  catalogReadTarget,
+  labInputs,
+  labMigrationInputs,
+} from './lab-inputs.mjs';
 
 describe('M2 isolated input allowlists', () => {
   it('only carries explicit tool paths, strips all generated and ambient secret/provider/redirect configuration from a browser', () => {
@@ -13,6 +18,7 @@ describe('M2 isolated input allowlists', () => {
       M2_FINAL_AV_DB: '/signatures',
       PRISMA_SCHEMA_ENGINE_BINARY: '/engine',
       NODE_OPTIONS: 'flag',
+      CHECKPOINT_DISABLE: 'ambient-ignored',
       PGOPTIONS: 'flag',
       HTTP_PROXY: 'proxy',
       SUPPLIER_INGESTION_TOKEN: 'sentinel',
@@ -38,6 +44,45 @@ describe('M2 isolated input allowlists', () => {
       TZ: 'UTC',
       LANG: 'C.UTF-8',
     });
+  });
+  it('fixes the synthetic migration checkpoint opt-out without inheriting arbitrary settings', () => {
+    const base = {
+      PATH: '/tools',
+      HOME: '/owned-home',
+      LANG: 'C.UTF-8',
+      TZ: 'UTC',
+      NEXT_TELEMETRY_DISABLED: '1',
+      XDG_CONFIG_HOME: '/owned-config',
+      PRISMA_SCHEMA_ENGINE_BINARY: '/engine',
+      CHECKPOINT_DISABLE: '0',
+      MIGRATION_DATABASE_URL: 'untrusted-sentinel',
+      STDU_RUNTIME_PASSWORD: 'untrusted-sentinel',
+      STAFF_DATABASE_URL: 'untrusted-sentinel',
+      NODE_OPTIONS: 'untrusted-flag',
+      HTTP_PROXY: 'untrusted-proxy',
+      OPENAI_API_KEY: 'synthetic-sentinel',
+      M2_FINAL_UNRECOGNIZED: 'untrusted-setting',
+    };
+    expect(
+      labMigrationInputs(
+        base,
+        'owned-synthetic-url',
+        'owned-synthetic-password',
+      ),
+    ).toEqual({
+      PATH: '/tools',
+      HOME: '/owned-home',
+      LANG: 'C.UTF-8',
+      TZ: 'UTC',
+      NEXT_TELEMETRY_DISABLED: '1',
+      XDG_CONFIG_HOME: '/owned-config',
+      PRISMA_SCHEMA_ENGINE_BINARY: '/engine',
+      MIGRATION_DATABASE_URL: 'owned-synthetic-url',
+      STDU_RUNTIME_PASSWORD: 'owned-synthetic-password',
+      CHECKPOINT_DISABLE: '1',
+    });
+    expect(labInputs(base)).not.toHaveProperty('CHECKPOINT_DISABLE');
+    expect(browserInputs(base)).not.toHaveProperty('CHECKPOINT_DISABLE');
   });
   it.each([
     '/v1/public/catalog/products?q=test',

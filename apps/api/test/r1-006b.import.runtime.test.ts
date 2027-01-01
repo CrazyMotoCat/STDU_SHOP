@@ -1140,12 +1140,82 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       assert(importedProduct.currentDraftRevisionId);
       assert.equal(importedProduct.publishedRevisionId, null);
       assert.match(importedProduct.slug, /^rele-rx-[a-f0-9]{32}$/);
-      const publicProducts = (await fetch(
-        `http://127.0.0.1:${apiPort}/v1/public/catalog/products?limit=100`,
-      ).then((response) => response.json())) as JsonRecord;
+      // Exercise an actual successful public list with a visible positive
+      // control; an invalid query/empty error body cannot prove DRAFT privacy.
+      const publishedSlug = `import-public-control-${randomUUID().slice(0, 8)}`;
+      const control = await admin.agent.write(
+        'POST',
+        '/v1/staff/catalog/products',
+        {
+          slug: publishedSlug,
+          brandId,
+          manufacturerName: 'Synthetic public control',
+          originalPartNumber: publishedSlug,
+          categoryId,
+          displayName: 'Published import control',
+          attributes: [],
+        },
+      );
+      assert.equal(control.status, 201, JSON.stringify(control.body));
+      const controlProduct = data<{ id: string; version: number }>(control);
+      const controlPath = '/v1/staff/catalog/products/' + controlProduct.id;
+      const submitted = await admin.agent.write(
+        'POST',
+        controlPath + '/submit',
+        {
+          expectedVersion: controlProduct.version,
+        },
+      );
+      assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+      const pendingResponse = await admin.agent.request('GET', controlPath);
+      assert.equal(pendingResponse.status, 200);
+      const pending = data<{ version: number; pendingRevisionId: string }>(
+        pendingResponse,
+      );
+      const published = await admin.agent.write(
+        'POST',
+        controlPath + '/review',
+        {
+          expectedVersion: pending.version,
+          revisionId: pending.pendingRevisionId,
+          decision: 'PUBLISH',
+        },
+      );
+      assert.equal(published.status, 200, JSON.stringify(published.body));
+      const scope = await db.category.findUniqueOrThrow({
+        where: { id: categoryId },
+      });
+      const publicRoot = `http://127.0.0.1:${apiPort}/v1/public/catalog/products`;
+      const publicList = await fetch(
+        publicRoot +
+          '?' +
+          new URLSearchParams({
+            pageSize: '100',
+            categorySlug: scope.slug,
+          }),
+      );
+      assert.equal(publicList.status, 200);
+      const publicProducts = (await publicList.json()) as {
+        data: { slug: string }[];
+        meta: { page: number; total: number; totalPages: number };
+      };
+      assert.equal(publicProducts.meta.page, 1);
+      assert.equal(publicProducts.meta.totalPages, 1);
+      assert.equal(publicProducts.meta.total, publicProducts.data.length);
       assert(
-        !JSON.stringify(publicProducts).includes(importedProduct.slug),
+        publicProducts.data.some((product) => product.slug === publishedSlug),
+        'Published positive control must appear in this category.',
+      );
+      assert(
+        !publicProducts.data.some(
+          (product) => product.slug === importedProduct.slug,
+        ),
         'Unapproved imported DRAFT must not appear in public catalog.',
+      );
+      assert.equal((await fetch(publicRoot + '/' + publishedSlug)).status, 200);
+      assert.equal(
+        (await fetch(publicRoot + '/' + importedProduct.slug)).status,
+        404,
       );
 
       const reader = await makeReadOnlyActor();
@@ -3253,5 +3323,730 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
         await tab.context().close();
       }
     },
+  );
+  it.skipIf(!runtimeEnabled)(
+    'M2-POLISH-TAB actual browser submits literal U+0009 and retains exact original',
+    async () => {
+      const tab = await openEditor();
+      const contents = Buffer.from(
+        'Name\tSKU,Note\nRelay\tRX-17,inside\n',
+        'utf8',
+      );
+      const name = `manual-tab-${randomUUID()}.csv`;
+      try {
+        await tab.getByTestId('import-file').setInputFiles({
+          name,
+          mimeType: 'text/csv',
+          buffer: contents,
+        });
+        const delimiter = tab.getByLabel('Разделитель');
+        const before = await db.catalogImportRun.count();
+        const filesBefore = await db.fileObject.count();
+        const ambiguous = tab.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            r.url().endsWith('/v1/staff/catalog/imports'),
+        );
+        await tab.getByRole('button', { name: 'Загрузить приватно' }).click();
+        const refused = await ambiguous;
+        assert.equal(refused.status(), 400, await refused.text());
+        assert.equal(
+          ((await refused.json()) as { code: string }).code,
+          'ENCODING_REQUIRED',
+        );
+        await tab
+          .getByRole('alert')
+          .filter({ hasText: 'ENCODING_REQUIRED' })
+          .waitFor();
+        assert.equal(await db.catalogImportRun.count(), before);
+        assert.equal(await db.fileObject.count(), filesBefore);
+        const firstKey = refused.request().headers()['idempotency-key'];
+        assert.match(firstKey ?? '', /^[a-f0-9-]{36}$/i);
+        await delimiter.selectOption({ label: 'Табуляция' });
+        assert.deepEqual([...Buffer.from(await delimiter.inputValue())], [9]);
+        const response = tab.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            r.url().endsWith('/v1/staff/catalog/imports'),
+        );
+        await tab.getByRole('button', { name: 'Загрузить приватно' }).click();
+        const uploaded = await response;
+        assert.equal(uploaded.status(), 201, await uploaded.text());
+        const retryKey = uploaded.request().headers()['idempotency-key'];
+        assert.match(retryKey ?? '', /^[a-f0-9-]{36}$/i);
+        assert.notEqual(retryKey, firstKey);
+        const id = ((await uploaded.json()) as { data: { id: string } }).data
+          .id;
+        await tab
+          .getByText(
+            'Источник сохранён приватно; его статус безопасности остался UNCHECKED.',
+          )
+          .waitFor();
+        const stored = await db.catalogImportRun.findUniqueOrThrow({
+          where: { id },
+          include: { sourceFileObject: true, sourceFileVersion: true },
+        });
+        assert.equal(stored.sourceDelimiter, '\t');
+        assert.equal(stored.sourceFileVersion.safetyState, 'UNCHECKED');
+        assert.equal(await db.catalogImportRun.count(), before + 1);
+        assert.equal(stored.sourceFileObject.visibility, 'PRIVATE');
+        assert.equal(stored.sourceFileObject.ownerStaffUserId, admin.id);
+        assert.equal(
+          stored.sourceFileVersion.sizeBytes,
+          BigInt(contents.length),
+        );
+        assert.deepEqual(
+          Buffer.from(stored.sourceFileVersion.sha256),
+          createHash('sha256').update(contents).digest(),
+        );
+        assert.deepEqual(
+          await readFile(
+            join(
+              resolve(process.env.FILE_STORAGE_ROOT!),
+              stored.sourceFileVersion.storageKey,
+            ),
+          ),
+          contents,
+        );
+        const rows = await db.catalogImportRow.findMany({
+          where: { importRunId: id },
+          orderBy: { sourceRowNumber: 'asc' },
+        });
+        assert.deepEqual(
+          rows.map((row) => [
+            row.sourceRowNumber,
+            (row.sourceCells as JsonRecord[]).map((cell) => cell.rawValue),
+          ]),
+          [
+            [1, ['Name', 'SKU,Note']],
+            [2, ['Relay', 'RX-17,inside']],
+          ],
+        );
+        assert.equal(
+          await db.catalogImportDecision.count({
+            where: { row: { importRunId: id } },
+          }),
+          0,
+        );
+      } finally {
+        await tab.context().close();
+      }
+    },
+    60_000,
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-POLISH-SHEETS service sheet stays source-only, preserves XML original and row lineage, and cannot be decided',
+    async () => {
+      const content = workbookWithSheets([
+        '<row r="1">' +
+          q004CellXml('A1', q004Text('Name')) +
+          q004CellXml('B1', q004Text('Vendor')) +
+          q004CellXml('C1', q004Text('SKU')) +
+          '</row>' +
+          '<row r="2">' +
+          q004CellXml('A2', q004Text('Synthetic relay')) +
+          q004CellXml('B2', q004Text('Synthetic M2')) +
+          q004CellXml('C2', q004Text(randomUUID())) +
+          '</row>',
+        '<row r="1">' +
+          q004CellXml('A1', q004Text('Service notes')) +
+          '</row>' +
+          '<row r="3">' +
+          q004CellXml('A3', q004Text('Not catalog material')) +
+          '</row>',
+      ]);
+      const name = `service-sheet-${randomUUID()}.xlsx`;
+      const uploaded = await q004Upload(
+        content,
+        name,
+        'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      );
+      assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+      const id = data<{ id: string }>(uploaded).id;
+      const path = '/v1/staff/catalog/imports/' + id;
+      const readRows = () =>
+        db.catalogImportRow.findMany({
+          where: { importRunId: id },
+          orderBy: [{ sheetIndex: 'asc' }, { sourceRowNumber: 'asc' }],
+        });
+      const lineage = (rows: Awaited<ReturnType<typeof readRows>>) =>
+        rows.map(
+          ({ id, sheetIndex, sheetName, sourceRowNumber, sourceCells }) => ({
+            id,
+            sheetIndex,
+            sheetName,
+            sourceRowNumber,
+            sourceCells,
+          }),
+        );
+      const originalRows = await readRows();
+      const productsBefore = await db.catalogProduct.count();
+      const tab = await openEditor();
+      try {
+        await tab.getByRole('button', { name: new RegExp(name) }).click();
+        const first = tab.getByLabel('Назначение листа 1');
+        const second = tab.getByLabel('Назначение листа 2');
+        const save = tab.getByRole('button', { name: 'Сохранить mapping' });
+        // Excluded local fields, including invalid JSON, are never posted.
+        await tab.getByLabel('Reference mappings sheet 2').fill('not JSON');
+        await second.selectOption('source-only');
+        await first.selectOption('source-only');
+        await tab
+          .getByText('Включите хотя бы один лист для импорта.')
+          .waitFor();
+        assert(await save.isDisabled());
+        await first.selectOption('include');
+        await tab
+          .getByLabel('Фиксированная категория')
+          .selectOption(categoryId);
+        await tab.getByLabel('Фиксированный бренд').selectOption(brandId);
+        await tab
+          .getByLabel('Назначение колонки 1')
+          .selectOption('displayName');
+        await tab
+          .getByLabel('Назначение колонки 2')
+          .selectOption('manufacturerName');
+        await tab
+          .getByLabel('Назначение колонки 3')
+          .selectOption('originalPartNumber');
+        const response = tab.waitForResponse(
+          (r) =>
+            r.request().method() === 'PUT' &&
+            r.url().endsWith(path + '/mapping'),
+        );
+        await save.click();
+        const mapped = await response;
+        assert.equal(mapped.status(), 200, await mapped.text());
+        const posted = mapped.request().postDataJSON() as {
+          sheetMappings: { sheetIndex: number }[];
+        };
+        assert.deepEqual(
+          posted.sheetMappings.map((sheet) => sheet.sheetIndex),
+          [0],
+        );
+        await tab.getByText('Mapping сохранён с контролем версии.').waitFor();
+        const readRun = () =>
+          db.catalogImportRun.findUniqueOrThrow({
+            where: { id },
+            include: { sourceFileObject: true, sourceFileVersion: true },
+          });
+        const stored = await readRun();
+        assert.deepEqual(
+          (
+            stored.mapping as { sheetMappings: { sheetIndex: number }[] }
+          ).sheetMappings.map((sheet) => sheet.sheetIndex),
+          [0],
+        );
+        assert.equal(stored.sourceFileObject.visibility, 'PRIVATE');
+        assert.deepEqual(
+          Buffer.from(stored.sourceFileVersion.sha256),
+          createHash('sha256').update(content).digest(),
+        );
+        assert.deepEqual(
+          await readFile(
+            join(
+              resolve(process.env.FILE_STORAGE_ROOT!),
+              stored.sourceFileVersion.storageKey,
+            ),
+          ),
+          content,
+        );
+        assert.deepEqual(lineage(await readRows()), lineage(originalRows));
+        const preview = tab.waitForResponse(
+          (r) =>
+            r.request().method() === 'POST' &&
+            r.url().endsWith(path + '/preview'),
+        );
+        await tab.getByRole('button', { name: 'Проверить строки' }).click();
+        const previewed = await preview;
+        assert.equal(previewed.status(), 200, await previewed.text());
+        const rows = await readRows();
+        assert.deepEqual(
+          rows.map((row) => row.candidateState),
+          ['HEADER', 'NEW', 'IGNORED', 'IGNORED'],
+        );
+        assert.deepEqual(lineage(rows), lineage(originalRows));
+        const ignored = tab
+          .getByTestId('import-row')
+          .filter({ hasText: 'IGNORED' });
+        await ignored.first().waitFor();
+        assert.equal(await ignored.count(), 2);
+        assert.equal(
+          await ignored
+            .getByRole('button', { name: /Создать|Отложить|Отклонить/ })
+            .count(),
+          0,
+        );
+        const service = rows.find((row) => row.sheetIndex === 1)!;
+        const denied = await admin.agent.write(
+          'POST',
+          path + '/rows/' + service.id + '/decision',
+          {
+            expectedRowVersion: service.version,
+            action: 'HOLD',
+            reasonCode: 'OTHER',
+          },
+          { 'Idempotency-Key': randomUUID() },
+        );
+        assert.equal(denied.status, 409, JSON.stringify(denied.body));
+        assert.equal(
+          await db.catalogImportDecision.count({
+            where: { row: { importRunId: id } },
+          }),
+          0,
+        );
+        assert.equal(await db.catalogProduct.count(), productsBefore);
+        await tab.reload();
+        await tab.getByRole('button', { name: new RegExp(name) }).click();
+        await second.waitFor();
+        assert.equal(await second.inputValue(), 'source-only');
+        assert.equal(
+          await tab.getByLabel('Reference mappings sheet 2').count(),
+          0,
+        );
+        assert.deepEqual(lineage(await readRows()), lineage(originalRows));
+      } finally {
+        await tab.context().close();
+      }
+    },
+    90_000,
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-POLISH-SCOPE real committed mapping response cannot revive an old private workspace after actor switch',
+    async () => {
+      const name = `scope-mapping-${randomUUID()}.csv`;
+      const uploaded = await q004Upload(
+        Buffer.from('Name,SKU\nScope,SCOPE\n'),
+        name,
+        'text/csv',
+      );
+      assert.equal(uploaded.status, 201, JSON.stringify(uploaded.body));
+      const id = data<{ id: string }>(uploaded).id;
+      const path = '/v1/staff/catalog/imports/' + id;
+      const tab = await openEditor();
+      const reader = await makeReadOnlyActor();
+      const readerContext = await browser!.newContext({
+        ignoreHTTPSErrors: true,
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let markCommitted!: (status: number) => void;
+      const committed = new Promise<number>((resolve) => {
+        markCommitted = resolve;
+      });
+      const laterReads: string[] = [];
+      const capture = (request: import('playwright').Request) => {
+        if (
+          request.method() === 'GET' &&
+          new URL(request.url()).pathname.includes(path)
+        )
+          laterReads.push(request.url());
+      };
+      try {
+        await tab.getByRole('button', { name: new RegExp(name) }).click();
+        await tab
+          .getByLabel('Фиксированная категория')
+          .selectOption(categoryId);
+        await tab.getByLabel('Фиксированный бренд').selectOption(brandId);
+        await tab
+          .getByLabel('Назначение колонки 1')
+          .selectOption('displayName');
+        await tab
+          .getByLabel('Назначение колонки 2')
+          .selectOption('originalPartNumber');
+        const hold = async (route: import('playwright').Route) => {
+          const actual = await route.fetch();
+          markCommitted(actual.status());
+          await gate;
+          await route.fulfill({ response: actual });
+        };
+        await tab.route('**' + path + '/mapping', hold);
+        await tab.getByRole('button', { name: 'Сохранить mapping' }).click();
+        assert.equal(await committed, 200);
+        assert.equal(
+          (await ownerDb.catalogImportRun.findUniqueOrThrow({ where: { id } }))
+            .mappingVersion,
+          1,
+        );
+        assert(
+          await tab
+            .getByRole('button', { name: 'Обновить', exact: true })
+            .isDisabled(),
+        );
+        assert(
+          await tab
+            .getByRole('button', { name: 'Перечитать', exact: true })
+            .isDisabled(),
+        );
+        assert(
+          await tab
+            .getByRole('button', { name: 'Сохранить mapping' })
+            .isDisabled(),
+        );
+        const readerTab = await readerContext.newPage();
+        await readerTab.goto(webOrigin + '/staff/catalog/imports');
+        await readerTab.getByLabel('Email').fill(reader.email);
+        await readerTab.getByLabel('Пароль').fill(reader.password);
+        await readerTab.getByRole('button', { name: 'Войти' }).click();
+        await readerTab
+          .getByRole('heading', { name: 'Ручной импорт' })
+          .waitFor();
+        await tab.context().clearCookies();
+        await tab
+          .context()
+          .addCookies((await readerContext.storageState()).cookies);
+        tab.on('request', capture);
+        release();
+        await tab
+          .getByText(
+            'Сессия или доступ к импорту изменились. Операция могла быть записана.',
+            { exact: false },
+          )
+          .waitFor();
+        assert.equal(await tab.getByRole('heading', { name }).count(), 0);
+        assert.equal(await tab.getByTestId('import-run').count(), 0);
+        assert.equal(await tab.getByTestId('import-row').count(), 0);
+        await tab.reload();
+        await tab.getByText('Только просмотр.', { exact: false }).waitFor();
+        await tab.getByText('Пока нет импортов.').waitFor();
+        assert.equal(await tab.getByRole('heading', { name }).count(), 0);
+        assert.deepEqual(laterReads, []);
+        assert.equal(
+          (await ownerDb.catalogImportRun.findUniqueOrThrow({ where: { id } }))
+            .mappingVersion,
+          1,
+        );
+      } finally {
+        release();
+        tab.off('request', capture);
+        await readerContext.close();
+        await tab.context().close();
+      }
+    },
+    90_000,
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-POLISH-REFERENCES late genuine staff references cannot populate a changed actor workspace',
+    async () => {
+      const tab = await openEditor();
+      const reader = await makeReadOnlyActor();
+      const readerContext = await browser!.newContext({
+        ignoreHTTPSErrors: true,
+      });
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let markResponse!: (status: number) => void;
+      const heldResponse = new Promise<number>((resolve) => {
+        markResponse = resolve;
+      });
+      try {
+        await tab.getByText('Все доступные импорты загружены.').waitFor();
+        await tab.route('**/v1/staff/catalog/categories?*', async (route) => {
+          const response = await route.fetch();
+          markResponse(response.status());
+          await gate;
+          await route.fulfill({ response });
+        });
+        await tab.reload();
+        assert.equal(await heldResponse, 200);
+        // Journal read has already completed and is displayed, so only the
+        // still-pending independent references read should invalidate it.
+        await tab.getByText('Все доступные импорты загружены.').waitFor();
+        assert((await tab.getByTestId('import-run').count()) > 0);
+        const other = await readerContext.newPage();
+        await other.goto(webOrigin + '/staff/catalog/imports');
+        await other.getByLabel('Email').fill(reader.email);
+        await other.getByLabel('Пароль').fill(reader.password);
+        await other.getByRole('button', { name: 'Войти' }).click();
+        await other.getByRole('heading', { name: 'Ручной импорт' }).waitFor();
+        await tab.context().clearCookies();
+        await tab
+          .context()
+          .addCookies((await readerContext.storageState()).cookies);
+        release();
+        await tab
+          .getByText('Сессия или доступ к импорту изменились. Войдите снова.', {
+            exact: false,
+          })
+          .waitFor();
+        assert.equal(await tab.getByTestId('import-run').count(), 0);
+        assert.equal(await tab.getByTestId('import-row').count(), 0);
+        assert.equal(
+          await tab.getByLabel('Фиксированная категория').count(),
+          0,
+        );
+        await tab.reload();
+        await tab.getByText('Только просмотр.', { exact: false }).waitFor();
+        await tab.getByText('Пока нет импортов.').waitFor();
+      } finally {
+        release();
+        await readerContext.close();
+        await tab.context().close();
+      }
+    },
+    90_000,
+  );
+
+  it.skipIf(!runtimeEnabled)(
+    'M2-POLISH-HISTORY actual owner journal reaches 101+ tied runs and rejects a late page after same-actor session rotation',
+    async () => {
+      // Only a private disposable DB is used. Seed old journal entries via
+      // owner DB with a genuine synthetic source; use real API upload/details
+      // for the target record and real browser/HTTP for every page.
+      const seed = await q004Upload(
+        Buffer.from('Name,SKU\nSeed,SEED\n'),
+        `journal-seed-${randomUUID()}.csv`,
+        'text/csv',
+      );
+      assert.equal(seed.status, 201, JSON.stringify(seed.body));
+      const base = await ownerDb.catalogImportRun.findUniqueOrThrow({
+        where: { id: data<{ id: string }>(seed).id },
+      });
+      const tied = new Date('2020-01-01T00:00:00.000Z');
+      await ownerDb.catalogImportRun.createMany({
+        data: Array.from({ length: 101 }, () => ({
+          id: randomUUID(),
+          uploaderStaffUserId: base.uploaderStaffUserId,
+          sourceFileObjectId: base.sourceFileObjectId,
+          sourceFileVersionId: base.sourceFileVersionId,
+          sourceFormat: base.sourceFormat,
+          sourceEncoding: base.sourceEncoding,
+          sourceDelimiter: base.sourceDelimiter,
+          parserVersion: base.parserVersion,
+          state: 'SOURCE_READY',
+          uploadIdempotencyKey: randomUUID(),
+          uploadRequestHash: randomBytes(32),
+          createdAt: tied,
+          updatedAt: tied,
+        })),
+      });
+      const name = `journal-late-${randomUUID()}.csv`;
+      const late = await q004Upload(
+        Buffer.from('Name,SKU\nLate,LATE\n'),
+        name,
+        'text/csv',
+      );
+      assert.equal(late.status, 201, JSON.stringify(late.body));
+      const id = data<{ id: string }>(late).id;
+      const expected = await ownerDb.catalogImportRun.findMany({
+        where: { uploaderStaffUserId: admin.id },
+        select: { id: true },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      assert(expected.length > 101);
+      const tab = await openEditor();
+      const requests: string[] = [];
+      type JournalPage = {
+        data: { id: string }[];
+        meta: { nextCursor: string | null };
+      };
+      const isList = (response: import('playwright').Response) =>
+        response.request().method() === 'GET' &&
+        /\/v1\/staff\/catalog\/imports$/.test(new URL(response.url()).pathname);
+      const consumePage = async (response: import('playwright').Response) => {
+        assert.equal(response.status(), 200);
+        const page = (await response.json()) as JournalPage;
+        requests.push(...page.data.map((run) => run.id));
+        await tab.waitForFunction(
+          (count) =>
+            document.querySelectorAll('[data-testid="import-run"]').length ===
+            count,
+          requests.length,
+        );
+        return page.meta.nextCursor;
+      };
+      try {
+        const more = tab.getByRole('button', { name: 'Загрузить ещё импорты' });
+        const target = tab.getByRole('button', { name: new RegExp(name) });
+        const list = tab.getByTestId('import-run');
+        await more.waitFor();
+        const initial = tab.waitForResponse(isList);
+        await tab.reload();
+        let cursor = await consumePage(await initial);
+        assert(cursor);
+        await more.waitFor();
+        assert.equal(await list.count(), 100);
+        assert.equal(await target.count(), 0);
+        // Wait for the actual outgoing continuation to be aborted, not a
+        // generic Next route-announcer alert that may precede the request.
+        let signalAborted!: () => void;
+        const aborted = new Promise<void>((resolve) => {
+          signalAborted = resolve;
+        });
+        const abortNext = async (route: import('playwright').Route) => {
+          if (
+            new URL(route.request().url()).searchParams.get('cursor') === cursor
+          ) {
+            await route.abort();
+            signalAborted();
+          } else await route.continue();
+        };
+        const listRoute = '**/v1/staff/catalog/imports?*';
+        await tab.route(listRoute, abortNext);
+        await more.click();
+        await aborted;
+        await tab.getByTestId('import-runs-error').waitFor();
+        await tab.waitForFunction(() =>
+          [...document.querySelectorAll('button')].some(
+            (button) =>
+              button.textContent?.trim() === 'Загрузить ещё импорты' &&
+              !button.disabled,
+          ),
+        );
+        assert.equal(await list.count(), 100);
+        await tab.unroute(listRoute, abortNext);
+        for (let count = 1; cursor; count++) {
+          assert(
+            count < Math.ceil(expected.length / 100),
+            'Server repeated or overran the journal',
+          );
+          const expectedCursor = cursor;
+          const response = tab.waitForResponse(
+            (r) =>
+              isList(r) &&
+              new URL(r.url()).searchParams.get('cursor') === expectedCursor,
+          );
+          await more.click();
+          cursor = await consumePage(await response);
+        }
+        await tab.getByText('Все доступные импорты загружены.').waitFor();
+        assert.equal(await list.count(), expected.length);
+        assert.deepEqual(
+          requests,
+          expected.map((run) => run.id),
+        );
+        assert.equal(new Set(requests).size, expected.length);
+        const details = tab.waitForResponse(
+          (r) =>
+            r.request().method() === 'GET' &&
+            new URL(r.url()).pathname.endsWith('/imports/' + id),
+        );
+        await target.click();
+        assert.equal((await details).status(), 200);
+        await tab.getByRole('heading', { name }).waitFor();
+        // A failed explicit first-page refresh keeps the proven same-scope
+        // journal and selected dirty mapping; retry then replaces the prefix.
+        await tab
+          .getByLabel('Назначение колонки 1')
+          .selectOption('displayName');
+        const refreshButton = tab.getByRole('button', {
+          name: 'Обновить',
+          exact: true,
+        });
+        let signalRefreshAbort!: () => void;
+        const refreshAborted = new Promise<void>((resolve) => {
+          signalRefreshAbort = resolve;
+        });
+        const abortFirst = async (route: import('playwright').Route) => {
+          if (!new URL(route.request().url()).searchParams.has('cursor')) {
+            await route.abort();
+            signalRefreshAbort();
+          } else await route.continue();
+        };
+        await tab.route(listRoute, abortFirst);
+        await refreshButton.click();
+        await refreshAborted;
+        await tab.getByTestId('import-runs-error').waitFor();
+        assert.equal(await list.count(), expected.length);
+        assert.equal(
+          await tab.getByLabel('Назначение колонки 1').inputValue(),
+          'displayName',
+        );
+        await tab.unroute(listRoute, abortFirst);
+        const firstAgain = tab.waitForResponse(
+          (r) => isList(r) && !new URL(r.url()).searchParams.has('cursor'),
+        );
+        await refreshButton.click();
+        assert.equal((await firstAgain).status(), 200);
+        await tab.waitForFunction(
+          () =>
+            document.querySelectorAll('[data-testid="import-run"]').length ===
+            100,
+        );
+        await more.waitFor();
+        assert.equal(await list.count(), 100);
+        assert.equal(
+          await tab.getByLabel('Назначение колонки 1').inputValue(),
+          'displayName',
+        );
+        // With a real continuation already read by the old session, rotate
+        // only its authenticated session (same actor) before UI commit.
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        let markResponse!: (status: number) => void;
+        const received = new Promise<number>((resolve) => {
+          markResponse = resolve;
+        });
+        const held = async (route: import('playwright').Route) => {
+          if (!new URL(route.request().url()).searchParams.has('cursor'))
+            return route.continue();
+          const response = await route.fetch();
+          markResponse(response.status());
+          await gate;
+          await route.fulfill({ response });
+        };
+        const freshContext = await browser!.newContext({
+          ignoreHTTPSErrors: true,
+        });
+        try {
+          await tab.route(listRoute, held);
+          await more.click();
+          assert.equal(await received, 200);
+          assert(
+            await tab
+              .getByRole('button', { name: 'Сохранить mapping' })
+              .isDisabled(),
+          );
+          assert(
+            await tab
+              .getByRole('button', { name: 'Проверить строки' })
+              .isDisabled(),
+          );
+          const fresh = await freshContext.newPage();
+          await fresh.goto(webOrigin + '/staff/catalog/imports');
+          await fresh.getByLabel('Email').fill(admin.email);
+          await fresh.getByLabel('Пароль').fill(admin.password);
+          await fresh.getByRole('button', { name: 'Войти' }).click();
+          await fresh.getByRole('heading', { name: 'Ручной импорт' }).waitFor();
+          const oldCookies = await tab.context().cookies();
+          const rotated = (await freshContext.storageState()).cookies;
+          assert(
+            oldCookies.some((old) =>
+              rotated.some(
+                (next) => next.name === old.name && next.value !== old.value,
+              ),
+            ),
+          );
+          await tab.context().clearCookies();
+          await tab.context().addCookies(rotated);
+          release();
+          await tab
+            .getByText(
+              'Сессия или доступ к импорту изменились. Войдите снова.',
+              { exact: false },
+            )
+            .waitFor();
+          assert.equal(await list.count(), 0);
+          assert.equal(await target.count(), 0);
+          assert.equal(await tab.getByLabel('Назначение колонки 1').count(), 0);
+          assert.equal(await tab.getByRole('heading', { name }).count(), 0);
+        } finally {
+          release();
+          await freshContext.close();
+        }
+      } finally {
+        await tab.context().close();
+      }
+    },
+    120_000,
   );
 });

@@ -121,7 +121,13 @@ export async function parseImportSource(input: {
           'x-source-mime': input.declaredMime,
           ...(input.csvEncoding ? { 'x-csv-encoding': input.csvEncoding } : {}),
           ...(input.csvDelimiter
-            ? { 'x-csv-delimiter': input.csvDelimiter }
+            ? {
+                // HTTP field-value normalization strips leading/trailing
+                // HTAB. Keep the public literal and DB/fingerprint unchanged;
+                // encode only the private transport's tab delimiter.
+                'x-csv-delimiter':
+                  input.csvDelimiter === '\t' ? 'TAB' : input.csvDelimiter,
+              }
             : {}),
         },
         body: requestBody,

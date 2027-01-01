@@ -5,6 +5,12 @@ import { chromium } from 'playwright';
 import { WEB, API } from './catalog-fixture.mjs';
 import { browserInputs } from './lab-inputs.mjs';
 import { browserCloser } from './owned-process.mjs';
+import {
+  awaitCompareSource,
+  faultCompareScript,
+  isCompareDocumentScript,
+  readComparisonSelection,
+} from './compare-journey-source.mjs';
 
 const homeSearch = (page) =>
   page.getByRole('searchbox', { name: 'Поиск оборудования на главной' });
@@ -205,29 +211,75 @@ async function reopenAndRemoveWithoutReact(
   notice,
   fixture,
   mode,
+  source,
+  destination,
   inspect,
 ) {
+  const items = [fixture.target.slug, fixture.survivor.slug];
+  const openLink = await awaitCompareSource(page, source, destination, items);
   const pattern = /\/_next\/static\/[^?#]+\.js(?:\?.*)?$/;
-  let unblock, signalRequest;
+  let unblock, signalOpening, signalRemoval;
   const held = new Promise((ok) => {
     unblock = ok;
   });
-  const firstScript = new Promise((ok) => {
-    signalRequest = ok;
+  const openingScript = new Promise((ok) => {
+    signalOpening = ok;
   });
-  let timer,
-    releasing = false,
-    scriptRequests = 0;
+  const removalScript = new Promise((ok) => {
+    signalRemoval = ok;
+  });
+  const waitForScript = async (observed, label) => {
+    let timer;
+    try {
+      await Promise.race([
+        observed,
+        new Promise((_, no) => {
+          timer = setTimeout(
+            () => no(Error('No actual ' + label + ' document JS request')),
+            15000,
+          );
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+  let releasing = false,
+    openingScriptRequests = 0,
+    removalScriptRequests = 0,
+    removalDestination;
   const routeProblems = [];
   const handler = async (route) => {
-    scriptRequests++;
-    signalRequest();
+    const request = route.request();
+    let mainFrame = false;
     try {
-      if (mode === 'failed') await route.abort('failed');
-      else {
-        await held;
+      mainFrame = request.frame() === page.mainFrame();
+    } catch {
+      // Requests with no document frame cannot witness a destination fault.
+    }
+    const metadata = {
+      url: request.url(),
+      referer: request.headers().referer,
+      resourceType: request.resourceType(),
+      mainFrame,
+    };
+    try {
+      const opening = isCompareDocumentScript(metadata, destination);
+      if (!opening && !isCompareDocumentScript(metadata, removalDestination)) {
+        // Never block a late catalog script or credit it as a comparison fault.
         await route.continue();
+        return;
       }
+      await faultCompareScript(route, mode, held, () => {
+        if (releasing) return;
+        if (opening) {
+          openingScriptRequests++;
+          signalOpening();
+        } else {
+          removalScriptRequests++;
+          signalRemoval();
+        }
+      });
     } catch (e) {
       // Navigation cancels still-held old document requests. Treat an
       // earlier routing failure, or any unrelated release error, as a failure.
@@ -243,30 +295,14 @@ async function reopenAndRemoveWithoutReact(
   await page.route(pattern, handler);
   try {
     await Promise.all([
-      page.waitForURL((u) => u.pathname === '/catalog/compare', {
+      page.waitForURL((u) => u.href === destination.href, {
         waitUntil: 'commit',
       }),
-      page
-        .getByRole('link', { name: 'Открыть сравнение' })
-        .click({ noWaitAfter: true }),
+      openLink.click({ noWaitAfter: true }),
     ]);
     await notice.waitFor();
-    await Promise.race([
-      firstScript,
-      new Promise((_, no) => {
-        timer = setTimeout(() => no(Error('No actual JS request')), 15000);
-      }),
-    ]);
-    const readSelection = () =>
-      page.evaluate(() =>
-        (sessionStorage.getItem('stdu.catalog.comparison.v1') ?? '')
-          .split(',')
-          .filter(Boolean),
-      );
-    assert.deepEqual(await readSelection(), [
-      fixture.target.slug,
-      fixture.survivor.slug,
-    ]);
+    await waitForScript(openingScript, 'opening comparison');
+    assert.deepEqual(await readComparisonSelection(page), items);
     const link = notice.getByRole('link', { name: 'Убрать', exact: true });
     assert.equal(
       await link.getAttribute('data-stdu-early-compare-remove'),
@@ -274,33 +310,46 @@ async function reopenAndRemoveWithoutReact(
       'client handler must not have hydrated',
     );
     await inspect();
+    const href = await link.getAttribute('href');
+    assert.ok(href);
+    removalDestination = new URL(href, destination);
+    const expectedRemoval = new URL(destination);
+    expectedRemoval.searchParams.delete('item');
+    expectedRemoval.searchParams.append('item', fixture.survivor.slug);
+    assert.equal(removalDestination.href, expectedRemoval.href);
+    assert.equal(
+      await link.getAttribute('data-stdu-early-compare-remove'),
+      '',
+      'client handler must remain unhydrated at the native click',
+    );
     await Promise.all([
-      page.waitForURL(
-        (u) =>
-          u.pathname === '/catalog/compare' &&
-          JSON.stringify(u.searchParams.getAll('item')) ===
-            JSON.stringify([fixture.survivor.slug]),
-        { waitUntil: 'commit' },
-      ),
+      page.waitForURL((u) => u.href === removalDestination.href, {
+        waitUntil: 'commit',
+      }),
       link.click({ noWaitAfter: true }),
     ]);
+    await waitForScript(removalScript, 'post-removal comparison');
     assert.deepEqual(
-      await readSelection(),
+      await readComparisonSelection(page),
       [fixture.survivor.slug],
       'native navigation and tab selection must agree before the destination hydrates',
     );
   } finally {
-    clearTimeout(timer);
     releasing = true;
     unblock();
     await page.unrouteAll({ behavior: 'wait' });
   }
   assert.deepEqual(routeProblems, []);
-  assert.ok(scriptRequests > 0);
+  assert.ok(openingScriptRequests > 0 && removalScriptRequests > 0);
   // A deliberately offline destination is not proof of normal recovery:
   // reload the real destination after lifting the failure, then continue B.
   await page.reload({ waitUntil: 'domcontentloaded' });
-  return { mode, scriptRequests };
+  return {
+    mode,
+    scriptRequests: openingScriptRequests + removalScriptRequests,
+    openingScriptRequests,
+    removalScriptRequests,
+  };
 }
 async function assertNoScriptFallback(browser, url, fixture) {
   const noJs = await browser.newContext({ javaScriptEnabled: false });
@@ -333,7 +382,14 @@ async function journeyB(browser, page, fixture, staff, shot, repeat) {
   assert.equal((await missing.json()).code, 'NOT_FOUND');
   assert.equal(other.status(), 200);
   assert.equal((await other.json()).data.slug, fixture.survivor.slug);
-  await resultsNav(page).click();
+  const backLink = resultsNav(page);
+  const backHref = await backLink.getAttribute('href');
+  assert.ok(backHref);
+  const source = new URL(backHref, tabUrl);
+  assert.equal(source.origin, new URL(WEB).origin);
+  assert.equal(source.pathname, '/catalog');
+  assert.equal(source.searchParams.get('q'), fixture.query);
+  await backLink.click();
   const notice = page
     .locator('p')
     .filter({ hasText: 'Товар недоступен · ' + fixture.target.slug });
@@ -342,6 +398,8 @@ async function journeyB(browser, page, fixture, staff, shot, repeat) {
     notice,
     fixture,
     repeat === 1 ? 'delayed' : 'failed',
+    source,
+    new URL(tabUrl),
     async () => {
       await assertNoScriptFallback(browser, page.url(), fixture);
       await shot(notice);

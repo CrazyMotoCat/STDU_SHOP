@@ -30,6 +30,27 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  m2-content-isolated:
+    name: M2 R1-018 actual isolated content and CAT-03 default-closed acceptance
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.25.0
+      - name: Pinned native PostgreSQL, Redis, actual content browser, and closed CAT-03
+        shell: bash
+        run: bash scripts/ci/r1-018-native-hosted.sh
+
   m1-windows-boundaries:
     name: M1 native Windows process, startup and port boundaries (no Docker)
     needs: plan
@@ -532,6 +553,10 @@ jobs:
           pnpm r1-010d:contract:test
       - name: Frozen CAT-03 V2 contract and isolated route inventory
         run: pnpm cat03:check
+      - name: Frozen R1-018 content contract, generated routes and legacy compatibility
+        run: |
+          pnpm content:check
+          pnpm content:compat:check
       - name: R1-004B frozen contract trace
         run: node .agent/tasks/R1-004B/verify-contract-lock.mjs
       - name: R1-004B isolated schema and permission initializer runtime
@@ -616,6 +641,7 @@ jobs:
       [
         plan,
         full,
+        m2-content-isolated,
         m1-windows-boundaries,
         m1-ordinary-lifecycle,
         m3-extracted-csv,
@@ -643,6 +669,10 @@ jobs:
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version-file: .node-version
+      - name: Require actual R1-018 and CAT-03 closed-current isolated evidence
+        env:
+          M2_CONTENT_RESULT: ${{ needs.m2-content-isolated.result }}
+        run: test "$M2_CONTENT_RESULT" = success
       - name: Require native Windows foundation boundary tests
         env:
           M1_WINDOWS_RESULT: ${{ needs.m1-windows-boundaries.result }}
