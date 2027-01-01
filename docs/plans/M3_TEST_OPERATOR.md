@@ -20,3 +20,9 @@
 - [PR #110](https://github.com/CrazyMotoCat/STDU_SHOP/pull/110): подтверждён [узкий сценарий срока неизменившейся цены](M3-009A-freshness.md); [FULL после слияния](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/52413040388) на `efc66718` успешен. Это не проверка числовой цены в публичном каталоге.
 
 Учебный сценарий не разрешает подключать внешние источники. Для реального источника отдельно подтвердите право использования, разрешённый способ и объём получения данных; TEST-профиль не служит таким разрешением. Расписаний, массового принятия, автоматической публикации и автоматического подбора аналогов в R1 нет. Состояние остальных критериев см. в [матрице М3](M3_ACCEPTANCE.md).
+
+## Проверка журнала восстановления (уточнение от 01.01.2027)
+
+Историческая пояснительная строка из [PR #95](https://github.com/CrazyMotoCat/STDU_SHOP/pull/95), коммит `c87e430892d54c25aebcbcfb60c655c377cc585f`. 01.01.2027 в 07:08:25 UTC владелец подтвердил «Утверждаю восстановление R1-018»: перенести эту строку в незамороженную инструкцию без изменения смысла и восстановить 7371 утверждённый байт файла `docs/contracts/R1-008A-mock-extraction.md` из первого родителя #95 `edbf39f3ad06a094dfb3808c603607717272e690` (SHA-256 `7e5c47fc598f9481b0b182b4d4f66eeb58c901a8378c3d49b52e8bf36f8bc2aa`). Исполняемая реализация, правила и контрольные хеши не изменены.
+
+- Before replay or resume, the runner checks the event journal against the verified rows. STARTED opens the first attempt, RESUMED opens each later attempt, and TIME_LIMIT requires a resume before more work. Row events must match the order and outcome of the processed prefix. Only terminal runs have a final COMPLETE, PARTIAL or INPUT_INVALID event. Event timestamps require time zones. Inconsistent journals return CHECKPOINT_INVALID without rewriting evidence. This verifies consistency, not authenticity or wall-clock order.
