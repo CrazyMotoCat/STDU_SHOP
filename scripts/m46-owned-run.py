@@ -17,6 +17,9 @@ import time
 import uuid
 from pathlib import Path
 
+from m46_public_final import run_public_acceptance
+from m46_restore import restore_acceptance
+
 ROOT = Path(__file__).resolve().parents[1]
 HEX_ID = re.compile(r"[0-9a-f]{64}")
 DOC = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
@@ -35,6 +38,7 @@ SERVICES = {
     "m46-db-proof",
     "m46-api",
     "m46-parser",
+    "m46-browser",
     "m46-verifier",
     "m46-worker",
     "m46-readiness",
@@ -46,6 +50,7 @@ NETS = {
     "m46-db",
     "m46-cache",
     "m46-parse",
+    "m46-web",
 }
 LABEL = "com.stdu.run"
 TASK = "M4.6"
@@ -121,6 +126,7 @@ class Trial:
             "requires GitHub-hosted runner or explicitly selected disposable VM",
         )
         self.target = endpoint()
+        self.started_monotonic = time.monotonic()
         self.id = uuid.uuid4().hex
         self.project = "stdu-m46-" + self.id
         self.scratch = Path(
@@ -152,7 +158,7 @@ class Trial:
             M46_SIG_DIR=str(self.sig),
         )
         self.owned_tags = {}
-        for role in ["API", "BUILD", "CLAM", "PARSER"]:
+        for role in ["API", "BUILD", "CLAM", "PARSER", "BROWSER"]:
             self.env["M46_" + role + "_IMAGE"] = f"{self.project}-{role.lower()}:trial"
             self.owned_tags[role] = self.env["M46_" + role + "_IMAGE"]
         for name in [
@@ -185,6 +191,14 @@ class Trial:
         self.networks = {}
         self.images = {}
         self.start_create = False
+        if type(self) is Trial:
+            revision = run(["git", "rev-parse", "HEAD"])
+            check(re.fullmatch(r"[a-f0-9]{40}", revision), "source commit unavailable")
+            check(
+                not run(["git", "status", "--porcelain", "--untracked-files=all"]),
+                "tracked source tree must be clean",
+            )
+            self.ledger["source_commit"] = revision
         self.save()
 
     def save(self):
@@ -247,7 +261,8 @@ class Trial:
         priv = {
             "m46-worker": {"m46-db", "m46-scan", "m46-stream"},
             "m46-readiness": {"m46-db", "m46-scan"},
-            "m46-api": {"m46-db", "m46-stream", "m46-cache", "m46-parse"},
+            "m46-api": {"m46-db", "m46-stream", "m46-cache", "m46-parse", "m46-web"},
+            "m46-browser": {"m46-web"},
             "m46-parser": {"m46-parse"},
             "m46-verifier": {"m46-db"},
             "m46-init": {"m46-db"},
@@ -260,19 +275,47 @@ class Trial:
         }
         mounts = {
             "m46-init": {
+                "/repo/scripts/m46-final-init.mjs": str(
+                    ROOT / "scripts/m46-final-init.mjs"
+                ),
+                "/repo/scripts/m46-public-fixture.mjs": str(
+                    ROOT / "scripts/m46-public-fixture.mjs"
+                ),
+                "/repo/scripts/m46-handoff-init.mjs": str(
+                    ROOT / "scripts/m46-handoff-init.mjs"
+                ),
                 "/repo/scripts/m46-init.mjs": str(ROOT / "scripts/m46-init.mjs"),
                 "/repo/scripts/m46-synthetic.mjs": str(
                     ROOT / "scripts/m46-synthetic.mjs"
                 ),
             },
             "m46-api": {
+                "/app/m46-restore-storage.mjs": str(
+                    ROOT / "scripts/m46-restore-storage.mjs"
+                ),
                 "/app/m46-api-check.mjs": str(ROOT / "scripts/m46-api-check.mjs"),
+                "/app/m46-browser-relay.mjs": str(
+                    ROOT / "scripts/m46-browser-relay.mjs"
+                ),
                 "/app/m46-synthetic.mjs": str(ROOT / "scripts/m46-synthetic.mjs"),
             },
             "m46-clamd": {"/var/lib/clamav": str(self.sig)},
             "m46-signatures": {"/var/lib/clamav": str(self.sig)},
         }
         for name, s in services.items():
+            env = s.get("environment", {})
+            check(
+                env.get("M46_HANDOFF_ISOLATED") == "v1"
+                if name in ("m46-init", "m46-api")
+                else "M46_HANDOFF_ISOLATED" not in env,
+                "handoff runtime flag escaped isolated API/init",
+            )
+            check(
+                env.get("M46_FINAL_ISOLATED") == "v1"
+                if name == "m46-init"
+                else "M46_FINAL_ISOLATED" not in env,
+                "final negative fixture flag escaped isolated initializer",
+            )
             check(
                 not (
                     s.get("ports")
@@ -292,6 +335,26 @@ class Trial:
                 s.get("labels", {}).get(LABEL) == self.id,
                 "missing container ownership label",
             )
+            if name == "m46-browser":
+                check(
+                    s.get("environment")
+                    == {"M46_ENGINEER_PASSWORD": self.env["M46_ENGINEER_PASSWORD"]}
+                    and s.get("read_only") is True
+                    and s.get("cap_drop") == ["ALL"]
+                    and s.get("security_opt") == ["no-new-privileges:true"]
+                    and s.get("user") == "1000:1000"
+                    and s.get("pids_limit") == 192
+                    and int(s.get("mem_limit", 0)) == 3 * 1024**3
+                    and int(s.get("shm_size", 0)) == 1024**3
+                    and float(s.get("cpus", 0)) == 2
+                    and s.get("tmpfs")
+                    == [
+                        "/tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777",
+                        "/repo/apps/web/.next/standalone/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000",
+                        "/m46-dev:rw,noexec,nosuid,nodev,size=384m,uid=1000,gid=1000,mode=0700",
+                    ],
+                    "browser boundary or resource limits changed",
+                )
             if name == "m46-scanner-smoke":
                 check(
                     s.get("environment")
@@ -324,6 +387,10 @@ class Trial:
                     "parser boundary or resource limits changed",
                 )
             elif name == "m46-api":
+                check(
+                    s["networks"]["m46-web"].get("aliases") == ["m46-api-web"],
+                    "invalid fixed private browser alias",
+                )
                 check(
                     s.get("environment", {}).get("M46_PARSER_TOKEN")
                     == self.env["M46_PARSER_TOKEN"]
@@ -450,6 +517,7 @@ class Trial:
         self.build("API", "apps/api/Dockerfile", "runtime")
         self.build("CLAM", "infra/isolated-clam/Dockerfile")
         self.build("PARSER", "infra/compose/Dockerfile.m46-parser")
+        self.build("BROWSER", "infra/compose/Dockerfile.m46-browser")
         for s in ["m46-postgres", "m46-redis"]:
             ref = self.config["services"][s]["image"]
             self.intent("pull-shared-image", ref)
@@ -572,9 +640,9 @@ class Trial:
             timeout=timeout,
         )
 
-    def scan(self, expected):
+    def scan(self, expected, timeout=220):
         self.start("m46-worker")
-        self.finish("m46-worker", 220)
+        self.finish("m46-worker", timeout)
         # Containers may retain output from their earlier start. Read last line of
         # current worker, then check independently persisted actual DB facts.
         result = run(["docker", "logs", "--tail", "1", self.service("m46-worker")])
@@ -590,7 +658,7 @@ class Trial:
             ),
         )
 
-    def verify_scan(self, doc, fixture):
+    def verify_scan(self, doc, fixture, timeout=220):
         check(DOC.fullmatch(doc), "expected internal source ID")
         verified = run(
             [
@@ -608,7 +676,7 @@ class Trial:
         check(
             verified == "FIXTURE_PROFILE_VERIFIED", "missing independent scoped proof"
         )
-        self.scan("CLEAN")
+        self.scan("CLEAN", timeout=timeout)
         ok = self.sql(
             f"""SELECT count(*) FROM m46.qualified_source q
                 JOIN public.inquiry_source_document_scan_job j ON j.id=q.job_id
@@ -976,6 +1044,594 @@ class Trial:
             "actual HTTP catalogue/revision publication, unresolved SKU ambiguity, scoped manual identity, exact decimal grouping with reversible immutable versions, source rows and ACL retained"
         )
 
+    def engineering_acceptance(self, fixture, result):
+        run_id = fixture["runId"]
+        expected = {
+            "runId",
+            "firstRevisionId",
+            "firstDigest",
+            "firstHandoffId",
+            "firstHandoffDigest",
+            "firstHandoffRequestId",
+            "firstHandoffEventDigest",
+            "secondRevisionId",
+            "secondDigest",
+            "secondHandoffId",
+            "secondHandoffDigest",
+            "secondHandoffRequestId",
+            "secondHandoffEventDigest",
+            "staleRevisionId",
+            "managerId",
+            "questionId",
+            "alternateProductId",
+            "alternateOldRevisionId",
+            "alternateNewRevisionId",
+            "controlReceipts",
+        }
+        check(
+            set(result) == expected
+            and result["runId"] == run_id
+            and all(
+                (HEX_ID if field.endswith("Digest") else DOC).fullmatch(value)
+                for field, value in result.items()
+                if field != "controlReceipts"
+            ),
+            "invalid actual browser identities",
+        )
+        first = result["firstRevisionId"]
+        second = result["secondRevisionId"]
+        stale = result["staleRevisionId"]
+        first_digest = result["firstDigest"]
+        second_digest = result["secondDigest"]
+        runner = "46000000-0000-4000-8000-000000000022"
+        check(
+            self.sql(
+                f"""SELECT count(*) FROM m46.technical_event e JOIN m46.technical_revision r ON r.id=e.revision_id AND r.digest=e.revision_digest WHERE e.run_id='{run_id}' AND e.action='APPROVE' AND e.actor_id='{runner}' AND ((r.id='{first}' AND encode(r.digest,'hex')='{first_digest}') OR (r.id='{second}' AND encode(r.digest,'hex')='{second_digest}'));"""
+            )
+            == "2",
+            "approvals did not bind exact responsible engineer and revision digest",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_revision WHERE run_id='{run_id}' AND ((id='{second}' AND predecessor_id='{first}') OR (id='{stale}' AND predecessor_id='{second}'));"
+            )
+            == "2",
+            "technical predecessor chain lost",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND revision_id='{stale}' AND action='APPROVE';"
+            )
+            == "0",
+            "new stale revision inherited approval",
+        )
+        manager = result["managerId"]
+        question = result["questionId"]
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND request_id='{question}';"
+            )
+            == "1",
+            "cross-actor discussion UUID duplicated",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND actor_id='{manager}';"
+            )
+            == "1",
+            "missing actual distinct assigned manager comment",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{run_id}' AND action='ADD_DISCUSSION' AND payload->>'text' LIKE 'Synthetic concurrent comment %';"
+            )
+            == "1",
+            "same-head race appended twice",
+        )
+        alt = result["alternateProductId"]
+        new = result["alternateNewRevisionId"]
+        check(
+            self.sql(
+                f"SELECT count(*) FROM public.catalog_product WHERE id='{alt}' AND published_revision_id='{new}';"
+            )
+            == "1"
+            and result["alternateOldRevisionId"] != new,
+            "actual alternate catalogue republish absent",
+        )
+        warning = fixture["warningRunId"]
+        check(
+            self.sql(
+                f"SELECT count(DISTINCT revision_digest) FROM m46.technical_event WHERE run_id='{run_id}' AND action='APPROVE';"
+            )
+            == "2",
+            "two explicit immutable approvals not persisted",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{warning}' AND action='APPROVE';"
+            )
+            == "0",
+            "warning run approved",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.extraction_candidate WHERE run_id='{run_id}';"
+            )
+            == "3",
+            "source candidates not conserved",
+        )
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.technical_revision; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.technical_event SET action=action WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        self.observed(
+            "actual existing Next browser, manual approvals, immutable revisions, warning denial and isolated PostgreSQL ACL"
+        )
+
+    def handoff_acceptance(self, fixture, result):
+        rid = fixture["runId"]
+        engineer = "46000000-0000-4000-8000-000000000022"
+        # Browser identity/hex fields already validated by engineering_acceptance.
+        for prefix in ("first", "second"):
+            handoff = result[prefix + "HandoffId"]
+            revision = result[prefix + "RevisionId"]
+            revision_digest = result[prefix + "Digest"]
+            event_digest = result[prefix + "HandoffEventDigest"]
+            request = result[prefix + "HandoffRequestId"]
+            digest = result[prefix + "HandoffDigest"]
+            check(
+                self.sql(f"""SELECT count(*) FROM m46.technical_handoff h
+              JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id AND r.digest=h.revision_digest
+              JOIN m46.technical_event a ON a.run_id=h.run_id AND a.revision_id=h.revision_id AND a.action='APPROVE' AND a.event_digest=h.approval_event_digest
+              JOIN m46.technical_event e ON e.run_id=h.run_id AND e.seq=h.event_sequence AND e.event_digest=h.event_head_digest
+              JOIN m46.extraction_run x ON x.id=h.run_id AND x.document_id=h.document_id AND x.inquiry_id=h.inquiry_id
+              JOIN m46.extraction_result z ON z.run_id=x.id
+              JOIN m46.match_plan p ON p.run_id=h.run_id AND p.id=h.plan_id
+              WHERE h.run_id='{rid}' AND h.id='{handoff}' AND h.revision_id='{revision}' AND encode(h.revision_digest,'hex')='{revision_digest}'
+               AND h.request_id='{request}' AND h.actor_id='{engineer}' AND a.actor_id='{engineer}' AND encode(h.event_head_digest,'hex')='{event_digest}'
+               AND encode(h.receipt_digest,'hex')='{digest}' AND h.receipt->>'handoffDigest'='{digest}'
+               AND h.receipt->>'scope'='SINGLE_EXTRACTION_RUN' AND h.receipt->>'wholeInquiryCoverage'='NOT_ESTABLISHED' AND h.receipt->'eligibleForQuote'='false'::jsonb
+               AND h.receipt->>'handoffId'=h.id::text AND h.receipt->>'runId'=h.run_id::text AND h.receipt->>'inquiryId'=h.inquiry_id::text
+               AND h.receipt->>'documentId'=h.document_id::text AND h.receipt->>'revisionId'=h.revision_id::text
+               AND h.receipt->>'planId'=h.plan_id::text AND h.receipt->>'planDigest'=encode(p.digest,'hex')
+               AND h.receipt->>'catalogDigest'=m46.handoff_hash(jsonb_build_array(p.catalog_snapshot,r.snapshot->'targets'))
+               AND h.receipt->>'handoffDigest'=m46.handoff_hash(h.receipt-'handoffDigest')
+               AND h.receipt->>'eventHeadDigest'=encode(h.event_head_digest,'hex') AND h.receipt->>'approvalEventDigest'=encode(h.approval_event_digest,'hex')
+               AND (h.receipt->>'eventSequence')::int=h.event_sequence AND (h.receipt->>'inquiryVersion')::int=h.inquiry_version
+               AND h.receipt->'source'->>'sha256'=encode(x.sha,'hex') AND (h.receipt->'source'->>'sizeBytes')::bigint=x.size_bytes
+               AND h.receipt->'source'->>'extractionDigest'=encode(z.digest,'hex') AND (h.receipt->'source'->>'candidateCount')::int=z.candidate_count
+               AND jsonb_array_length(h.receipt->'lines')=2;""")
+                == "1",
+                "handoff exact persisted approved event/source/plan identity mismatch",
+            )
+        check(
+            self.sql(f"""SELECT count(*) FROM m46.technical_handoff h JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id
+             CROSS JOIN LATERAL jsonb_array_elements(h.receipt->'lines') x(j)
+             JOIN LATERAL jsonb_array_elements(r.snapshot->'lines') y(l) ON j->'ordinal'=l->'row'->'ordinal'
+             WHERE h.run_id='{rid}' AND j->>'rowRefDigest'=m46.handoff_hash(l->'row') AND j->>'candidateDigest'=l->'row'->>'candidateDigest' AND j->'originGroupId'=l->'originGroupId'
+             AND j->>'productId'=l->'catalog'->>'productId' AND j->>'productRevisionId'=l->'catalog'->>'revisionId'
+             AND j->>'quantityDecimal'=l->>'quantityDecimal' AND j->>'unitLiteral'=l->>'unitLiteral';""")
+            == "4",
+            "handoff lines not derived exactly from immutable approved technical rows",
+        )
+        check(
+            self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}';"
+            )
+            == "2"
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{fixture['warningRunId']}';"
+            )
+            == "0",
+            "handoff replay/negative attempts changed durable inventory",
+        )
+        for role in [
+            "stdu_runtime",
+            "stdu_m46_processor_test",
+            "stdu_m46_scan_test",
+            "stdu_m46_verifier_test",
+        ]:
+            self.sql(f"""SET ROLE {role}; DO $$ BEGIN
+              BEGIN PERFORM 1 FROM m46.technical_handoff; RAISE EXCEPTION 'UNEXPECTED_READ'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN UPDATE m46.technical_handoff SET receipt=receipt WHERE false; RAISE EXCEPTION 'UNEXPECTED_WRITE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              BEGIN DELETE FROM m46.technical_handoff WHERE false; RAISE EXCEPTION 'UNEXPECTED_DELETE'; EXCEPTION WHEN insufficient_privilege THEN NULL; END;
+              END $$; RESET ROLE;""")
+        check(
+            set(
+                self.sql(
+                    "SELECT DISTINCT operation||':'||outcome FROM m46.spec_workflow_event WHERE operation IN ('HANDOFF_ISSUE','HANDOFF_READ');"
+                ).splitlines()
+            )
+            == {
+                "HANDOFF_ISSUE:OK",
+                "HANDOFF_ISSUE:DENIED",
+                "HANDOFF_READ:OK",
+                "HANDOFF_READ:DENIED",
+            },
+            "handoff positive/denied scope audit absent",
+        )
+        controls = result["controlReceipts"]
+        check(
+            isinstance(controls, list)
+            and [x.get("kind") for x in controls]
+            == ["catalog", "assignment", "status"],
+            "missing independent still-approved stale controls",
+        )
+        seen = {rid, fixture["warningRunId"]}
+        for control in controls:
+            check(
+                set(control)
+                == {
+                    "kind",
+                    "runId",
+                    "revisionId",
+                    "revisionDigest",
+                    "eventDigest",
+                    "handoffId",
+                    "handoffDigest",
+                    "requestId",
+                }
+                and all(
+                    (HEX_ID if field.endswith("Digest") else DOC).fullmatch(value)
+                    for field, value in control.items()
+                    if field != "kind"
+                )
+                and control["runId"] not in seen,
+                "invalid independent control identities",
+            )
+            seen.add(control["runId"])
+            crun = control["runId"]
+            check(
+                self.sql(
+                    f"""SELECT count(*) FROM m46.technical_handoff h JOIN m46.technical_revision r ON r.run_id=h.run_id AND r.id=h.revision_id AND r.digest=h.revision_digest JOIN m46.technical_event e ON e.run_id=h.run_id AND e.revision_id=h.revision_id AND e.event_digest=h.event_head_digest AND e.action='APPROVE' WHERE h.run_id='{crun}' AND h.id='{control["handoffId"]}' AND h.revision_id='{control["revisionId"]}' AND encode(h.revision_digest,'hex')='{control["revisionDigest"]}' AND encode(h.event_head_digest,'hex')='{control["eventDigest"]}' AND encode(h.receipt_digest,'hex')='{control["handoffDigest"]}' AND h.request_id='{control["requestId"]}' AND h.actor_id='{engineer}' AND e.actor_id='{engineer}' AND e.seq=(SELECT max(seq) FROM m46.technical_event WHERE run_id='{crun}') AND h.document_id=(SELECT document_id FROM m46.extraction_run WHERE id='{rid}') AND h.inquiry_id='{fixture["inquiryId"]}' AND h.receipt->>'scope'='SINGLE_EXTRACTION_RUN' AND h.receipt->>'handoffDigest'=m46.handoff_hash(h.receipt-'handoffDigest');"""
+                )
+                == "1"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_event WHERE run_id='{crun}';"
+                )
+                == "3"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_revision WHERE run_id='{crun}';"
+                )
+                == "1"
+                and self.sql(
+                    f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{crun}';"
+                )
+                == "1",
+                "independent stale proof did not preserve the exact still-approved historical head/receipt",
+            )
+        check(
+            self.sql("SELECT count(*) FROM m46.technical_handoff;") == "5",
+            "unexpected handoff rows outside exact positive controls",
+        )
+        self.observed(
+            "actual independent still-approved handoff staled by catalog publication, assignment or explicit inquiry status alone, no new revision/event/receipt"
+        )
+        self.observed(
+            "actual exact per-run handoff snapshots: two current approvals, persisted opaque lineage/rows, no whole-inquiry coverage, no stale/foreign/replay duplicates or direct table access"
+        )
+
+    def handoff_rollback(self, fixture, process):
+        command = json.loads(
+            self.browser_marker(process, "handoff-rollback-ready", 100)
+        )
+        check(
+            set(command) == {"runId", "revisionId", "head", "eventDigest", "key"}
+            and command["runId"] == fixture["runId"]
+            and all(DOC.fullmatch(command[k]) for k in ("runId", "revisionId", "key"))
+            and HEX_ID.fullmatch(command["eventDigest"])
+            and type(command["head"]) is int
+            and 0 < command["head"] <= 256,
+            "invalid handoff rollback marker",
+        )
+        rid, revision, key, event = (
+            command[k] for k in ("runId", "revisionId", "key", "eventDigest")
+        )
+        counters = f"SELECT (SELECT count(*) FROM m46.technical_revision WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}')::text;"
+        before = self.sql(counters)
+        check(
+            before.endswith(f"|{command['head']}|0")
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND revision_id='{revision}' AND seq={command['head']} AND action='APPROVE' AND encode(event_digest,'hex')='{event}';"
+            )
+            == "1",
+            "handoff lock is not at exact current approved event",
+        )
+        self.assert_target()
+        run(
+            [
+                "docker",
+                "exec",
+                "-d",
+                "-e",
+                "PGAPPNAME=m46-handoff-lock",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+                "-c",
+                "BEGIN; LOCK TABLE m46.technical_handoff IN SHARE MODE; SELECT pg_sleep(20); ROLLBACK;",
+            ],
+            timeout=10,
+        )
+        held = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='m46-handoff-lock' AND l.relation='m46.technical_handoff'::regclass AND l.mode='ShareLock' AND l.granted;"""
+        self.wait_sql(held, "1", timeout=5, description="technical handoff table lock")
+        self.mark_browser("handoff-locked")
+        blocked = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.usename='stdu_runtime' AND l.relation='m46.technical_handoff'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted;"""
+        self.wait_sql(
+            blocked, "1", timeout=14, description="actual handoff append blocked"
+        )
+        self.browser_marker(process, "handoff-rollback-done", 20)
+        check(
+            self.sql(counters) == before
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_handoff WHERE run_id='{rid}' AND request_id='{key}';"
+            )
+            == "0",
+            "partial handoff or technical mutation survived actual transaction rollback",
+        )
+        self.wait_sql(
+            held, "0", timeout=25, description="technical handoff lock natural expiry"
+        )
+        self.mark_browser("handoff-unlocked")
+        self.observed(
+            "actual PostgreSQL handoff append blocked, HTTP 503, zero partial handoff or technical mutations, exact retry permitted after release"
+        )
+
+    def browser_marker(self, process, name, timeout):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid browser marker")
+        until = time.monotonic() + timeout
+        while time.monotonic() < until:
+            check(process.poll() is None, "browser exited before " + name)
+            value = run(
+                [
+                    "docker",
+                    "exec",
+                    self.service("m46-browser"),
+                    "cat",
+                    "/tmp/m46-browser-" + name,
+                ],
+                check_code=False,
+            )
+            if value:
+                return value
+            time.sleep(0.1)
+        raise Error("browser marker timed out: " + name)
+
+    def mark_browser(self, name):
+        check(re.fullmatch(r"[a-z-]+", name), "invalid browser marker")
+        run(
+            [
+                "docker",
+                "exec",
+                self.service("m46-browser"),
+                "touch",
+                "/tmp/m46-browser-" + name,
+            ]
+        )
+
+    def browser_rollback(self, fixture, process):
+        command = json.loads(self.browser_marker(process, "rollback-ready", 240))
+        check(
+            set(command) == {"runId", "revisionId", "head", "number", "key"}
+            and command["runId"] == fixture["runId"]
+            and all(DOC.fullmatch(command[k]) for k in ["runId", "revisionId", "key"])
+            and type(command["head"]) is int
+            and type(command["number"]) is int
+            and 0 < command["head"] <= 256
+            and 0 < command["number"] <= 32,
+            "invalid browser rollback receipt",
+        )
+        rid = command["runId"]
+        revision = command["revisionId"]
+        key = command["key"]
+        counters = f"SELECT (SELECT count(*) FROM m46.technical_revision WHERE run_id='{rid}')::text||'|'||(SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}')::text;"
+        before = self.sql(counters)
+        check(
+            before == f"{command['number']}|{command['head']}"
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND revision_id='{revision}' AND seq={command['head']} AND action='APPROVE';"
+            )
+            == "1",
+            "rollback scenario not at exact approved head",
+        )
+        self.assert_target()
+        run(
+            [
+                "docker",
+                "exec",
+                "-d",
+                "-e",
+                "PGAPPNAME=m46-browser-lock",
+                self.service("m46-postgres"),
+                "psql",
+                "-X",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                "postgres",
+                "-d",
+                "stdu_m46_isolated",
+                "-Atq",
+                "-c",
+                "BEGIN; LOCK TABLE m46.technical_event IN SHARE MODE; SELECT pg_sleep(20); ROLLBACK;",
+            ],
+            timeout=10,
+        )
+        held = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.application_name='m46-browser-lock' AND l.relation='m46.technical_event'::regclass AND l.mode='ShareLock' AND l.granted;"""
+        self.wait_sql(held, "1", timeout=5, description="technical event table lock")
+        self.mark_browser("event-locked")
+        blocked = """SELECT count(*) FROM pg_locks l JOIN pg_stat_activity a ON a.pid=l.pid WHERE a.usename='stdu_runtime' AND l.relation='m46.technical_event'::regclass AND l.mode='RowExclusiveLock' AND NOT l.granted;"""
+        self.wait_sql(
+            blocked, "1", timeout=14, description="actual engineering append blocked"
+        )
+        self.browser_marker(process, "rollback-done", 20)
+        check(
+            self.sql(counters) == before
+            and self.sql(
+                f"SELECT count(*) FROM m46.technical_event WHERE run_id='{rid}' AND request_id='{key}';"
+            )
+            == "0",
+            "partial revision/event survived actual transaction rollback",
+        )
+        self.wait_sql(
+            held, "0", timeout=25, description="technical event lock natural expiry"
+        )
+        self.mark_browser("event-unlocked")
+        self.observed(
+            "actual PostgreSQL technical-event append blocked, HTTP 503, no partial revision/event, old approval intact before retry"
+        )
+
+    def attest_browser(self):
+        cid = self.service("m46-browser")
+        actual = self.get("container", cid)
+        image = self.get("image", self.owned_tags["BROWSER"])
+        expected_env = {
+            entry.split("=", 1)[0]: entry.split("=", 1)[1]
+            for entry in image["Config"].get("Env", [])
+        }
+        expected_env["M46_ENGINEER_PASSWORD"] = self.env["M46_ENGINEER_PASSWORD"]
+        supplied = actual["Config"].get("Env", [])
+        host = actual["HostConfig"]
+        net = self.project + "_m46-web"
+        check(
+            actual["Image"] == self.images[self.owned_tags["BROWSER"]]
+            and actual["Config"].get("User") == "1000:1000"
+            and len(supplied) == len(expected_env)
+            and set(supplied)
+            == {key + "=" + value for key, value in expected_env.items()}
+            and host.get("ReadonlyRootfs") is True
+            and host.get("CapDrop") == ["ALL"]
+            and not host.get("CapAdd")
+            and host.get("SecurityOpt") == ["no-new-privileges:true"]
+            and not host.get("Privileged")
+            and not host.get("Binds")
+            and not host.get("PortBindings")
+            and not host.get("Devices")
+            and not host.get("DeviceRequests")
+            and not host.get("PidMode")
+            and host.get("IpcMode") != "host"
+            and host.get("Memory") == 3 * 1024**3
+            and host.get("NanoCpus") == 2_000_000_000
+            and host.get("ShmSize") == 1024**3
+            and host.get("PidsLimit") == 192
+            and host.get("Tmpfs")
+            == {
+                "/tmp": "rw,noexec,nosuid,nodev,size=512m,mode=1777",
+                "/repo/apps/web/.next/standalone/apps/web/.next/cache": "rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000",
+                "/m46-dev": "rw,noexec,nosuid,nodev,size=384m,uid=1000,gid=1000,mode=0700",
+            }
+            and host.get("NetworkMode") == net
+            and set(actual["NetworkSettings"]["Networks"]) == {net}
+            and all(m["Type"] == "tmpfs" for m in actual.get("Mounts", [])),
+            "actual browser boundary, image or credential mismatch",
+        )
+        api = self.get("container", self.service("m46-api"))
+        network = self.get("network", self.networks["m46-web"])
+        check(
+            network.get("Internal") is True
+            and set(network.get("Containers", {})) == {cid, self.service("m46-api")}
+            and "m46-api-web"
+            in api["NetworkSettings"]["Networks"][net].get("Aliases", []),
+            "actual browser network membership changed",
+        )
+        self.observed(
+            "actual browser image, isolated two-service network, exact synthetic-only environment, readonly resources, no host mounts or published ports verified"
+        )
+
+    def run_browser(self, fixture):
+        self.start("m46-browser")
+        self.assert_target()
+        self.attest_browser()
+        check(
+            self.sql(
+                f"""SELECT count(*) FROM m46.extraction_run r JOIN m46.processing_grant g ON g.id=r.grant_id AND g.state='COMPLETE' JOIN m46.extraction_result z ON z.run_id=r.id WHERE r.inquiry_id='{fixture["inquiryId"]}' AND ((r.id='{fixture["runId"]}' AND z.status='CANDIDATES_ONLY') OR (r.id='{fixture["warningRunId"]}' AND z.status='NEEDS_MANUAL_REVIEW'));"""
+            )
+            == "2",
+            "browser fixtures not committed actual extraction runs",
+        )
+        input_path = self.scratch / "browser-fixture.json"
+        input_path.write_text(json.dumps(fixture), encoding="utf-8")
+        log = self.scratch / "browser-check.log"
+        with (
+            input_path.open("r", encoding="utf-8") as source,
+            log.open("w", encoding="utf-8") as output,
+        ):
+            process = subprocess.Popen(
+                [
+                    "docker",
+                    "exec",
+                    "-i",
+                    self.service("m46-browser"),
+                    "node",
+                    "/repo/scripts/m46-browser-check.mjs",
+                ],
+                stdin=source,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+                cwd=ROOT,
+                text=True,
+            )
+            try:
+                deadline = time.monotonic() + 480
+                self.browser_rollback(fixture, process)
+                self.handoff_rollback(fixture, process)
+                process.wait(timeout=max(1, deadline - time.monotonic()))
+                check(process.returncode == 0, "browser exited unsuccessfully")
+            except BaseException:
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                safe = [
+                    line
+                    for line in log.read_text(encoding="utf-8").splitlines()
+                    if re.fullmatch(
+                        r"M46_BROWSER_(?:STAGE|FAILURE):[A-Za-z0-9 ,:_-]{1,180}", line
+                    )
+                ]
+                diagnostics = [
+                    line
+                    for line in log.read_text(encoding="utf-8").splitlines()
+                    if re.fullmatch(r"M46_BROWSER_DIAG:[A-Za-z0-9 ,:_-]{1,180}", line)
+                ]
+                for line in diagnostics[-12:]:
+                    print(line, file=sys.stderr)
+                print(
+                    "browser last safe stage: " + (safe[-1] if safe else "none"),
+                    file=sys.stderr,
+                )
+                raise
+        observed = log.read_text(encoding="utf-8").splitlines()
+        check(
+            "PASS actual engineering browser" in observed,
+            "browser completion not observed",
+        )
+        result_lines = [
+            line[len("M46_BROWSER_RESULT:") :]
+            for line in observed
+            if line.startswith("M46_BROWSER_RESULT:")
+        ]
+        check(len(result_lines) == 1, "missing actual browser result")
+        result = json.loads(result_lines[0])
+        self.engineering_acceptance(fixture, result)
+        self.handoff_acceptance(fixture, result)
+
     def test(self):
         self.start("m46-postgres", "m46-redis", "m46-signatures", "m46-parser")
         self.healthy("m46-parser", 50)
@@ -1039,11 +1695,31 @@ class Trial:
         self.mark("negative-scanned")
         self.extraction_persistence(doc, bad)
         self.matching_acceptance()
+        fixture = json.loads(self.wait_marker("browser-fixtures", timeout=155))
+        check(
+            set(fixture) == {"inquiryId", "runId", "warningRunId"}
+            and all(DOC.fullmatch(v) for v in fixture.values()),
+            "invalid browser fixture identity",
+        )
+        self.run_browser(fixture)
+        # Keep all old engineering/handoff assertions separate from the final
+        # new guest chain. Existing readiness and private API relay stay live.
+        proof = run_public_acceptance(self)
+        expired = self.wait_marker("restore-expired-grant")
+        check(DOC.fullmatch(expired), "invalid known expired grant")
+        proof["expiredGrantId"] = expired
+        self.mark("browser-done")
         self.wait_marker("await-readiness-loss", timeout=155)
         self.assert_target()
         run(["docker", "stop", "-t", "5", self.service("m46-readiness")], timeout=10)
         time.sleep(11)
         self.mark("readiness-lost")
+        self.wait_marker("restore-quiesced", timeout=60)
+        proof["activeCookie"] = self.wait_marker("restore-active-cookie")
+        # Paired snapshot before the independent DB-only proof (which creates
+        # a deliberately quarantined control record with no original file).
+        restore_acceptance(self, proof)
+        self.mark("restore-done")
         self.finish("m46-api", 25)
         # Check committed outcomes independently of in-process assertions.
         rows = set(
@@ -1082,6 +1758,8 @@ class Trial:
         self.observed(
             "separate PostgreSQL role/ACL, blocked-lock session expiry, immutable negative audit and revocation tests"
         )
+        self.ledger["result"] = "PASS_M46_ISOLATED_FINAL"
+        self.save()
 
     def clean(self):
         self.assert_target()
@@ -1156,6 +1834,10 @@ class Trial:
         self.ledger["residual"] = residual
         self.ledger["cleanup"] = "BLOCKED" if residual else "CONFIRMED"
         self.ledger["finished"] = real_time()
+        if type(self) is Trial:
+            self.ledger["elapsed_seconds"] = max(
+                1, int(time.monotonic() - self.started_monotonic)
+            )
         self.ledger["retained"] = (
             "shared base images/build cache; signature-only scratch bind left to disposable VM; ledger retained (no original files)"
         )
@@ -1196,11 +1878,26 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (Error, OSError, subprocess.SubprocessError, ValueError, KeyError) as exc:
+    except (
+        Error,
+        OSError,
+        subprocess.SubprocessError,
+        ValueError,
+        KeyError,
+        RuntimeError,
+    ) as exc:
         # TimeoutExpired includes its full argv, which may contain secrets.
         print(
             "M46 acceptance failed: "
-            + (str(exc) if isinstance(exc, Error) else type(exc).__name__),
+            + (
+                str(exc)
+                if isinstance(exc, Error)
+                or (
+                    isinstance(exc, RuntimeError)
+                    and re.fullmatch(r"M46 restore: [A-Za-z0-9_. /-]{1,160}", str(exc))
+                )
+                else type(exc).__name__
+            ),
             file=sys.stderr,
         )
         sys.exit(1)

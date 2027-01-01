@@ -460,7 +460,7 @@ export async function verifyRoleAuditCompatUpgrade(
         process.execPath,
         [prismaCli, 'migrate', 'deploy', '--config', configPath],
         {
-          cwd: project,
+          cwd: apiRoot,
           env: { ...process.env, MIGRATION_DATABASE_URL: staged.toString() },
           timeout: 90_000,
           maxBuffer: 16 * 1024 * 1024,
@@ -661,7 +661,12 @@ export async function verifyRoleAuditCompatUpgrade(
         try {
           if (adminConnected) await admin.end();
         } finally {
-          await rm(project, { recursive: true, force: true });
+          await rm(project, {
+            recursive: true,
+            force: true,
+            maxRetries: 5,
+            retryDelay: 100,
+          });
         }
       }
     }

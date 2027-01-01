@@ -1,4 +1,8 @@
 import { useEffect } from 'react';
+import {
+  availableStaffSections,
+  type StaffNavigationSession,
+} from '../sections';
 import styles from './navigation.module.css';
 
 const sections = {
@@ -10,9 +14,11 @@ const sections = {
 export default function CatalogNavigation({
   current,
   dirty,
+  session,
 }: {
   current: keyof typeof sections;
   dirty: boolean;
+  session: StaffNavigationSession | null;
 }) {
   // Document navigation also protects Back, Forward and refresh.
   useEffect(() => {
@@ -21,19 +27,24 @@ export default function CatalogNavigation({
     window.addEventListener('beforeunload', warn);
     return () => window.removeEventListener('beforeunload', warn);
   }, [dirty]);
+  if (!session) return null;
+  const allowed = new Set(availableStaffSections(session).map((s) => s.id));
   return (
     <nav aria-label="Разделы каталога" className={styles.nav}>
-      {Object.entries(sections).map(([id, label]) =>
-        id === current ? (
-          <span key={id} aria-current="page">
-            {label}
-          </span>
-        ) : (
-          <a key={id} href={'/staff/catalog/' + id}>
-            {label}
-          </a>
-        ),
-      )}
+      <a href="/staff">Рабочее место</a>
+      {Object.entries(sections)
+        .filter(([id]) => allowed.has(id))
+        .map(([id, label]) =>
+          id === current ? (
+            <span key={id} aria-current="page">
+              {label}
+            </span>
+          ) : (
+            <a key={id} href={'/staff/catalog/' + id}>
+              {label}
+            </a>
+          ),
+        )}
     </nav>
   );
 }
@@ -44,11 +55,7 @@ export function SessionHelp({ message }: { message: string }) {
     <>
       {' '}
       Ввод остался в этой вкладке.{' '}
-      <a
-        href="/staff/catalog/products"
-        target="_blank"
-        rel="noopener noreferrer"
-      >
+      <a href="/staff" target="_blank" rel="noopener noreferrer">
         Войдите повторно в новой вкладке
       </a>{' '}
       и повторите действие здесь.

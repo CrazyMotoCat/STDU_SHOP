@@ -1,13 +1,23 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { verifyR1002bCases } from './r1-002b-case-proof.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { Client } from 'pg';
 import { Redis } from 'ioredis';
+import {
+  withOwnedContainers,
+  workerLease,
+  isolatedEnvironment,
+  prepareToolConfigs,
+  verifiedReceipt,
+  runBoundedChild,
+  linuxSupervisorPython,
+} from './r1-002b-owned-containers.mjs';
 import {
   assertContentPermissionCodes,
   assertContentPermissionRegistrationInDb,
@@ -27,11 +37,16 @@ const require = createRequire(import.meta.url);
 const prismaCli = require.resolve('prisma/build/index.js');
 const vitestPackage = require.resolve('vitest/package.json');
 const vitestCli = resolve(dirname(vitestPackage), 'vitest.mjs');
-const ownerLabel = 'stdu-r1-002b-runtime-tests';
+// Namespace for the original per-workload database and fixture identifiers.
 const suffix = randomUUID().slice(0, 8);
-const pgName = `${ownerLabel}-${suffix}-pg`;
-const redisName = `${ownerLabel}-${suffix}-redis`;
-const pgPassword = randomBytes(32).toString('base64url');
+const isWorker = process.argv[2] === '--owned-workload';
+const pgPassword = isWorker
+  ? process.env.R1_002B_SYNTHETIC_PG_PASSWORD
+  : randomBytes(32).toString('base64url');
+if (!pgPassword || !/^[A-Za-z0-9_-]{43}$/.test(pgPassword))
+  throw new Error('Missing isolated PostgreSQL fixture credential.');
+delete process.env.R1_002B_SYNTHETIC_PG_PASSWORD;
+let prismaConfig;
 const runtimePassword = randomBytes(32).toString('base64url');
 const migrationUrlBase = `postgresql://postgres:${encodeURIComponent(pgPassword)}@127.0.0.1:`;
 const runtimeUrlBase = `postgresql://stdu_runtime:${encodeURIComponent(runtimePassword)}@127.0.0.1:`;
@@ -126,9 +141,6 @@ const r1_010Permissions = [
   'inquiries.documents.read',
   'inquiries.documents.download',
 ];
-let pgStarted = false;
-let redisStarted = false;
-let exitCode = 0;
 
 function run(command, args, options = {}) {
   return new Promise((resolve, reject) => {
@@ -157,10 +169,6 @@ function run(command, args, options = {}) {
       }
     });
   });
-}
-
-async function docker(args, capture = false) {
-  return run('docker', args, { capture });
 }
 
 async function waitForPostgres(url) {
@@ -224,16 +232,6 @@ async function waitForRedis(url) {
   throw new Error(
     `Owned Redis test service did not become ready: ${lastError?.message ?? 'timeout'}`,
   );
-}
-
-async function portOf(name, containerPort) {
-  const value = await docker(['port', name, containerPort], true);
-  const match = /:(\d+)\s*$/.exec(value);
-  if (!match)
-    throw new Error(
-      `Docker did not publish ${containerPort} for the owned test service.`,
-    );
-  return Number(match[1]);
 }
 
 async function provisionRuntimeRole(env) {
@@ -411,10 +409,14 @@ async function verifyRuntimeRoleProvisioning(ownerUrl, env) {
 }
 
 async function applyMigration(env) {
-  await run(process.execPath, [prismaCli, 'migrate', 'deploy'], {
-    cwd: apiRoot,
-    env,
-  });
+  await run(
+    process.execPath,
+    [prismaCli, 'migrate', 'deploy', '--config', prismaConfig],
+    {
+      cwd: apiRoot,
+      env,
+    },
+  );
 }
 
 async function verifyMigrationRollback(ownerUrl, migrationSql) {
@@ -865,70 +867,35 @@ async function verifyPopulatedRepeatMigration(ownerUrl, baseEnv) {
   }
 }
 
-async function assertOwnedAndStop(name) {
-  try {
-    const label = await docker(
-      [
-        'inspect',
-        '--format',
-        `{{ index .Config.Labels "com.stdu.owner" }}`,
-        name,
-      ],
-      true,
-    );
-    if (label !== ownerLabel) return;
-    await docker(['stop', '--timeout', '10', name]);
-  } catch {
-    // The container may already have been removed by --rm after an earlier stop.
-  }
-}
-
-try {
-  await docker([
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    pgName,
-    '--label',
-    `com.stdu.owner=${ownerLabel}`,
-    '--tmpfs',
-    '/var/lib/postgresql:rw,noexec,nosuid,size=512m',
-    '-p',
-    '127.0.0.1::5432',
-    '-e',
-    `POSTGRES_PASSWORD=${pgPassword}`,
-    'postgres:18.6-bookworm',
-  ]);
-  pgStarted = true;
-  await docker([
-    'run',
-    '--rm',
-    '-d',
-    '--name',
-    redisName,
-    '--label',
-    `com.stdu.owner=${ownerLabel}`,
-    '--tmpfs',
-    '/data:rw,noexec,nosuid,size=128m',
-    '-p',
-    '127.0.0.1::6379',
-    'redis:8.10.1-alpine3.23',
-    'redis-server',
-    '--save',
-    '',
-    '--appendonly',
-    'no',
-  ]);
-  redisStarted = true;
-
-  const pgPort = await portOf(pgName, '5432/tcp');
-  const redisPort = await portOf(redisName, '6379/tcp');
+async function runWorkload({ ports: [pgPort, redisPort], storage, dir }) {
+  const configs = prepareToolConfigs(
+    dir,
+    repoRoot,
+    require.resolve('prisma/config'),
+  );
+  prismaConfig = configs.prisma;
   const migrationUrl = `${migrationUrlBase}${pgPort}/postgres`;
   const runtimeUrl = `${runtimeUrlBase}${pgPort}/postgres?application_name=stdu-r1-002b-api`;
+  const redisUrl = `redis://127.0.0.1:${redisPort}/0`;
+  // Set synthetic credentials, roots, flags and loopback endpoints before ANY
+  // migration, staff CLI, Nest lifecycle or Vitest child can run.
+  Object.assign(process.env, {
+    APP_ENV: 'development',
+    FILE_STORAGE_ROOT: storage,
+    DATABASE_URL: runtimeUrl,
+    STAFF_DATABASE_URL: runtimeUrl,
+    MIGRATION_DATABASE_URL: migrationUrl,
+    REDIS_URL: redisUrl,
+    SUPPLIER_INGESTION_WORKER_ENABLED: 'false',
+    SUPPLIER_INGESTION_CLEAR_ENABLED: 'false',
+    SUPPLIER_INGESTION_CREATE_ENABLED: 'false',
+    SUPPLIER_INGESTION_RECONCILE_CREATE_ENABLED: 'false',
+    SUPPLIER_INGESTION_RECONCILE_UPDATE_ENABLED: 'false',
+    INQUIRY_PUBLIC_ENABLED: 'false',
+    INQUIRY_UPLOAD_PROFILE: 'MVP_SAFE',
+  });
   await waitForPostgres(migrationUrl);
   await verifyFreshAndRepeatedMigration(migrationUrl);
-  const redisUrl = `redis://127.0.0.1:${redisPort}/0`;
   await waitForRedis(redisUrl);
 
   const testEnv = {
@@ -955,16 +922,36 @@ try {
       'SKIP T-25 loopback browser test: required 127.0.0.1 ports 3000/3001 are occupied; existing processes are left untouched.',
     );
   }
-  await run(
-    process.execPath,
-    [
-      vitestCli,
-      'run',
-      'apps/api/test/r1-002b.runtime.test.ts',
-      ...(process.env.R1_TEST_NAME ? ['-t', process.env.R1_TEST_NAME] : []),
-    ],
-    { env: testEnv },
-  );
+  // The report lives only in the verified, one-time owned resource ledger.
+  // Focused developer runs remain available, but cannot emit a full proof.
+  const reportPath = resolve(dir, 'r1-002b-vitest.json');
+  const focused = Boolean(process.env.R1_TEST_NAME);
+  try {
+    await run(
+      process.execPath,
+      [
+        vitestCli,
+        'run',
+        '--config',
+        configs.vitest,
+        'apps/api/test/r1-002b.runtime.test.ts',
+        ...(focused
+          ? ['-t', process.env.R1_TEST_NAME]
+          : [
+              '--reporter=default',
+              '--reporter=json',
+              '--outputFile.json=' + reportPath,
+            ]),
+      ],
+      { env: testEnv },
+    );
+    if (!focused) {
+      const report = JSON.parse(await readFile(reportPath, 'utf8'));
+      console.log(verifyR1002bCases(report));
+    }
+  } finally {
+    await rm(reportPath, { force: true });
+  }
   const afterTests = new Client({ connectionString: migrationUrl });
   await afterTests.connect();
   const sentinel = await afterTests.query(
@@ -974,15 +961,68 @@ try {
   if (sentinel.rows[0]?.payload !== 'must-survive-migration')
     throw new Error('Runtime tests changed the pre-existing sentinel fixture.');
   console.log('PASS post-runtime sentinel snapshot unchanged.');
+}
+
+try {
+  if (isWorker) {
+    await runWorkload(await workerLease(repoRoot, process.argv[3]));
+  } else {
+    const linux = process.platform === 'linux';
+    if (!linux && process.platform !== 'win32')
+      throw new Error('Verified process custody requires Linux or Windows.');
+    const subreaper = resolve(scriptRoot, 'r1_002b_subreaper.py');
+    const supervisor = linux ? linuxSupervisorPython(subreaper) : null;
+    const python = supervisor?.interpreter;
+    if (supervisor) console.log(supervisor.version);
+    await withOwnedContainers({
+      root: repoRoot,
+      pgPassword,
+      workload: ({ run, signal, quiescent }) => {
+        const workerArgs = [
+          fileURLToPath(import.meta.url),
+          '--owned-workload',
+          run,
+        ];
+        return runBoundedChild(
+          {
+            name: 'R1-002B isolated workload',
+            command: linux ? python : process.execPath,
+            args: linux
+              ? [
+                  '-I',
+                  '-B',
+                  subreaper,
+                  repoRoot,
+                  run,
+                  process.execPath,
+                  ...workerArgs,
+                ]
+              : workerArgs,
+            cwd: repoRoot,
+            env: isolatedEnvironment(process.env, {
+              APP_ENV: 'development',
+              R1_002B_SYNTHETIC_PG_PASSWORD: pgPassword,
+              ...(process.env.R1_TEST_NAME
+                ? { R1_TEST_NAME: process.env.R1_TEST_NAME }
+                : {}),
+            }),
+          },
+          signal,
+          () =>
+            quiescent(
+              linux
+                ? verifiedReceipt(repoRoot, run)
+                : { method: 'WINDOWS_JOB_EMPTY', quiescent: true },
+            ),
+        );
+      },
+    });
+  }
 } catch (error) {
   console.error(
     error instanceof Error
       ? error.message
       : 'R1-002B runtime test orchestration failed.',
   );
-  exitCode = 1;
-} finally {
-  if (redisStarted) await assertOwnedAndStop(redisName);
-  if (pgStarted) await assertOwnedAndStop(pgName);
-  process.exitCode = exitCode;
+  process.exitCode = 1;
 }

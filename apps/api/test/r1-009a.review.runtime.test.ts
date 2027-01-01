@@ -506,9 +506,15 @@ describe.skipIf(!enabled)(
         where: { id: String(offer.revisionId) },
       });
       expect(before.version).toBe(2);
-      expect(before.currentRevision.sourceObservedAt?.toISOString()).toBe(
-        '2026-11-07T00:00:00.000Z',
-      );
+      // Inspect the persisted instant in PostgreSQL, not the driver's Date
+      // projection, which can shift on a non-UTC host. Preserve all six
+      // digits so a sub-millisecond discrepancy also fails this regression.
+      const [stored] = await owner.$queryRaw<{ observed: string | null }[]>`
+        SELECT to_char(source_observed_at AT TIME ZONE 'UTC',
+                       'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS observed
+        FROM supplier_offer_revision WHERE id=${before.currentRevisionId}::uuid
+      `;
+      expect(stored?.observed).toBe('2026-11-07T00:00:00.000000Z');
       expect(before.currentRevision.expiresAt).toEqual(base.expiresAt);
       expect(before.currentRevision.leadTimeText).toBe(base.leadTimeText);
       const second = await runSource(first.sourceId);
@@ -1147,6 +1153,15 @@ describe.skipIf(!enabled)(
         before: 'STALE',
         after: 'STALE',
         retained: true,
+        manualCarry: false,
+      },
+      {
+        days: '1',
+        proposedCost: null,
+        before: 'STALE',
+        after: 'STALE',
+        retained: true,
+        manualCarry: true,
       },
       {
         days: '30',
@@ -1154,6 +1169,7 @@ describe.skipIf(!enabled)(
         before: 'CURRENT',
         after: 'CURRENT',
         retained: true,
+        manualCarry: false,
       },
       {
         days: '',
@@ -1161,6 +1177,7 @@ describe.skipIf(!enabled)(
         before: 'UNKNOWN',
         after: 'UNKNOWN',
         retained: false,
+        manualCarry: false,
       },
       {
         days: '1',
@@ -1168,10 +1185,11 @@ describe.skipIf(!enabled)(
         before: 'STALE',
         after: 'CURRENT',
         retained: false,
+        manualCarry: false,
       },
     ])(
-      'REV-13: legacy APPLY keeps the undated price deadline only for carried money ($days, $proposedCost)',
-      async ({ days, proposedCost, before, after, retained }) => {
+      'REV-13: legacy APPLY keeps the undated price deadline only for carried money ($days, $proposedCost, $manualCarry)',
+      async ({ days, proposedCost, before, after, retained, manualCarry }) => {
         vi.stubEnv('SUPPLIER_OFFER_FRESHNESS_DAYS', days);
         try {
           const fixture = await stage();
@@ -1212,6 +1230,48 @@ describe.skipIf(!enabled)(
             return data(result).freshness;
           };
           expect(await status()).toBe(before);
+          let applyBase: { id: string; revisionId: string; version: number } = {
+            id,
+            revisionId,
+            version: 1,
+          };
+          if (manualCarry) {
+            const manual = await full.write(
+              'PATCH',
+              `/v1/staff/supplier-offers/${id}`,
+              {
+                expectedVersion: 1,
+                brandId: null,
+                supplierPartNumber: item.supplier_part_number,
+                sourceBrandText: item.source_brand_text,
+                manufacturerName: item.manufacturer_name,
+                originalPartNumber: item.original_part_number,
+                modification: item.modification,
+                modificationEvidence: 'SPECIFIED',
+                purchaseCost: '1000',
+                currency: 'RUB',
+                availabilityText: 'TEST manual availability',
+                sourceObservedAt: null,
+                expiresAt: null,
+              },
+            );
+            expect(manual.status, JSON.stringify(manual.body)).toBe(200);
+            expect(await status()).toBe(before);
+            applyBase = {
+              id,
+              revisionId: String(data(manual).revisionId),
+              version: 2,
+            };
+            const intermediate =
+              await owner.supplierOfferRevision.findUniqueOrThrow({
+                where: { id: applyBase.revisionId },
+              });
+            expect(intermediate).toMatchObject({
+              sourceObservedAt: null,
+              expiresAt: null,
+              availabilityText: 'TEST manual availability',
+            });
+          }
           const { rowId, decision } = await captureFixtureRow(fixture, {
             source_observed_at: null,
             purchase_cost: proposedCost,
@@ -1225,7 +1285,7 @@ describe.skipIf(!enabled)(
           const result = await full.write(
             'POST',
             `${BASE}/rows/${rowId}/apply`,
-            applyInput({ id, revisionId, version: 1 }, decision),
+            applyInput(applyBase, decision),
           );
           expect(result.status, JSON.stringify(result.body)).toBe(200);
           expect(await status()).toBe(after);
@@ -1246,7 +1306,7 @@ describe.skipIf(!enabled)(
             cur.purchase_cost::text AS "purchaseCost",cur.availability_text AS availability,
             cur.source_observed_at IS NULL AS undated
           FROM supplier_offer_revision old JOIN supplier_offer_revision cur
-            ON cur.offer_id=old.offer_id AND cur.revision_no=2
+            ON cur.offer_id=old.offer_id AND cur.revision_no=${manualCarry ? 3 : 2}
           WHERE old.id=${revisionId}::uuid
         `;
           expect(proof).toMatchObject({
@@ -1262,6 +1322,105 @@ describe.skipIf(!enabled)(
         }
       },
     );
+
+    // R1-007 accepts 64-character canonical decimals. An existing manual
+    // price can be outside decimal.js's ordinary display range even when
+    // the incoming TEST row contains no money at all.
+    it.each(['0.0000001', '1000000000000000000000'])(
+      'SRC-06: an availability-only APPLY preserves the exact stored price %s',
+      async (cost) => {
+        const fixture = await stage();
+        const offer = await createOffer({ purchaseCost: cost });
+        const { rowId, decision } = await captureFixtureRow(fixture, {
+          purchase_cost: null,
+          currency: null,
+          source_vat_text: null,
+          availability_text: 'TEST availability only',
+          lead_time_text: null,
+          source_observed_at: null,
+          source_url: null,
+        });
+        const head = await preview(rowId, String(offer.id));
+        expect(head).toMatchObject({
+          eligible: true,
+          fields: expect.arrayContaining([
+            {
+              field: 'purchaseCost',
+              current: cost,
+              proposed: null,
+              state: 'MISSING',
+            },
+          ]),
+        });
+        const command = applyInput(offer, decision);
+        const key = randomUUID();
+        for (let attempt = 0; attempt < 2; attempt++) {
+          const result = await full.write(
+            'POST',
+            `${BASE}/rows/${rowId}/apply`,
+            command,
+            key,
+          );
+          expect(result.status, JSON.stringify(result.body)).toBe(200);
+        }
+        const history = await owner.$queryRaw<
+          { cost: string; currency: string; availability: string }[]
+        >`
+          SELECT trim_scale(purchase_cost)::text AS cost, currency, availability_text AS availability
+          FROM supplier_offer_revision WHERE offer_id=${String(offer.id)}::uuid ORDER BY revision_no
+        `;
+        expect(history).toEqual([
+          { cost, currency: 'RUB', availability: 'TEST previous availability' },
+          { cost, currency: 'RUB', availability: 'TEST availability only' },
+        ]);
+        expect(
+          await owner.ingestionApplication.count({ where: { rowId } }),
+        ).toBe(1);
+      },
+    );
+
+    it('SRC-06: comparing unchanged large canonical cost must not create a duplicate revision', async () => {
+      // A 22-digit integer is allowed by BOTH the source and offer profiles.
+      const cost = '1000000000000000000000';
+      const fixture = await stage();
+      const offer = await createOffer({ purchaseCost: cost });
+      const { rowId, decision } = await captureFixtureRow(fixture, {
+        purchase_cost: cost,
+        currency: 'RUB',
+        source_vat_text: null,
+        availability_text: null,
+        lead_time_text: null,
+        source_observed_at: null,
+        source_url: null,
+      });
+      const head = await preview(rowId, String(offer.id));
+      expect(head).toMatchObject({
+        eligible: false,
+        blockedReason: 'NO_CHANGED_FIELDS',
+        fields: expect.arrayContaining([
+          {
+            field: 'purchaseCost',
+            current: cost,
+            proposed: cost,
+            state: 'UNCHANGED',
+          },
+        ]),
+      });
+      const result = await full.write(
+        'POST',
+        `${BASE}/rows/${rowId}/apply`,
+        applyInput(offer, decision),
+      );
+      expect(result.status).toBe(409);
+      expect(
+        await owner.supplierOfferRevision.count({
+          where: { offerId: String(offer.id) },
+        }),
+      ).toBe(1);
+      expect(await owner.ingestionApplication.count({ where: { rowId } })).toBe(
+        0,
+      );
+    });
 
     it('REV-10: revoking offer write permission denies replay of an already committed application', async () => {
       const { rows } = await stage();
@@ -1353,20 +1512,52 @@ describe.skipIf(!enabled)(
       ).toBe(0);
     });
 
-    it('REV-11: real browser review reaches the same API and PostgreSQL staging on desktop and mobile', async () => {
-      const { rows, runId } = await stage();
+    it('REV-11: one browser-started TEST run reaches individual ACCEPT, APPLY and sibling REJECT', async () => {
       const offer = await createOffer();
+      const offerId = String(offer.id);
+      const baseRevisionId = String(offer.revisionId);
+      const originalRevision =
+        await owner.supplierOfferRevision.findUniqueOrThrow({
+          where: { id: baseRevisionId },
+        });
+      const catalog = async () => {
+        const response = await new Agent().request(
+          'GET',
+          '/v1/public/catalog/products',
+        );
+        expect(response.status).toBe(200);
+        expect(Array.isArray(response.body.data)).toBe(true);
+        const total = (response.body.meta as Json).total;
+        expect(total).toBeTypeOf('number');
+        const heads = await owner.catalogProduct.findMany({
+          orderBy: { id: 'asc' },
+          select: {
+            id: true,
+            version: true,
+            publicationState: true,
+            publishedRevisionId: true,
+          },
+        });
+        return { data: response.body.data, total, heads };
+      };
+      const catalogBefore = await catalog();
+      const trace = {
+        sourceId: '',
+        runId: '',
+        rowId: '',
+        siblingId: '',
+        sourceHash: '',
+        decisionId: '',
+        revisionId: '',
+      };
       const offerCount = await owner.supplierOffer.count();
       const offerRevisionCount = await owner.supplierOfferRevision.count();
-      let sourceJourneyCompleted = false;
       const { reviewUiAcceptance } =
         await import('../../../scripts/r1-009a-ui-acceptance.mjs');
       await reviewUiAcceptance({
         api,
         cookies: [...full.cookies],
-        runId,
-        rowId: rows[0]!.id,
-        offerId: String(offer.id),
+        offerId,
         sourceJourney: {
           supplierId,
           saved: async (
@@ -1467,21 +1658,111 @@ describe.skipIf(!enabled)(
             expect(await owner.supplierOfferRevision.count()).toBe(
               offerRevisionCount,
             );
-            sourceJourneyCompleted = true;
+            expect(await catalog()).toEqual(catalogBefore);
+            trace.sourceId = sourceId;
+            trace.runId = requestedRunId;
+            trace.rowId = staged[0]!.id;
+            trace.siblingId = staged[1]!.id;
+            trace.sourceHash = staged[0]!.sourceHash;
             return staged.map((row) => row.id);
+          },
+          accepted: async (rowId) => {
+            expect(rowId).toBe(trace.rowId);
+            const decision = await owner.ingestionDecision.findUniqueOrThrow({
+              where: { rowId },
+            });
+            expect(decision).toMatchObject({
+              decision: 'ACCEPT',
+              actorId: full.userId,
+            });
+            trace.decisionId = decision.id;
+            expect(
+              await owner.ingestionApplication.count({
+                where: { runId: trace.runId },
+              }),
+            ).toBe(0);
+            expect(
+              await owner.supplierOfferRevision.count({ where: { offerId } }),
+            ).toBe(1);
+            expect(await catalog()).toEqual(catalogBefore);
+          },
+          applied: async (rowId, siblingId) => {
+            expect([rowId, siblingId]).toEqual([trace.rowId, trace.siblingId]);
+            const receipt = await owner.ingestionApplication.findUniqueOrThrow({
+              where: { rowId },
+            });
+            expect(receipt).toMatchObject({
+              sourceId: trace.sourceId,
+              runId: trace.runId,
+              rowId,
+              sourceHash: trace.sourceHash,
+              decisionId: trace.decisionId,
+              actorId: full.userId,
+              offerId,
+              baseRevisionId,
+              operation: 'UPDATE',
+            });
+            const result = await owner.supplierOffer.findUniqueOrThrow({
+              where: { id: offerId },
+              include: { currentRevision: true },
+            });
+            expect(result.version).toBe(2);
+            expect(result.currentRevisionId).toBe(receipt.revisionId);
+            expect(result.currentRevision.purchaseCost?.toString()).toBe(
+              '1250',
+            );
+            expect(result.currentRevision.currency).toBe('RUB');
+            trace.revisionId = receipt.revisionId;
+            const sibling = await owner.ingestionRow.findUniqueOrThrow({
+              where: { id: siblingId },
+              include: { decisions: true, application: true },
+            });
+            expect(sibling).toMatchObject({
+              runId: trace.runId,
+              reviewState: 'PENDING',
+              decisions: [],
+              application: null,
+            });
+            expect(await catalog()).toEqual(catalogBefore);
           },
         },
       });
-      expect(sourceJourneyCompleted).toBe(true);
-      const applied = await owner.ingestionApplication.findUniqueOrThrow({
-        where: { rowId: rows[0]!.id },
+      const rejected = await owner.ingestionRow.findUniqueOrThrow({
+        where: { id: trace.siblingId },
+        include: { decisions: true, application: true },
       });
-      expect(applied.offerId).toBe(offer.id);
+      expect(rejected).toMatchObject({
+        runId: trace.runId,
+        reviewState: 'REJECTED',
+        decisions: [
+          { rowId: trace.siblingId, decision: 'REJECT', actorId: full.userId },
+        ],
+        application: null,
+      });
       expect(
-        await owner.supplierOfferRevision.count({
-          where: { offerId: String(offer.id) },
+        await owner.ingestionApplication.count({
+          where: { runId: trace.runId },
         }),
-      ).toBe(2);
+      ).toBe(1);
+      expect(await owner.supplierOffer.count()).toBe(offerCount);
+      expect(await owner.supplierOfferRevision.count()).toBe(
+        offerRevisionCount + 1,
+      );
+      expect(
+        await owner.supplierOfferRevision.findUniqueOrThrow({
+          where: { id: baseRevisionId },
+        }),
+      ).toEqual(originalRevision);
+      expect(
+        await owner.supplierOffer.findUniqueOrThrow({ where: { id: offerId } }),
+      ).toMatchObject({
+        version: 2,
+        currentRevisionId: trace.revisionId,
+      });
+      expect(await catalog()).toEqual(catalogBefore);
+      console.log(
+        'PASS M3-E2E-04: same browser-started TEST run → individual ACCEPT → explicit APPLY → separate sibling REJECT; one offer revision, unchanged public catalog',
+      );
     }, 120000);
   },
 );

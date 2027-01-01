@@ -11,6 +11,7 @@
   "scripts": {
     "env:init": "node scripts/env-init.mjs",
     "toolchain:check": "node scripts/tasks.mjs toolchain",
+    "foundation:check": "node scripts/foundation-check.mjs",
     "infra:up": "node scripts/ops.mjs infra-up",
     "infra:stop": "node scripts/ops.mjs infra-stop",
     "dev": "node scripts/ops.mjs dev",
@@ -58,7 +59,7 @@
     "catalog:route:check": "node scripts/catalog-route-check.mjs",
     "catalog:runtime:check": "pnpm --filter @stdu/api exec node scripts/run-r1-004b-migration-check.mjs",
     "client:generate": "node scripts/contracts.mjs generate-client",
-    "specification:contract:check": "node scripts/specification-contract-check.mjs",
+    "specification:contract:check": "node scripts/specification-contract-check.mjs && node scripts/pdf-extraction-contract-check.mjs && node scripts/pdf-technical-contract-check.mjs",
     "inquiry:openapi:export": "node scripts/inquiry-openapi-export.mjs",
     "inquiry:contract:check": "pnpm inquiry:openapi:export && node scripts/validate-openapi.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json && node scripts/inquiry-openapi-contract.mjs docs/contracts/R1-010-inquiries.openapi.json .local/contracts/generated-inquiry.openapi.json",
     "r1-010d:contract:check": "node docs/contracts/check-R1-010D.mjs",
@@ -79,8 +80,7 @@
     "@apidevtools/swagger-parser": "13.1.0",
     "@eslint/js": "10.0.1",
     "@types/node": "24.10.1",
-    "concurrently": "10.0.6",
-    "eslint": "10.13.0",
+    "eslint": "10.15.0",
     "globals": "17.13.0",
     "openapi-typescript": "7.13.0",
     "playwright": "1.64.1",
@@ -88,7 +88,7 @@
     "selfsigned": "5.5.0",
     "tsx": "4.23.15",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.72.0",
+    "typescript-eslint": "8.73.0",
     "vitest": "5.0.5"
   }
 }

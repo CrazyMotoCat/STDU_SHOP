@@ -74,19 +74,58 @@ export async function readOfferContext(tx: Tx): Promise<OfferReadContext> {
   return { asOf: nativeOfferUtcText(rows[0]!.asOf), freshnessDays };
 }
 
-// Alias r is shared by the existing offer membership query and the immutable
-// revision projection. Age is elapsed time, preserving the existing fixed
-// days * 86,400-second window rather than a session-local calendar date.
-export function offerFreshnessSql(context: OfferReadContext): Prisma.Sql {
+// M3-PRICE-BASIS-1: use the first actually present revision of the final
+// contiguous exact monetary pair. An earlier equal pair before a price/currency
+// change or a removal is not the basis. Restrict both index traversals to the
+// same offer and selected revision; historical gaps do not imply a missing key.
+// A missing price retains the existing offer-level reference, not a new monetary
+// state. Never change raw source/expiry/recorded timestamps or observedAt order.
+export function priceBasisReferenceSql(): Prisma.Sql {
+  return PrismaRuntime.sql`CASE WHEN r.purchase_cost IS NULL
+    THEN COALESCE(r.source_observed_at,r.recorded_at)
+    ELSE (
+      SELECT COALESCE(basis.source_observed_at,basis.recorded_at)
+      FROM supplier_offer_revision basis
+      WHERE basis.offer_id = r.offer_id AND basis.revision_no <= r.revision_no
+        AND basis.revision_no > COALESCE((
+          SELECT prior.revision_no FROM supplier_offer_revision prior
+          WHERE prior.offer_id = r.offer_id AND prior.revision_no < r.revision_no
+            AND (prior.purchase_cost IS DISTINCT FROM r.purchase_cost
+              OR prior.currency COLLATE "C" IS DISTINCT FROM r.currency COLLATE "C")
+          ORDER BY prior.revision_no DESC LIMIT 1
+        ),0)
+      ORDER BY basis.revision_no ASC LIMIT 1
+    ) END`;
+}
+
+// A single authorized request clock, the explicit expiry, and elapsed
+// 24-hour days at PostgreSQL precision. A missing/unrepresentable historical
+// reference cannot imply current validity. Keep the same predicate for actual
+// membership filtering and the page/detail projection.
+export function offerFreshnessAtReferenceSql(
+  context: OfferReadContext,
+  reference: Prisma.Sql,
+): Prisma.Sql {
   return PrismaRuntime.sql`CASE
     WHEN r.expires_at IS NOT NULL AND r.expires_at <= ${context.asOf}::timestamptz THEN 'STALE'
     WHEN r.expires_at IS NOT NULL THEN 'CURRENT'
     WHEN ${context.freshnessDays}::integer IS NULL THEN 'UNKNOWN'
-    WHEN COALESCE(r.source_observed_at,r.recorded_at) + make_interval(hours => ${context.freshnessDays}::integer * 24) <= ${context.asOf}::timestamptz THEN 'STALE'
-    ELSE 'CURRENT' END`;
+    ELSE (
+      SELECT CASE
+        WHEN ref_at IS NULL OR NOT isfinite(ref_at) THEN 'UNKNOWN'
+        WHEN ref_at < TIMESTAMPTZ '0001-01-01 00:00:00+00'
+          OR ref_at >= TIMESTAMPTZ '10000-01-01 00:00:00+00' THEN 'UNKNOWN'
+        WHEN ref_at + make_interval(hours => ${context.freshnessDays}::integer * 24) <= ${context.asOf}::timestamptz THEN 'STALE'
+        ELSE 'CURRENT' END
+      FROM (SELECT ${reference} AS ref_at OFFSET 0) price_basis
+    ) END`;
 }
 
-function utcText(column: Prisma.Sql): Prisma.Sql {
+export function offerFreshnessSql(context: OfferReadContext): Prisma.Sql {
+  return offerFreshnessAtReferenceSql(context, priceBasisReferenceSql());
+}
+
+export function utcText(column: Prisma.Sql): Prisma.Sql {
   return PrismaRuntime.sql`CASE
     WHEN ${column} IS NULL THEN NULL
     WHEN NOT isfinite(${column}) THEN 'INVALID'

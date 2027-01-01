@@ -1,15 +1,19 @@
 'use client';
 import { useSyncExternalStore } from 'react';
-import { comparisonHref, limit, validItems } from './comparison';
+import {
+  comparisonHref,
+  comparisonStorageKey,
+  limit,
+  validItems,
+} from './comparison';
 import styles from './compare.module.css';
 
-const storageKey = 'stdu.catalog.comparison.v1';
 const change = 'stdu:comparison';
 let fallback: string | undefined;
 function read() {
   if (fallback !== undefined) return fallback;
   try {
-    return sessionStorage.getItem(storageKey) ?? '';
+    return sessionStorage.getItem(comparisonStorageKey) ?? '';
   } catch {
     return '';
   }
@@ -17,7 +21,7 @@ function read() {
 function save(items: string[]) {
   const value = items.join(',');
   try {
-    sessionStorage.setItem(storageKey, value);
+    sessionStorage.setItem(comparisonStorageKey, value);
     fallback = undefined;
   } catch {
     fallback = value;
@@ -75,6 +79,12 @@ export function CompareButton({
   );
 }
 
+// A native anchor can navigate before React attaches its click handler. A
+// JS-enabled visitor must not lose the tab's selection write in that gap.
+const noHydrationEvents = () => () => {};
+const hydratedSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function RemoveItem({
   slug,
   items,
@@ -86,11 +96,18 @@ export function RemoveItem({
   suffix: string;
   backHref: string;
 }) {
+  const ready = useSyncExternalStore(
+    noHydrationEvents,
+    hydratedSnapshot,
+    serverSnapshot,
+  );
   const rest = items.filter((s) => s !== slug);
+  const href = rest.length ? comparisonHref(rest, suffix) : backHref;
   return (
     <a
       className={styles.remove}
-      href={rest.length ? comparisonHref(rest, suffix) : backHref}
+      data-stdu-early-compare-remove={ready ? undefined : ''}
+      href={href}
       onClick={(event) => {
         if (
           !event.ctrlKey &&

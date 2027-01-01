@@ -7,6 +7,10 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import { Client } from 'pg';
+import { Redis } from 'ioredis';
+import { m23CleanEnv, m23CleanDirectEnv } from './m23-acceptance-stand.mjs';
+import { m23Markers, markTtlSeconds } from './m23-runtime-ownership.mjs';
+import { requireM23RuntimeReceipt } from './m23-runtime-receipt.mjs';
 import { runCreateMigrationProof } from './r1-009b-migration-proof.mjs';
 import { withProcesses } from '../../../scripts/process-lifecycle.mjs';
 
@@ -29,7 +33,9 @@ const pgPassword = randomBytes(32).toString('base64url');
 const runtimePassword = randomBytes(32).toString('base64url');
 const redisPassword = randomBytes(32).toString('base64url');
 const create = process.argv.includes('--create');
+const crossOnly = process.argv.includes('--cross-only');
 const review =
+  crossOnly ||
   process.argv.includes('--review') ||
   process.env.R1_009A_TEST_ENABLED === 'true';
 const portEnv = {};
@@ -192,6 +198,8 @@ async function cleanupCompose(env) {
 }
 
 async function main() {
+  if (crossOnly && create)
+    throw new Error('Choose a single M23 or create profile.');
   const pgPort = await reservePort();
   const redisPort = await reservePort();
   const pythonPort = await reservePort();
@@ -315,7 +323,15 @@ async function main() {
           'warning',
         ],
         cwd: resolve(repoRoot, 'services/ingestion'),
-        env: testEnv,
+        // Both normal review and cross-only enter this launcher. Python needs
+        // only its TEST credential, never database/Redis credentials. A missing
+        // API_INTERNAL_URL makes /health/ready fail before any outgoing call.
+        env: review
+          ? m23CleanEnv({
+              APP_ENV: testEnv.APP_ENV,
+              SUPPLIER_INGESTION_TOKEN: ingestionToken,
+            })
+          : testEnv,
         capture: true,
       },
     ],
@@ -337,27 +353,132 @@ async function main() {
       }
       if (!ready)
         throw new Error('Owned Python extraction service did not start.');
-      console.log(
-        await run(
+      const suites = crossOnly
+        ? ['m23-cross-track.runtime.test.ts']
+        : create
+          ? ['r1-009b.create.runtime.test.ts']
+          : review
+            ? [
+                'r1-009a.review.runtime.test.ts',
+                'm23-cross-track.runtime.test.ts',
+              ]
+            : ['r1-008b.ingestion.runtime.test.ts'];
+      // Sequential processes: the original review suite independently asserts
+      // that none of its source decisions modified any catalog product/match.
+      for (const suite of suites) {
+        let suiteEnv = {
+          ...testEnv,
+          M23_TEST_ENABLED: 'false',
+          M23_TEST_RUN_PROOF: '',
+        };
+        if (suite === 'm23-cross-track.runtime.test.ts') {
+          // Only after this invocation created its fresh Compose project, DB
+          // schema and services. Never adopt an ambient marker or an old lab.
+          const nonce = randomBytes(32).toString('hex');
+          const mark = m23Markers(nonce);
+          const markerDb = new Client({ connectionString: ownerUrl });
+          try {
+            await markerDb.connect();
+            const marker = await markerDb.query(
+              "SELECT value FROM r1_008b_runtime_sentinel.marker WHERE key='preserved'",
+            );
+            if (marker.rows[0]?.value !== 'disposable test database only')
+              throw new Error('Missing owned PostgreSQL sentinel.');
+            // Fixed DB name, value generated solely from 32 random bytes.
+            const escaped = await markerDb.query(
+              "SELECT format('COMMENT ON DATABASE %I IS %L',current_database(),$1::text) AS statement",
+              [mark.database],
+            );
+            await markerDb.query(escaped.rows[0].statement);
+          } finally {
+            await markerDb.end();
+          }
+          const markerRedis = new Redis(redisUrl, {
+            lazyConnect: true,
+            connectTimeout: 3000,
+            commandTimeout: 3000,
+            retryStrategy: () => null,
+            maxRetriesPerRequest: 0,
+          });
+          markerRedis.on('error', () => {});
+          try {
+            await markerRedis.connect();
+            if (
+              (await markerRedis.set(
+                mark.redisKey,
+                mark.redisValue,
+                'EX',
+                markTtlSeconds,
+                'NX',
+              )) !== 'OK'
+            )
+              throw new Error('Could not establish fresh owned Redis marker.');
+          } finally {
+            markerRedis.disconnect();
+          }
+          // Pass the new profile only its generated credentials/URLs. Never
+          // import a user's connector keys, DATABASE_URL fallback or unrelated
+          // opt-in workers from the host environment.
+          const generatedFields = [
+            'MIGRATION_DATABASE_URL',
+            'STAFF_DATABASE_URL',
+            'REDIS_URL',
+            'APP_ENV',
+            'HOST',
+            'PORT',
+            'COOKIE_PROFILE',
+            'STAFF_ORIGINS',
+            'PUBLIC_WEB_ORIGIN',
+            'R1_009A_WEB_ORIGIN',
+            'TRUSTED_PROXY_ADDRESS',
+            'SUPPLIER_OFFER_FRESHNESS_DAYS',
+            'SESSION_HMAC_KEY',
+            'RATE_LIMIT_KEY',
+            'SUPPLIER_INGESTION_TOKEN',
+            'SUPPLIER_INGESTION_URL',
+            'SUPPLIER_INGESTION_WORKER_ENABLED',
+            'R1_008B_TEST_ENABLED',
+            'R1_009A_TEST_ENABLED',
+            'R1_008B_TEST_PG_PORT',
+            'R1_008B_TEST_REDIS_PORT',
+            'SUPPLIER_INGESTION_CREATE_ENABLED',
+            'SUPPLIER_INGESTION_CLEAR_ENABLED',
+            'SUPPLIER_INGESTION_RECONCILE_UPDATE_ENABLED',
+            'SUPPLIER_INGESTION_RECONCILE_CREATE_ENABLED',
+          ];
+          suiteEnv = {
+            ...m23CleanDirectEnv(),
+            ...Object.fromEntries(generatedFields.map((k) => [k, testEnv[k]])),
+            ...(process.env.PLAYWRIGHT_BROWSERS_PATH
+              ? {
+                  PLAYWRIGHT_BROWSERS_PATH:
+                    process.env.PLAYWRIGHT_BROWSERS_PATH,
+                }
+              : {}),
+            M23_TEST_ENABLED: 'true',
+            M23_TEST_RUN_PROOF: nonce,
+          };
+        }
+        const output = await run(
           process.execPath,
-          [
-            vitestCli,
-            'run',
-            '--silent=false',
-            create
-              ? 'apps/api/test/r1-009b.create.runtime.test.ts'
-              : review
-                ? 'apps/api/test/r1-009a.review.runtime.test.ts'
-                : 'apps/api/test/r1-008b.ingestion.runtime.test.ts',
-          ],
+          [vitestCli, 'run', '--silent=false', 'apps/api/test/' + suite],
           {
             cwd: repoRoot,
             includeStderr: true,
-            env: testEnv,
+            env: suiteEnv,
             timeoutMs: 300_000,
           },
-        ),
-      );
+        );
+        if (suite === 'm23-cross-track.runtime.test.ts') {
+          const checkoutSha = await run('git', [
+            'rev-parse',
+            '--verify',
+            'HEAD',
+          ]);
+          requireM23RuntimeReceipt(output, checkoutSha);
+        }
+        console.log(output);
+      }
     },
   );
 

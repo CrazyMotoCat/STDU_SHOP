@@ -113,10 +113,15 @@ services:
     build:
       context: .
       dockerfile: apps/web/Dockerfile
+      args:
+        STDU_WEB_COOKIE_PROFILE: ${COOKIE_PROFILE:?Set the web/API cookie profile}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://127.0.0.1:3001}
     init: true
     restart: unless-stopped
     environment:
       API_INTERNAL_URL: http://api:3001
+      COOKIE_PROFILE: ${COOKIE_PROFILE:?Set the web/API cookie profile}
+      NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://127.0.0.1:3001}
     ports: ['127.0.0.1:3000:3000']
     networks: [backend]
     mem_limit: 512m

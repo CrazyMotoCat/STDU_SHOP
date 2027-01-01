@@ -11,6 +11,8 @@ import {
 } from './inquiries.controller.js';
 import { InquiriesService } from './inquiries.service.js';
 import { InquiryScanStreamServer } from './scan-stream.server.js';
+import { PdfPositiveScanStreamServer } from './pdf-positive-scan-stream.server.js';
+import { PdfSpecificationProcessingBroker } from '../specification-admission/pdf-processing-broker.js';
 
 @Module({
   imports: [IdentityModule],
@@ -23,14 +25,17 @@ import { InquiryScanStreamServer } from './scan-stream.server.js';
     InquiriesService,
     PrivateFileStorage,
     InquiryScanStreamServer,
+    PdfPositiveScanStreamServer,
     SpecificationAdmissionService,
     SpecificationProcessingBroker,
+    PdfSpecificationProcessingBroker,
     SpecificationPersistenceService,
   ],
   exports: [
     InquiriesService,
     SpecificationAdmissionService,
     SpecificationProcessingBroker,
+    PdfSpecificationProcessingBroker,
     SpecificationPersistenceService,
   ],
 })

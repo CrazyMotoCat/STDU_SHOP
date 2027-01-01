@@ -48,9 +48,12 @@ services:
   m46-init:
     <<: *service
     image: ${M46_BUILD_IMAGE:?}
-    command: [node, /repo/scripts/m46-init.mjs]
+    command: [node, /repo/scripts/m46-final-init.mjs]
     networks: [m46-db]
     environment:
+      <<: *isolated
+      M46_HANDOFF_ISOLATED: v1
+      M46_FINAL_ISOLATED: v1
       HOME: /tmp
       XDG_CACHE_HOME: /tmp/cache
       MIGRATION_DATABASE_URL: postgresql://postgres:${M46_PG_PASSWORD:?}@m46-postgres/stdu_m46_isolated
@@ -60,6 +63,9 @@ services:
       M46_PROCESSOR_PASSWORD: ${M46_PROCESSOR_PASSWORD:?}
       M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
     volumes:
+      - ${M46_REPO_ROOT:?}/scripts/m46-final-init.mjs:/repo/scripts/m46-final-init.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-public-fixture.mjs:/repo/scripts/m46-public-fixture.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-handoff-init.mjs:/repo/scripts/m46-handoff-init.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-init.mjs:/repo/scripts/m46-init.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/repo/scripts/m46-synthetic.mjs:ro
   m46-db-proof:
@@ -79,11 +85,13 @@ services:
       m46-stream: { aliases: [m46-api-stream] }
       m46-cache: {}
       m46-parse: {}
+      m46-web: { aliases: [m46-api-web] }
     tmpfs:
       - /tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777
       - /data/files:rw,noexec,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700
     environment:
       <<: *isolated
+      M46_HANDOFF_ISOLATED: v1
       COOKIE_PROFILE: loopback
       HOST: 127.0.0.1
       PORT: '3001'
@@ -101,7 +109,25 @@ services:
       FILE_STORAGE_ROOT: /data/files
     volumes:
       - ${M46_REPO_ROOT:?}/scripts/m46-api-check.mjs:/app/m46-api-check.mjs:ro
+      - ${M46_REPO_ROOT:?}/scripts/m46-restore-storage.mjs:/app/m46-restore-storage.mjs:ro
       - ${M46_REPO_ROOT:?}/scripts/m46-synthetic.mjs:/app/m46-synthetic.mjs:ro
+      # Dedicated browser relay only; never mounted into any other worker.
+      - ${M46_REPO_ROOT:?}/scripts/m46-browser-relay.mjs:/app/m46-browser-relay.mjs:ro
+  m46-browser:
+    <<: *service
+    image: ${M46_BROWSER_IMAGE:?}
+    user: '1000:1000'
+    environment:
+      M46_ENGINEER_PASSWORD: ${M46_ENGINEER_PASSWORD:?}
+    networks: [m46-web]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=512m,mode=1777
+      - /repo/apps/web/.next/standalone/apps/web/.next/cache:rw,noexec,nosuid,nodev,size=64m,uid=1000,gid=1000
+      - /m46-dev:rw,noexec,nosuid,nodev,size=384m,uid=1000,gid=1000,mode=0700
+    shm_size: 1g
+    mem_limit: 3g
+    cpus: 2.0
+    pids_limit: 192
   m46-parser:
     <<: *service
     image: ${M46_PARSER_IMAGE:?}
@@ -166,3 +192,4 @@ networks:
   m46-stream: { internal: true, labels: *labels }
   m46-cache: { internal: true, labels: *labels }
   m46-parse: { internal: true, labels: *labels }
+  m46-web: { internal: true, labels: *labels }

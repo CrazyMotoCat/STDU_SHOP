@@ -28,7 +28,7 @@ Invoke-RestMethod http://127.0.0.1:3001/health/ready
 pnpm compose:stop
 ```
 
-На новой базе сначала требуется подготовить схему и роль приложения; обычный Compose не выполняет миграции автоматически. См. [памятку локальной эксплуатации](docs/operations/R1_LOCAL_OPERATIONS.md).
+На новой базе сначала требуется подготовить роль и схему: используйте [порядок первого запуска](docs/operations/R1_LOCAL_OPERATIONS.md#первый-запуск-собственной-пустой-базы) до `compose:up`. Обычный Compose не выполняет миграции автоматически.
 
 `compose:up` собирает образы, запускает контейнеры в фоне и ждёт readiness. Web: <http://127.0.0.1:3000>; API: <http://127.0.0.1:3001>. PostgreSQL, Redis и ingestion не публикуют порты на хост. Остановка сохраняет тома и данные.
 
@@ -51,7 +51,7 @@ pnpm build
 pnpm smoke:host
 ```
 
-Host smoke требует предварительной сборки `pnpm build` и запускает Next/Nest без watcher, а Python — из locked venv без reload; `pnpm dev` сохраняет hot reload. Smoke управляет только созданными им группами/Windows Job Objects: мягкий сигнал, до 5 секунд ожидания, затем принудительная остановка в пределах ещё 3 секунд и проверка завершения. В headless Windows console-сигнал может быть недоступен; эскалация явно отражается в журнале. Ошибка остановки даёт ненулевой exit, итоговый PASS появляется только после cleanup и освобождения портов. Docker-зависимости восстанавливаются и остаются запущенными; тома сохраняются. Режимы используют один локальный Compose project `stdu-shop-r1-001`; одновременно запускать приложения двух режимов нельзя.
+Host smoke требует предварительной сборки `pnpm build` и запускает Next/Nest без watcher, а Python — из locked venv без reload; `pnpm dev` сохраняет hot reload. Smoke управляет только созданными им группами/Windows Job Objects: мягкий сигнал, до 5 секунд ожидания, затем принудительная остановка в пределах ещё 3 секунд и проверка завершения. В headless Windows console-сигнал может быть недоступен; эскалация явно отражается в журнале. Ошибка остановки даёт ненулевой exit, итоговый PASS появляется только после cleanup и освобождения портов. Smoke использует отдельный случайный Compose project с tmpfs. Docker-контейнеры и сеть удаляются по подтверждённым ID, журнал сохраняется в `.local/smoke/`. Обычные режимы разработки используют проект `stdu-shop-r1-001`.
 
 ## Проверки
 
@@ -65,7 +65,9 @@ pnpm db:validate
 pnpm smoke
 ```
 
-Корневые lint/format/typecheck/test/build проверяют TypeScript **и** Python. `test` выполняет Vitest и pytest; `build` — компиляцию NestJS, production-сборку Next.js и Python wheel/sdist. `smoke` запускает отдельный тестовый Compose-проект с tmpfs, проверяет настоящие `SELECT 1`/`PING`, по очереди приостанавливает и возобновляет собственные PostgreSQL и Redis, проверяет readiness 503 при сохранении liveness 200 и в finally останавливает свой проект. Запускайте его на собственном локальном тестовом окружении со свободными портами, отдельно от обычного стенда. Это не восстановление резервной копии.
+Единая проверка: `pnpm foundation:check --quick` или `pnpm foundation:check --full` с Docker и свободными портами. Объём и ограничения описаны в [памятке](docs/operations/R1_LOCAL_OPERATIONS.md#единая-проверка-фундамента).
+
+Корневые lint/format/typecheck/test/build проверяют TypeScript **и** Python. `test` выполняет Vitest и pytest; `build` — компиляцию NestJS, production-сборку Next.js и Python wheel/sdist. `smoke` запускает отдельный тестовый Compose-проект с tmpfs, проверяет настоящие `SELECT 1`/`PING`, по очереди приостанавливает и возобновляет собственные PostgreSQL и Redis, проверяет readiness 503 при сохранении liveness 200 и в finally останавливает и удаляет принадлежащие этому прогону контейнеры и сеть. При проблеме смотрите журнал `.local/smoke/<project>/ledger.json`. Запускайте его на собственном локальном тестовом окружении со свободными портами, отдельно от обычного стенда. Это не восстановление резервной копии.
 
 У всех приложений есть `/health/live` и `/health/ready`; [контракт](docs/contracts/R1-001-foundation.md) описывает точные ответы. Никакие секреты и строки подключения не возвращаются. При проблемах смотрите `pnpm compose:status` и логи конкретного контейнера; не публикуйте полный `docker compose config`, содержащий подставленные значения окружения.
 
@@ -75,8 +77,9 @@ GitHub Actions выполняет locked install, проверки обеих э
 
 ```text
 apps/web/                    Next.js App Router + инфраструктурные health routes
-apps/api/                    NestJS, readiness probes, Prisma config, StoragePort
+apps/api/                    NestJS, API, Prisma, фоновые процессы и приватное хранилище
 services/ingestion/           внутренний FastAPI, uv.lock, pytest/Ruff/mypy
+packages/                    TypeScript-клиенты и схемы контрактов
 scripts/                     запуск, проверка toolchain, smoke, локальная конфигурация
 infra/compose/               базовый Compose + override только для host development
 docs/adr/                    архитектурные решения

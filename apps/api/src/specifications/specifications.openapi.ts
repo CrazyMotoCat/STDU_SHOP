@@ -221,3 +221,218 @@ export const SPEC_DECISION: SchemaObject = {
     }),
   ],
 };
+
+// Additive R1-013 isolated technical review. Existing 13 operation schemas
+// and all FROZEN contracts are byte-for-byte unchanged.
+const dt: SchemaObject = { type: 'string', format: 'date-time' };
+const nref = (name: string): SchemaObject => ({
+  allOf: [ref(name)],
+  nullable: true,
+});
+const changeKinds = [
+  'TECHNICAL_EDIT',
+  'MANUAL_IDENTIFICATION',
+  'MANUAL_SUBSTITUTION',
+  'MARK_UNRESOLVED',
+];
+const headBase = { planId: uuid, revisionDigest: nullable(hash) };
+const edit = obj({
+  ordinal: { type: 'integer', minimum: 1, maximum: 2048 },
+  rowDigest: hash,
+  kind: e(changeKinds),
+  productId: nullable(uuid),
+  revisionId: nullable(uuid),
+  quantityDecimal: nullable(decimal),
+  unitLiteral: nullable(str(160)),
+  technicalNote: nullable(str()),
+  reason: str(),
+});
+const command = (kind: string, fields: Record<string, SchemaObject>) =>
+  obj({ ...headBase, kind: e([kind]), ...fields });
+const revise = command('REVISE', {
+  reason: str(),
+  resetSource: bool,
+  changes: arr(edit, 8),
+});
+const approval = command('APPROVE', { reason: str() });
+Object.assign(SPEC_SCHEMAS, {
+  SpecEngineeringHead: obj({
+    version: num,
+    eventHeadDigest: nullable(hash),
+    revisionId: nullable(uuid),
+    revisionNumber: nullable(num),
+    revisionDigest: nullable(hash),
+    planId: nullable(uuid),
+    currentPlanId: nullable(uuid),
+    status: e(['NONE', 'DRAFT', 'IN_REVIEW', 'RETURNED', 'APPROVED']),
+    needsRefresh: bool,
+    isHead: bool,
+    blockingWarningCodes: arr(str(160)),
+    unresolvedCount: num,
+    blockingDiscussionCount: num,
+    approval: {
+      ...obj({ actorId: uuid, at: dt, revisionDigest: hash }),
+      nullable: true,
+    },
+    capabilities: obj({ review: bool, approve: bool }),
+    authoredBy: nullable(uuid),
+    authoredAt: nullable(dt),
+    reason: nullable(str()),
+  }),
+  SpecTechnicalLine: obj({
+    row: ref('SpecRowRef'),
+    originGroupId: nullable(hash),
+    resolution: e([
+      'UNRESOLVED',
+      'EXACT_STAGE_PROPOSAL',
+      'MANUAL_IDENTIFICATION',
+      'MANUAL_SUBSTITUTION',
+    ]),
+    catalog: nref('SpecCatalogMatch'),
+    quantityDecimal: nullable(decimal),
+    unitLiteral: nullable(str(160)),
+    technicalNote: nullable(str()),
+    unresolved: arr(str(128), 3),
+    lastManualChange: {
+      ...obj({
+        kind: e(changeKinds),
+        actorId: uuid,
+        atMs: num,
+        manualRef: str(128),
+        reason: str(),
+        priorCatalog: nref('SpecCatalogMatch'),
+      }),
+      nullable: true,
+    },
+  }),
+  SpecEngineeringCompare: obj({
+    ordinal: num,
+    before: ref('SpecTechnicalLine'),
+    after: ref('SpecTechnicalLine'),
+    changedFields: arr(str(40), 10),
+  }),
+  SpecEngineeringDiscussion: obj({
+    discussionId: uuid,
+    revisionDigest: hash,
+    row: nref('SpecRowRef'),
+    kind: e(['COMMENT', 'QUESTION', 'REMARK', 'CHECK_ITEM']),
+    blocking: bool,
+    text: str(),
+    authorId: uuid,
+    at: dt,
+    sequence: num,
+    responses: arr(
+      obj({ actorId: uuid, at: dt, text: str(), revisionDigest: hash }),
+      128,
+    ),
+    resolution: {
+      ...obj({ actorId: uuid, at: dt, reason: str(), revisionDigest: hash }),
+      nullable: true,
+    },
+  }),
+  SpecEngineeringEvent: obj({
+    sequence: num,
+    action: e([
+      'CREATE',
+      'SUBMIT',
+      'RETURN',
+      'REVISE',
+      'APPROVE',
+      'ADD_DISCUSSION',
+      'RESPOND',
+      'RESOLVE_DISCUSSION',
+    ]),
+    actorId: uuid,
+    at: dt,
+    revisionId: uuid,
+    revisionDigest: hash,
+    reason: nullable(str()),
+  }),
+  SpecEngineeringRevise: revise,
+  SpecEngineeringApproval: approval,
+  SpecEngineeringCommand: {
+    oneOf: [
+      command('CREATE', { reason: str() }),
+      command('SUBMIT', { reason: str() }),
+      command('RETURN', { reason: str() }),
+      ref('SpecEngineeringRevise'),
+      command('ADD_DISCUSSION', {
+        discussionKind: e(['COMMENT', 'QUESTION', 'REMARK', 'CHECK_ITEM']),
+        blocking: bool,
+        ordinal: nullable(num),
+        rowDigest: nullable(hash),
+        text: str(),
+      }),
+      command('RESPOND', { discussionId: uuid, text: str() }),
+      command('RESOLVE_DISCUSSION', { discussionId: uuid, reason: str() }),
+    ],
+  },
+});
+export const ENG_COMMAND = ref('SpecEngineeringCommand');
+export const ENG_APPROVAL = ref('SpecEngineeringApproval');
+
+// Additive 1.2 technical-only handoff. Prior 23 operations and component
+// schemas remain exact; no quote-ready inference or original download.
+const range = (minimum: number, maximum: number): SchemaObject => ({
+  type: 'integer',
+  minimum,
+  maximum,
+});
+Object.assign(SPEC_SCHEMAS, {
+  SpecHandoffRequest: obj({
+    revisionId: uuid,
+    revisionDigest: hash,
+    planId: uuid,
+    eventHeadDigest: hash,
+    inquiryVersion: range(1, 999999999),
+  }),
+  SpecHandoffSource: obj({
+    sha256: hash,
+    sizeBytes: range(1, 262144),
+    format: e(['CSV']),
+    profile: e(['CSV-ASCII-1']),
+    policy: e(['spec-processing-v1']),
+    extractionDigest: hash,
+    candidateCount: range(1, 2048),
+  }),
+  SpecHandoffLine: obj({
+    ordinal: range(1, 2048),
+    rowRefDigest: hash,
+    candidateDigest: hash,
+    originGroupId: nullable(hash),
+    productId: uuid,
+    productRevisionId: uuid,
+    quantityDecimal: {
+      type: 'string',
+      minLength: 1,
+      maxLength: 193,
+      pattern: '^(?=.*[1-9])(?:0|[1-9][0-9]{0,95})(?:[.][0-9]{1,96})?$',
+    },
+    unitLiteral: { type: 'string', minLength: 1, maxLength: 160 },
+  }),
+  SpecTechnicalHandoff: obj({
+    schema: e(['R1-013-technical-handoff-isolated-v1']),
+    scope: e(['SINGLE_EXTRACTION_RUN']),
+    wholeInquiryCoverage: e(['NOT_ESTABLISHED']),
+    eligibleForQuote: { type: 'boolean', enum: [false] },
+    handoffId: uuid,
+    inquiryId: uuid,
+    inquiryVersion: range(1, 999999999),
+    runId: uuid,
+    documentId: uuid,
+    source: ref('SpecHandoffSource'),
+    planId: uuid,
+    planDigest: hash,
+    catalogDigest: hash,
+    revisionId: uuid,
+    revisionNumber: range(1, 32),
+    revisionDigest: hash,
+    approvalEventDigest: hash,
+    eventHeadDigest: hash,
+    eventSequence: range(1, 128),
+    issuedAt: dt,
+    lines: { ...arr(ref('SpecHandoffLine'), 2048), minItems: 1 },
+    handoffDigest: hash,
+  }),
+});
+export const HANDOFF_REQUEST = ref('SpecHandoffRequest');

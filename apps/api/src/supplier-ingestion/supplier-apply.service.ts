@@ -24,12 +24,15 @@ import {
   assertHasPermission,
 } from '../permissions/policy.js';
 import {
-  configuredFreshnessDays,
-  existingDecimal,
-  retainPriceDeadline,
+  canonicalDecimal,
+  retainedPriceWindowDays,
 } from '../suppliers/offer-freshness.js';
-import { nativeOfferUtcText } from '../suppliers/offer-read-projection.js';
+import {
+  nativeOfferUtcText,
+  priceBasisReferenceSql,
+} from '../suppliers/offer-read-projection.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
+import { retrySupplierPreview } from './supplier-preview-retry.js';
 import {
   ModificationEvidence,
   type ReviseSupplierOfferDto,
@@ -108,6 +111,15 @@ function text(value: unknown): string | null {
   if (value === null || value === undefined) return null;
   return value instanceof Date ? value.toISOString() : String(value);
 }
+function storedField(
+  revision: SupplierOfferRevision,
+  field: keyof SupplierOfferRevision,
+) {
+  return field === 'purchaseCost'
+    ? canonicalDecimal(revision.purchaseCost)
+    : text(revision[field]);
+}
+
 type NativeRevisionDates = {
   sourceObservedAt: string | null;
   expiresAt: string | null;
@@ -199,7 +211,7 @@ async function comparison(
       const before =
         field === 'sourceObservedAt'
           ? dates.sourceObservedAt
-          : text(current[field]);
+          : storedField(current, field);
       const proposed =
         field === 'currency' && normalized.purchase_cost == null
           ? null
@@ -260,7 +272,7 @@ export async function copyRevision(
     originalPartNumber: current.originalPartNumber,
     modification: current.modification,
     modificationEvidence: current.modificationEvidence as ModificationEvidence,
-    purchaseCost: current.purchaseCost?.toString() ?? null,
+    purchaseCost: canonicalDecimal(current.purchaseCost),
     currency: current.currency,
     sourceVatText: current.sourceVatText,
     availabilityText: current.availabilityText,
@@ -271,24 +283,15 @@ export async function copyRevision(
   };
 }
 
-// Legacy APPLY creates a new recorded_at even when only availability changed.
-// Carry the original price's fallback deadline, not the age of this new row.
-async function retainLegacyPriceDeadline(
+// All three ingestion writers (APPLY, explicit edits and reconciliation) must
+// preserve the same absolute deadline when they carry an undated price.
+export async function retainIngestionPriceDeadline(
   tx: IngestionTx,
   current: SupplierOfferRevision,
   revision: ReviseSupplierOfferDto,
 ) {
-  const days = configuredFreshnessDays();
-  if (
-    days === null ||
-    revision.expiresAt != null ||
-    revision.sourceObservedAt != null ||
-    current.purchaseCost === null ||
-    revision.purchaseCost == null ||
-    current.currency !== revision.currency ||
-    !current.purchaseCost.equals(revision.purchaseCost)
-  )
-    return;
+  const days = retainedPriceWindowDays(current, revision);
+  if (days === null) return;
   // Match the native staff read predicate: elapsed 24h days at PG precision.
   // Avoid JS Date's millisecond rounding and session-local calendar arithmetic.
   const [stamp] = await tx.$queryRaw<{ deadline: string | null }[]>`
@@ -296,10 +299,15 @@ async function retainLegacyPriceDeadline(
       AND due < TIMESTAMPTZ '10000-01-01 00:00:00+00'
       THEN to_char(due AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') END AS deadline
     FROM (
-      SELECT recorded_at + make_interval(hours => ${days}::integer * 24) AS due
-      FROM supplier_offer_revision WHERE id=${current.id}::uuid
-        AND recorded_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
-        AND recorded_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
+      SELECT ref_at + make_interval(hours => ${days}::integer * 24) AS due
+      FROM (
+        SELECT ${priceBasisReferenceSql()} AS ref_at
+        FROM supplier_offer_revision r
+        WHERE r.id=${current.id}::uuid AND r.offer_id=${current.offerId}::uuid
+        OFFSET 0
+      ) monetary_basis
+      WHERE ref_at >= TIMESTAMPTZ '0001-01-01 00:00:00+00'
+        AND ref_at < TIMESTAMPTZ '10000-01-01 00:00:00+00'
     ) prior
   `;
   if (!stamp?.deadline) throw new StaffError('INVALID_STATE_TRANSITION');
@@ -511,57 +519,59 @@ export class SupplierApplyService {
   }
 
   async preview(request: StaffRequest, rowId: string, offerId: string) {
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorize(tx, request);
-        const context = await this.context(tx, rowId, offerId);
-        let original: Record<string, unknown> | null = null;
-        // A single bounded source row is sufficient for review. Never return the snapshot.
-        const snapshot = context.run.rawSnapshot;
-        if (snapshot) {
-          const parsed: unknown = JSON.parse(
-            Buffer.from(snapshot).toString('utf8'),
-          );
-          if (Array.isArray(parsed))
-            original = facts(parsed[context.row.rowNumber - 1]);
-        }
-        const conflicts = await tx.auditEvent.findMany({
-          where: {
-            action: 'ingestion.command.denied',
-            changes: { path: ['rowId'], equals: rowId },
-          },
-          select: {
-            id: true,
-            actorUserId: true,
-            reasonCode: true,
-            occurredAt: true,
-          },
-          orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-          take: 20,
-        });
-        return {
-          data: {
-            row: context.row,
-            offer: (
-              await this.suppliers.getSupplierOfferInTransaction(
-                tx,
-                request,
-                offerId,
-              )
-            ).data,
-            fields: context.fields,
-            eligible: context.blockedReason === null,
-            blockedReason: context.blockedReason,
-            application: legacyApplication(context.application),
-            original,
-            conflicts: conflicts.map(({ occurredAt, ...entry }) => ({
-              ...entry,
-              createdAt: occurredAt,
-            })),
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorize(tx, request);
+          const context = await this.context(tx, rowId, offerId);
+          let original: Record<string, unknown> | null = null;
+          // A single bounded source row is sufficient for review. Never return the snapshot.
+          const snapshot = context.run.rawSnapshot;
+          if (snapshot) {
+            const parsed: unknown = JSON.parse(
+              Buffer.from(snapshot).toString('utf8'),
+            );
+            if (Array.isArray(parsed))
+              original = facts(parsed[context.row.rowNumber - 1]);
+          }
+          const conflicts = await tx.auditEvent.findMany({
+            where: {
+              action: 'ingestion.command.denied',
+              changes: { path: ['rowId'], equals: rowId },
+            },
+            select: {
+              id: true,
+              actorUserId: true,
+              reasonCode: true,
+              occurredAt: true,
+            },
+            orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+            take: 20,
+          });
+          return {
+            data: {
+              row: context.row,
+              offer: (
+                await this.suppliers.getSupplierOfferInTransaction(
+                  tx,
+                  request,
+                  offerId,
+                )
+              ).data,
+              fields: context.fields,
+              eligible: context.blockedReason === null,
+              blockedReason: context.blockedReason,
+              application: legacyApplication(context.application),
+              original,
+              conflicts: conflicts.map(({ occurredAt, ...entry }) => ({
+                ...entry,
+                createdAt: occurredAt,
+              })),
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
@@ -696,7 +706,7 @@ export class SupplierApplyService {
           revision.currency !== currentRevision.currency))
     )
       blockedReason ??= 'CURRENCY_MISMATCH';
-    retainPriceDeadline(currentRevision, revision);
+    await retainIngestionPriceDeadline(tx, currentRevision, revision);
     if (
       !revision.sourceObservedAt &&
       !revision.expiresAt &&
@@ -756,7 +766,7 @@ export class SupplierApplyService {
       blockedReason ??= 'PRICE_CLEAR_EVIDENCE_REQUIRED';
     const changed = fields.some(({ field, current, result }) =>
       field === 'purchaseCost' && current !== null && result !== null
-        ? existingDecimal(current) !== existingDecimal(result)
+        ? canonicalDecimal(current) !== canonicalDecimal(result)
         : current !== result,
     );
     if (!changed) blockedReason ??= 'NO_CHANGED_FIELDS';
@@ -821,8 +831,8 @@ export class SupplierApplyService {
           evidence: application.edits.evidence,
           fields: editFields.map((field) => ({
             field,
-            before: text(application.baseRevision![field]),
-            after: text(application.revision[field]),
+            before: storedField(application.baseRevision!, field),
+            after: storedField(application.revision, field),
           })),
         },
       };
@@ -831,24 +841,27 @@ export class SupplierApplyService {
 
   async editInspection(request: StaffRequest, rowId: string, offerId: string) {
     this.assertEditsEnabled();
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorizeEdits(tx, request);
-        const { row, blockedReason } = await this.context(
-          tx,
-          rowId,
-          offerId,
-          false,
-        );
-        return {
-          data: {
-            rowVersion: row.version,
-            decisionEligible:
-              row.reviewState === 'PENDING' && blockedReason === 'NOT_ACCEPTED',
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorizeEdits(tx, request);
+          const { row, blockedReason } = await this.context(
+            tx,
+            rowId,
+            offerId,
+            false,
+          );
+          return {
+            data: {
+              rowVersion: row.version,
+              decisionEligible:
+                row.reviewState === 'PENDING' &&
+                blockedReason === 'NOT_ACCEPTED',
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
@@ -858,27 +871,29 @@ export class SupplierApplyService {
     input: IngestionEditsPreviewInput,
   ) {
     this.assertEditsEnabled();
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorizeEdits(tx, request);
-        const plan = await this.editPlan(tx, rowId, input);
-        const time = Date.now().toString();
-        return {
-          data: {
-            fields: plan.fields,
-            evidence: plan.evidence,
-            blockedReason: plan.blockedReason,
-            previewToken: plan.blockedReason
-              ? null
-              : time +
-                '.' +
-                this.signature(request, rowId, input, plan, time).toString(
-                  'hex',
-                ),
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorizeEdits(tx, request);
+          const plan = await this.editPlan(tx, rowId, input);
+          const time = Date.now().toString();
+          return {
+            data: {
+              fields: plan.fields,
+              evidence: plan.evidence,
+              blockedReason: plan.blockedReason,
+              previewToken: plan.blockedReason
+                ? null
+                : time +
+                  '.' +
+                  this.signature(request, rowId, input, plan, time).toString(
+                    'hex',
+                  ),
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
@@ -1002,7 +1017,7 @@ export class SupplierApplyService {
           const value = normalized[sourceField];
           if (typeof value === 'string') revision[field] = value;
         }
-        await retainLegacyPriceDeadline(tx, current, revision);
+        await retainIngestionPriceDeadline(tx, current, revision);
         const result = await this.suppliers.reviseSupplierOfferInTransaction(
           tx,
           request,

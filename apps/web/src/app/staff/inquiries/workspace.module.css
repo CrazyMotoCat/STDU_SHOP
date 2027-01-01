@@ -115,6 +115,7 @@
   margin-top: 22px;
 }
 .stack {
+  min-width: 0;
   display: grid;
   align-content: start;
   gap: 18px;
@@ -328,7 +329,7 @@
 }
 @media (max-width: 880px) {
   .detailGrid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .header {
     align-items: start;

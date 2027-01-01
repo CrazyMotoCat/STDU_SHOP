@@ -1,6 +1,7 @@
 import 'reflect-metadata';
 import { spawn } from 'node:child_process';
 import { randomBytes, randomUUID, createHash } from 'node:crypto';
+import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import {
   request as httpsRequest,
@@ -609,6 +610,98 @@ describe.skipIf(
     await ownerDb?.$disconnect();
     await ownerPg?.end();
   });
+
+  it.each([1, 2, 3])(
+    'reconnects the shared Redis client without consuming a replay sentinel (trial %i)',
+    async (trial) => {
+      const client = app.get<Redis>(REDIS);
+      const observer = client.duplicate({
+        lazyConnect: true,
+        retryStrategy: () => null,
+      });
+      const key = `stdu:reconnect-proof:${randomUUID()}`;
+      const sentinel = randomUUID();
+      let commandIssued = false;
+      let socketRestored = false;
+      try {
+        await observer.connect();
+        await expect.poll(() => client.ping(), { timeout: 5000 }).toBe('PONG');
+        const before = String(await client.call('CLIENT', 'ID'));
+        const oldConnection = async () =>
+          String(await observer.call('CLIENT', 'LIST', 'ID', before)).trim();
+        expect(await observer.exists(key)).toBe(0);
+
+        let cutting = false;
+        commandIssued = true;
+        const outcome = client.blpop(key, 10).then(
+          () => 'resolved',
+          () => (cutting ? 'interrupted' : 'failed before interruption'),
+        );
+        // Observe the server actually blocking the old socket, not just a queued Promise.
+        await expect
+          .poll(
+            async () => {
+              const info = await oldConnection();
+              return (
+                /(?:^| )flags=[^ ]*b[^ ]*(?: |$)/.test(info) &&
+                /(?:^| )cmd=blpop(?: |$)/.test(info)
+              );
+            },
+            { timeout: 5000, interval: 20 },
+          )
+          .toBe(true);
+        const closed = once(client, 'close', {
+          signal: AbortSignal.timeout(5000),
+        });
+        cutting = true;
+        client.disconnect(true);
+        await closed;
+        await expect(
+          app.get(RateLimitService).preauthChallenge({
+            requestId: randomUUID(),
+            socket: { remoteAddress: `reconnect-${randomUUID()}` },
+          } as unknown as StaffRequest),
+        ).rejects.toMatchObject({ code: 'DEPENDENCY_UNAVAILABLE' });
+
+        // Only a replay, never the original command, can see this value.
+        await expect
+          .poll(oldConnection, { timeout: 5000, interval: 20 })
+          .toBe('');
+        expect(await observer.rpush(key, sentinel)).toBe(1);
+        await expect.poll(() => client.ping(), { timeout: 8000 }).toBe('PONG');
+        socketRestored = true;
+        expect(String(await client.call('CLIENT', 'ID'))).not.toBe(before);
+        expect(await outcome).toBe('interrupted');
+        const caller = new StaffAgent();
+        caller.baseUrl = apiUrl;
+        expect(await caller.csrf()).toBeTypeOf('string');
+        expect(await observer.lrange(key, 0, -1)).toEqual([sentinel]);
+
+        // Positive control: an explicit repeat on the new socket really consumes it.
+        expect(await client.blpop(key, 1)).toEqual([key, sentinel]);
+        expect(await observer.exists(key)).toBe(0);
+        console.log(
+          `PASS M1-06 Redis trial ${trial}/3: new connection, sentinel preserved until explicit repeat.`,
+        );
+      } finally {
+        try {
+          // A failed observation must not leave the shared socket blocked for later tests.
+          if (commandIssued && !socketRestored) {
+            client.disconnect(true);
+            await expect
+              .poll(() => client.ping(), { timeout: 8000 })
+              .toBe('PONG');
+          }
+        } finally {
+          try {
+            if (observer.status === 'ready') await observer.del(key);
+          } finally {
+            observer.disconnect();
+          }
+        }
+      }
+    },
+  );
 
   it('T-15/T-16/T-17: R1-002 API remains compatible with additive catalog and supplier schemas and preserves migration fixtures', async () => {
     const models = await ownerPg.query(

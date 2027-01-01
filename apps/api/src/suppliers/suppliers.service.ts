@@ -14,11 +14,20 @@ import {
   type NativeOfferRevision,
   type OfferReadContext,
   offerFreshnessSql,
+  nativeOfferUtcText,
+  utcText,
   projectOfferRevisions,
   readOfferContext,
   requireOfferProjection,
 } from './offer-read-projection.js';
+import {
+  anchoredInstant,
+  cursorInstant,
+  invalidPageKey,
+  supplierAuditProjection,
+} from './supplier-page-keys.js';
 import { isIso3166Alpha2, isIso4217Currency } from './iso-codes.js';
+import { canonicalDecimal } from './offer-freshness.js';
 import type {
   ArchiveSupplierDto,
   CreateMatchProposalDto,
@@ -36,6 +45,17 @@ import type {
 type Tx = Prisma.TransactionClient;
 type MutationResult = { status: number; body: Record<string, unknown> };
 type Cursor = { v: 1; fingerprint: string; [key: string]: unknown };
+type OfferSortKey = {
+  id: string;
+  currencyNullRank?: number;
+  currency?: string | null;
+  costNullRank?: number;
+  cost?: string | null;
+  supplierName?: string;
+  supplierNameRef?: string;
+  observedAt?: string;
+  legacyObservedDesc?: true;
+};
 type IdentityEvidence = 'SPECIFIED' | 'CONFIRMED_NONE' | 'UNKNOWN';
 type MatchTuple = {
   brandId: string | null;
@@ -165,6 +185,18 @@ function cursorId(value: Cursor | null) {
   return id;
 }
 
+function cursorRevision(cursor: Cursor): number {
+  const value = cursor.revisionNo;
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 1)
+    return invalidPageKey();
+  return value;
+}
+
+function cursorIdOnly(cursor: Cursor): string {
+  if (Object.keys(cursor).length !== 3) return invalidPageKey();
+  return cursorId(cursor);
+}
+
 function text(value: string | null | undefined) {
   if (value == null) return value ?? null;
   return value.normalize('NFC').replace(/^ +| +$/g, '');
@@ -172,7 +204,7 @@ function text(value: string | null | undefined) {
 
 function requiredText(value: string, max: number) {
   const normalized = text(value) ?? '';
-  if (!normalized || normalized.length > max)
+  if (!normalized || [...normalized].length > max)
     throw new StaffError('VALIDATION_ERROR');
   return normalized;
 }
@@ -244,14 +276,6 @@ function validRussianInn(value: string) {
     control(digits.slice(0, 11), [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) ===
       digits[11]
   );
-}
-
-function canonicalDecimal(value: { toFixed(): string } | string | null) {
-  if (value === null) return null;
-  const fixed = typeof value === 'string' ? value : value.toFixed();
-  return fixed.includes('.')
-    ? fixed.replace(/0+$/, '').replace(/\.$/, '')
-    : fixed;
 }
 
 function jsonObject(value: Prisma.JsonValue): Record<string, unknown> {
@@ -854,7 +878,7 @@ export class SuppliersService {
         ? {
             where: {
               ...(query.state ? { state: query.state } : { state: 'ACTIVE' }),
-              id: { gt: cursorId(cursor) },
+              id: { gt: cursorIdOnly(cursor) },
             },
           }
         : {}),
@@ -910,7 +934,7 @@ export class SuppliersService {
     const rows = await this.db.supplierRevision.findMany({
       where: {
         supplierId,
-        ...(cursor ? { revisionNo: { lt: cursor.revisionNo } } : {}),
+        ...(cursor ? { revisionNo: { lt: cursorRevision(cursor) } } : {}),
       },
       orderBy: { revisionNo: 'desc' },
       take: limit + 1,
@@ -1176,7 +1200,7 @@ export class SuppliersService {
         const rows = await tx.supplierOffer.findMany({
           where: {
             supplierId,
-            ...(cursor ? { id: { gt: cursorId(cursor) } } : {}),
+            ...(cursor ? { id: { gt: cursorIdOnly(cursor) } } : {}),
           },
           include: {
             supplier: true,
@@ -1230,17 +1254,8 @@ export class SuppliersService {
       sortBy: query.sortBy ?? 'observedAt',
       sortDirection: query.sortDirection ?? 'DESC',
     };
-    const cursor = decodeCursor<
-      Cursor & {
-        id: string;
-        currencyNullRank?: number;
-        currency?: string | null;
-        costNullRank?: number;
-        cost?: string | null;
-        supplierName?: string;
-        observedAt?: string;
-      }
-    >(query.cursor, fingerprint(filters));
+    const filterKey = fingerprint(filters);
+    const cursor = decodeCursor<Cursor & OfferSortKey>(query.cursor, filterKey);
     return this.db.$transaction(
       async (tx) => {
         const context = await readOfferContext(tx);
@@ -1278,13 +1293,7 @@ export class SuppliersService {
         );
         const lastSort = rows[ids.length - 1];
         const nextCursor =
-          hasMore && lastSort
-            ? encodeCursor({
-                v: 1,
-                fingerprint: fingerprint(filters),
-                ...lastSort,
-              })
-            : null;
+          hasMore && lastSort ? this.offerCursor(filterKey, lastSort) : null;
         return resultEnvelope(
           page.map((row) =>
             offerView(
@@ -1301,21 +1310,32 @@ export class SuppliersService {
     );
   }
 
+  private offerCursor(
+    filterKey: string,
+    row: OfferSortKey & { nameRevisionId?: string },
+  ) {
+    const { nameRevisionId, ...key } = row;
+    const token = { v: 1 as const, fingerprint: filterKey, ...key };
+    const inline = encodeCursor(token);
+    if (inline.length <= 512) return inline;
+    // Valid Unicode legal names can exceed the wire limit by themselves.
+    // Indirect only that member of the sort tuple, by its immutable profile
+    // revision, not the current (renameable) supplier name.
+    if (!nameRevisionId) throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    const bounded = encodeCursor({
+      ...token,
+      supplierName: undefined,
+      supplierNameRef: nameRevisionId,
+    });
+    if (bounded.length > 512) throw new StaffError('DEPENDENCY_UNAVAILABLE');
+    return bounded;
+  }
+
   private async offerPageIds(
     tx: Tx,
     context: OfferReadContext,
     filters: Record<string, string | null>,
-    cursor:
-      | (Cursor & {
-          id: string;
-          currencyNullRank?: number;
-          currency?: string | null;
-          costNullRank?: number;
-          cost?: string | null;
-          supplierName?: string;
-          observedAt?: string;
-        })
-      | null,
+    cursor: (Cursor & OfferSortKey) | null,
     take: number,
   ) {
     const conditions: Prisma.Sql[] = [
@@ -1356,6 +1376,32 @@ export class SuppliersService {
       conditions.push(
         PrismaRuntime.sql`(${matchSql}) = ${filters.matchStatus}`,
       );
+    const from = PrismaRuntime.sql`FROM supplier_offer o
+      JOIN supplier s ON s.id = o.supplier_id
+      JOIN supplier_offer_revision r ON r.id = o.current_revision_id AND r.offer_id = o.id
+      LEFT JOIN product_match_proposal p ON p.id = o.current_match_proposal_id
+      LEFT JOIN catalog_product cp ON cp.id = p.proposed_product_id
+      LEFT JOIN brand b ON b.id = cp.brand_id`;
+    const observed = PrismaRuntime.sql`COALESCE(r.source_observed_at,r.recorded_at)`;
+    // Before the native key fix, observedAt always sorted DESC, even for
+    // an explicit ASC filter. Its v1 keys have exactly milliseconds. Finish
+    // such in-flight traversals in their actual order; fresh ASC reads sort
+    // ascending and always emit six digits, including exact milliseconds.
+    const legacyObservedDesc =
+      filters.sortBy === 'observedAt' &&
+      filters.sortDirection === 'ASC' &&
+      (cursor?.legacyObservedDesc === true ||
+        (typeof cursor?.observedAt === 'string' &&
+          cursor.observedAt.length === 24));
+    if (
+      cursor?.legacyObservedDesc !== undefined &&
+      (!legacyObservedDesc || cursor.legacyObservedDesc !== true)
+    )
+      return invalidPageKey();
+    const ascending = filters.sortDirection === 'ASC' && !legacyObservedDesc;
+    const direction = ascending
+      ? PrismaRuntime.sql`ASC`
+      : PrismaRuntime.sql`DESC`;
     const order =
       filters.sortBy === 'purchaseCost'
         ? PrismaRuntime.sql`CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END ASC,
@@ -1365,13 +1411,40 @@ export class SuppliersService {
           s.legal_name COLLATE "C" ASC, o.id ASC`
         : filters.sortBy === 'supplierName'
           ? PrismaRuntime.sql`s.legal_name COLLATE "C" ${filters.sortDirection === 'ASC' ? PrismaRuntime.raw('ASC') : PrismaRuntime.raw('DESC')}, o.id ASC`
-          : PrismaRuntime.sql`COALESCE(r.source_observed_at,r.recorded_at) DESC, o.id ASC`;
+          : PrismaRuntime.sql`${observed} ${direction}, o.id ASC`;
     if (cursor) {
+      const id = cursorId(cursor);
+      let name = cursor.supplierName;
+      if (cursor.supplierNameRef !== undefined) {
+        if (
+          typeof cursor.supplierNameRef !== 'string' ||
+          !UUID_V4.test(cursor.supplierNameRef) ||
+          name !== undefined ||
+          filters.sortBy === 'observedAt'
+        )
+          return invalidPageKey();
+        const refs = await tx.$queryRaw<{ name: string }[]>(PrismaRuntime.sql`
+          SELECT sr.legal_name AS name FROM supplier_revision sr
+          JOIN supplier_offer o ON o.supplier_id = sr.supplier_id
+          WHERE sr.id = ${cursor.supplierNameRef}::uuid AND o.id = ${id}::uuid
+          ${filters.supplierId ? PrismaRuntime.sql`AND sr.supplier_id = ${filters.supplierId}::uuid` : PrismaRuntime.empty}`);
+        if (refs.length !== 1) return invalidPageKey();
+        name = refs[0]!.name;
+      }
       if (
         filters.sortBy === 'purchaseCost' &&
-        cursor.currencyNullRank !== undefined &&
-        cursor.costNullRank !== undefined &&
-        cursor.supplierName !== undefined
+        (cursor.currencyNullRank === 0 || cursor.currencyNullRank === 1) &&
+        (cursor.costNullRank === 0 || cursor.costNullRank === 1) &&
+        (cursor.currencyNullRank === 1
+          ? cursor.currency === null
+          : typeof cursor.currency === 'string' &&
+            isIso4217Currency(cursor.currency)) &&
+        (cursor.costNullRank === 1
+          ? cursor.cost === null
+          : typeof cursor.cost === 'string' &&
+            cursor.cost.length <= 64 &&
+            MONEY.test(cursor.cost)) &&
+        typeof name === 'string'
       ) {
         const costOp = filters.sortDirection === 'ASC' ? '>' : '<';
         conditions.push(PrismaRuntime.sql`(
@@ -1379,22 +1452,36 @@ export class SuppliersService {
           OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" > COALESCE(${cursor.currency},'') COLLATE "C")
           OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END > ${cursor.costNullRank})
           OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END = ${cursor.costNullRank} AND COALESCE(r.purchase_cost,0::numeric) ${PrismaRuntime.raw(costOp)} COALESCE(${cursor.cost}::numeric,0::numeric))
-          OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END = ${cursor.costNullRank} AND COALESCE(r.purchase_cost,0::numeric) = COALESCE(${cursor.cost}::numeric,0::numeric) AND s.legal_name COLLATE "C" > ${cursor.supplierName} COLLATE "C")
-          OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END = ${cursor.costNullRank} AND COALESCE(r.purchase_cost,0::numeric) = COALESCE(${cursor.cost}::numeric,0::numeric) AND s.legal_name COLLATE "C" = ${cursor.supplierName} COLLATE "C" AND o.id > ${cursor.id}::uuid)
+          OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END = ${cursor.costNullRank} AND COALESCE(r.purchase_cost,0::numeric) = COALESCE(${cursor.cost}::numeric,0::numeric) AND s.legal_name COLLATE "C" > ${name} COLLATE "C")
+          OR (CASE WHEN r.currency IS NULL THEN 1 ELSE 0 END = ${cursor.currencyNullRank} AND COALESCE(r.currency,'') COLLATE "C" = COALESCE(${cursor.currency},'') COLLATE "C" AND CASE WHEN r.purchase_cost IS NULL THEN 1 ELSE 0 END = ${cursor.costNullRank} AND COALESCE(r.purchase_cost,0::numeric) = COALESCE(${cursor.cost}::numeric,0::numeric) AND s.legal_name COLLATE "C" = ${name} COLLATE "C" AND o.id > ${id}::uuid)
         )`);
       } else if (
         filters.sortBy === 'supplierName' &&
-        cursor.supplierName !== undefined
+        typeof name === 'string'
       ) {
         const op = filters.sortDirection === 'ASC' ? '>' : '<';
         conditions.push(
-          PrismaRuntime.sql`(s.legal_name COLLATE "C" ${PrismaRuntime.raw(op)} ${cursor.supplierName} COLLATE "C" OR (s.legal_name COLLATE "C" = ${cursor.supplierName} COLLATE "C" AND o.id > ${cursor.id}::uuid))`,
+          PrismaRuntime.sql`(s.legal_name COLLATE "C" ${PrismaRuntime.raw(op)} ${name} COLLATE "C" OR (s.legal_name COLLATE "C" = ${name} COLLATE "C" AND o.id > ${id}::uuid))`,
         );
-      } else if (cursor.observedAt) {
+      } else if (filters.sortBy === 'observedAt') {
+        let stamp = cursorInstant(cursor.observedAt);
+        if (stamp.length === 24) {
+          stamp = await anchoredInstant(
+            tx,
+            PrismaRuntime.sql`${from} WHERE ${PrismaRuntime.join(conditions, ' AND ')}`,
+            PrismaRuntime.sql`o.id`,
+            observed,
+            id,
+            stamp,
+          );
+        }
+        const comparison = ascending
+          ? PrismaRuntime.sql`>`
+          : PrismaRuntime.sql`<`;
         conditions.push(
-          PrismaRuntime.sql`(COALESCE(r.source_observed_at,r.recorded_at) < ${new Date(cursor.observedAt)}::timestamptz OR (COALESCE(r.source_observed_at,r.recorded_at) = ${new Date(cursor.observedAt)}::timestamptz AND o.id > ${cursor.id}::uuid))`,
+          PrismaRuntime.sql`(${observed} ${comparison} ${stamp}::timestamptz OR (${observed} = ${stamp}::timestamptz AND o.id > ${id}::uuid))`,
         );
-      }
+      } else return invalidPageKey();
     }
     const rows = await tx.$queryRaw<
       Array<{
@@ -1402,18 +1489,15 @@ export class SuppliersService {
         currency: string | null;
         purchaseCost: string | null;
         supplierName: string;
-        observedAt: Date;
+        observedAt: string;
+        nameRevisionId: string;
       }>
     >(PrismaRuntime.sql`
-      SELECT o.id::text AS id, r.currency, r.purchase_cost::text AS "purchaseCost",
+      SELECT o.id::text AS id, r.currency, trim_scale(r.purchase_cost)::text AS "purchaseCost",
              s.legal_name AS "supplierName",
-             COALESCE(r.source_observed_at,r.recorded_at) AS "observedAt"
-      FROM supplier_offer o
-      JOIN supplier s ON s.id = o.supplier_id
-      JOIN supplier_offer_revision r ON r.id = o.current_revision_id AND r.offer_id = o.id
-      LEFT JOIN product_match_proposal p ON p.id = o.current_match_proposal_id
-      LEFT JOIN catalog_product cp ON cp.id = p.proposed_product_id
-      LEFT JOIN brand b ON b.id = cp.brand_id
+             s.current_revision_id::text AS "nameRevisionId",
+             ${utcText(observed)} AS "observedAt"
+      ${from}
       WHERE ${PrismaRuntime.join(conditions, ' AND ')}
       ORDER BY ${order}
       LIMIT ${take}
@@ -1427,10 +1511,19 @@ export class SuppliersService {
           costNullRank: row.purchaseCost === null ? 1 : 0,
           cost: row.purchaseCost,
           supplierName: row.supplierName,
+          nameRevisionId: row.nameRevisionId,
         };
       if (filters.sortBy === 'supplierName')
-        return { id: row.id, supplierName: row.supplierName };
-      return { id: row.id, observedAt: row.observedAt.toISOString() };
+        return {
+          id: row.id,
+          supplierName: row.supplierName,
+          nameRevisionId: row.nameRevisionId,
+        };
+      return {
+        id: row.id,
+        observedAt: row.observedAt,
+        ...(legacyObservedDesc ? { legacyObservedDesc: true as const } : {}),
+      };
     });
   }
 
@@ -1816,7 +1909,7 @@ export class SuppliersService {
         const rows = await tx.supplierOfferRevision.findMany({
           where: {
             offerId,
-            ...(cursor ? { revisionNo: { lt: cursor.revisionNo } } : {}),
+            ...(cursor ? { revisionNo: { lt: cursorRevision(cursor) } } : {}),
           },
           orderBy: { revisionNo: 'desc' },
           take: limit + 1,
@@ -1957,49 +2050,65 @@ export class SuppliersService {
       query.cursor,
       fingerprint(filters),
     );
-    const rows = await this.db.productMatchProposal.findMany({
-      where: {
-        ...(query.state ? { state: query.state } : {}),
-        ...(cursor
-          ? {
-              OR: [
-                { createdAt: { lt: new Date(cursor.createdAt) } },
-                {
-                  createdAt: new Date(cursor.createdAt),
-                  id: { lt: cursor.id },
-                },
-              ],
-            }
-          : {}),
-      },
-      include: { offer: { select: { currentMatchProposalId: true } } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: limit + 1,
-    });
+    const from = PrismaRuntime.sql`FROM product_match_proposal p
+      JOIN supplier_offer o ON o.id = p.offer_id
+      WHERE ${query.state ? PrismaRuntime.sql`p.state = ${query.state}` : PrismaRuntime.sql`TRUE`}`;
+    let boundary = PrismaRuntime.empty;
+    if (cursor) {
+      const id = cursorId(cursor);
+      let stamp = cursorInstant(cursor.createdAt);
+      if (stamp.length === 24)
+        stamp = await anchoredInstant(
+          this.db,
+          from,
+          PrismaRuntime.sql`p.id`,
+          PrismaRuntime.sql`p.created_at`,
+          id,
+          stamp,
+        );
+      boundary = PrismaRuntime.sql`AND (p.created_at,p.id) < (${stamp}::timestamptz,${id}::uuid)`;
+    }
+    const rows = await this.db.$queryRaw<
+      {
+        id: string;
+        offerId: string;
+        offerRevisionId: string;
+        productId: string;
+        state: string;
+        evidenceKind: string;
+        version: number;
+        createdAt: string;
+        decidedAt: string | null;
+        decisionReasonCode: string | null;
+        decisionComment: string | null;
+        currentForOffer: boolean;
+      }[]
+    >(PrismaRuntime.sql`
+      SELECT p.id::text, p.offer_id::text AS "offerId", p.offer_revision_id::text AS "offerRevisionId",
+        p.proposed_product_id::text AS "productId", p.state, p.evidence_kind AS "evidenceKind", p.version,
+        ${utcText(PrismaRuntime.sql`p.created_at`)} AS "createdAt",
+        ${utcText(PrismaRuntime.sql`p.decided_at`)} AS "decidedAt",
+        p.decision_reason_code AS "decisionReasonCode", p.decision_comment AS "decisionComment",
+        COALESCE(o.current_match_proposal_id = p.id, false) AS "currentForOffer"
+      ${from} ${boundary} ORDER BY p.created_at DESC, p.id DESC LIMIT ${limit + 1}
+    `);
     const page = rows.slice(0, limit);
+    const last = page.at(-1);
     const nextCursor =
-      rows.length > limit && page.length
+      rows.length > limit && last
         ? encodeCursor({
             v: 1,
             fingerprint: fingerprint(filters),
-            createdAt: page.at(-1)!.createdAt.toISOString(),
-            id: page.at(-1)!.id,
+            createdAt: last.createdAt,
+            id: last.id,
           })
         : null;
     return resultEnvelope(
       page.map((row) => ({
-        id: row.id,
-        offerId: row.offerId,
-        offerRevisionId: row.offerRevisionId,
-        productId: row.proposedProductId,
-        state: row.state,
-        evidenceKind: row.evidenceKind,
-        version: row.version,
-        createdAt: row.createdAt,
-        decidedAt: row.decidedAt,
-        decisionReasonCode: row.decisionReasonCode,
-        decisionComment: row.decisionComment,
-        currentForOffer: row.offer.currentMatchProposalId === row.id,
+        ...row,
+        createdAt: nativeOfferUtcText(row.createdAt),
+        decidedAt:
+          row.decidedAt === null ? null : nativeOfferUtcText(row.decidedAt),
       })),
       request.requestId,
       limit,
@@ -2390,72 +2499,87 @@ export class SuppliersService {
       query.cursor,
       fingerprint(filters),
     );
-    await this.db.$transaction(async (tx) => {
-      await this.audit(
-        tx,
-        request,
-        actorId,
-        'supplier.audit.read',
-        entityType,
-        entityId,
-        null,
-        { entityId, actorId, requestId: request.requestId },
-      );
-    });
-    const conditions =
-      entityType === 'Supplier'
-        ? PrismaRuntime.sql`(entity_type = 'Supplier' AND entity_id = ${entityId}::uuid)
+    // A successful audit read observes its own receipt, but a rejected page
+    // must not commit one. Keep the receipt and complete DTO in one transaction.
+    return this.db.$transaction(
+      async (tx) => {
+        await this.audit(
+          tx,
+          request,
+          actorId,
+          'supplier.audit.read',
+          entityType,
+          entityId,
+          null,
+          { entityId, actorId, requestId: request.requestId },
+        );
+        const conditions =
+          entityType === 'Supplier'
+            ? PrismaRuntime.sql`(entity_type = 'Supplier' AND entity_id = ${entityId}::uuid)
         OR (entity_type IN ('SupplierOffer','ProductMatchProposal') AND changes->>'supplierId' = ${supplierId})`
-        : PrismaRuntime.sql`(entity_type = 'SupplierOffer' AND entity_id = ${entityId}::uuid)
+            : PrismaRuntime.sql`(entity_type = 'SupplierOffer' AND entity_id = ${entityId}::uuid)
         OR (entity_type = 'ProductMatchProposal' AND changes->>'offerId' = ${entityId})`;
-    const rows = await this.db.$queryRaw<
-      Array<{
-        id: string;
-        action: string;
-        entityId: string;
-        actorId: string;
-        createdAt: Date;
-        reasonCode: string | null;
-        changes: Prisma.JsonValue;
-      }>
-    >(PrismaRuntime.sql`
+        const from = PrismaRuntime.sql`FROM audit_event WHERE (${supplierAuditProjection}) AND (${conditions})`;
+        let boundary = PrismaRuntime.empty;
+        if (cursor) {
+          const id = cursorId(cursor);
+          const stamp = await anchoredInstant(
+            tx,
+            from,
+            PrismaRuntime.sql`id`,
+            PrismaRuntime.sql`occurred_at`,
+            id,
+            cursorInstant(cursor.occurredAt),
+          );
+          boundary = PrismaRuntime.sql`AND (occurred_at,id) < (${stamp}::timestamptz,${id}::uuid)`;
+        }
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            action: string;
+            entityId: string;
+            actorId: string;
+            createdAt: string;
+            reasonCode: string | null;
+            changedFieldNames: Prisma.JsonValue;
+          }>
+        >(PrismaRuntime.sql`
       SELECT id::text, action, entity_id::text AS "entityId", actor_user_id::text AS "actorId",
-             occurred_at AS "createdAt", reason_code AS "reasonCode", changes
-      FROM audit_event
-      WHERE (action LIKE 'supplier.%' OR action LIKE 'supplier_offer.%' OR action LIKE 'supplier_match.%')
-        AND (${conditions})
-      ${cursor ? PrismaRuntime.sql`AND (occurred_at < ${new Date(cursor.occurredAt)}::timestamptz OR (occurred_at = ${new Date(cursor.occurredAt)}::timestamptz AND id < ${cursor.id}::uuid))` : PrismaRuntime.empty}
+             ${utcText(PrismaRuntime.sql`occurred_at`)} AS "createdAt", reason_code AS "reasonCode", changes->'changedFieldNames' AS "changedFieldNames"
+      ${from} ${boundary}
       ORDER BY occurred_at DESC, id DESC
       LIMIT ${limit + 1}
     `);
-    const page = rows.slice(0, limit);
-    const nextCursor =
-      rows.length > limit && page.length
-        ? encodeCursor({
-            v: 1,
-            fingerprint: fingerprint(filters),
-            occurredAt: page.at(-1)!.createdAt.toISOString(),
-            id: page.at(-1)!.id,
-          })
-        : null;
-    return resultEnvelope(
-      page.map((row) => {
-        const changes = jsonObject(row.changes);
-        return {
-          id: row.id,
-          action: row.action,
-          entityId: row.entityId,
-          actorId: row.actorId,
-          createdAt: row.createdAt,
-          changedFieldNames: Array.isArray(changes.changedFieldNames)
-            ? changes.changedFieldNames
-            : [],
-          reasonCode: row.reasonCode,
-        };
-      }),
-      request.requestId,
-      limit,
-      nextCursor,
+        const page = rows.slice(0, limit);
+        const nextCursor =
+          rows.length > limit && page.length
+            ? encodeCursor({
+                v: 1,
+                fingerprint: fingerprint(filters),
+                occurredAt: page.at(-1)!.createdAt,
+                id: page.at(-1)!.id,
+              })
+            : null;
+        return resultEnvelope(
+          page.map((row) => {
+            return {
+              id: row.id,
+              action: row.action,
+              entityId: row.entityId,
+              actorId: row.actorId,
+              createdAt: nativeOfferUtcText(row.createdAt),
+              changedFieldNames: Array.isArray(row.changedFieldNames)
+                ? row.changedFieldNames
+                : [],
+              reasonCode: row.reasonCode,
+            };
+          }),
+          request.requestId,
+          limit,
+          nextCursor,
+        );
+      },
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 }

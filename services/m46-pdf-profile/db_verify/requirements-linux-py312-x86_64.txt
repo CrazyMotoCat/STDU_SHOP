@@ -1,0 +1,2 @@
+# Private dry verifier parent only; verified CPython3.12 linux/amd64 wheel.
+psycopg2-binary==2.9.11 --hash=sha256:fa0f693d3c68ae925966f0b14b8edda71696608039f4ed61b1fe9ffa468d16db

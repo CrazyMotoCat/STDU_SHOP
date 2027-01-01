@@ -1,21 +1,42 @@
 # Isolated smoke project storage. No named or persistent volumes are used.
+x-smoke-labels: &smoke-labels
+  com.stdu.task: R1-001
+  com.stdu.run: ${STDU_COMPOSE_PROJECT:?Isolated smoke project required}
+
 services:
   postgres:
+    labels: *smoke-labels
     volumes: !override
       - type: tmpfs
         target: /var/lib/postgresql
   redis:
+    labels: *smoke-labels
     volumes: !override
       - type: tmpfs
         target: /data
   api:
+    labels: *smoke-labels
+    build:
+      labels: *smoke-labels
     ports: !override
       - '127.0.0.1:${STDU_SMOKE_API_PORT:-3001}:3001'
     volumes: !override
       - type: tmpfs
         target: /data/files
   web:
+    labels: *smoke-labels
+    build:
+      labels: *smoke-labels
     ports: !override
       - '127.0.0.1:${STDU_SMOKE_WEB_PORT:-3000}:3000'
+
+  ingestion:
+    labels: *smoke-labels
+    build:
+      labels: *smoke-labels
+
+networks:
+  backend:
+    labels: *smoke-labels
 
 volumes: !override {}
