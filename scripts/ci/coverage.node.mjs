@@ -2088,7 +2088,7 @@ const m1OrdinaryTrial = lines(
   '          python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"',
   '          python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"',
   '      - name: Web image resource identity negative tests',
-  '        run: node --test scripts/ci/m1-web-resource-identity.node.mjs',
+  '        run: node --test scripts/ci/m1-web-resource-identity.node.mjs scripts/ci/m1-web-real-receipt.node.mjs',
   '      - name: Install Chromium for built HTTPS web image acceptance',
   '        run: pnpm exec playwright install --with-deps chromium',
   '      - name: Built HTTPS web image and verified cleanup',
@@ -2096,10 +2096,12 @@ const m1OrdinaryTrial = lines(
   '        run: |',
   '          set -euo pipefail',
   '          test "$RUNNER_ENVIRONMENT" = github-hosted',
-  '          log="$(mktemp "$RUNNER_TEMP/m1-web-https-XXXXXXXX")"',
-  '          node scripts/m1-web-image-proof.mjs | tee "$log"',
+  '          proof_dir="$(mktemp -d "$RUNNER_TEMP/m1-web-https-proof-XXXXXXXX")"',
+  '          log="$proof_dir/web.log"',
+  '          node scripts/m1-web-image-proof.mjs --real-receipt "$proof_dir/real-proof.json" | tee "$log"',
   '          test "$(grep -c \'^M1_WEB_HTTPS_PROOF PASS \' "$log")" = 1',
   '          test "$(grep -c \'^M1_WEB_IMAGE_CLEANUP_CONFIRMED$\' "$log")" = 1',
+  '          node scripts/m1-web-real-receipt.mjs --verify "$log" "$proof_dir/real-proof.json" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"',
 ).trimEnd();
 function assertM1OrdinaryCoverage(source) {
   assert.equal(
@@ -2124,6 +2126,30 @@ test('M1 requires all three ordinary persistent trials and cleanup on a hosted r
     ['runs-on: ubuntu-24.04', 'runs-on: self-hosted'],
     ['pnpm install --frozen-lockfile', 'pnpm install'],
     ['python3 -B scripts/m1-ordinary-lifecycle.test.py', 'echo skipped'],
+    [
+      'node --test scripts/ci/m1-web-resource-identity.node.mjs scripts/ci/m1-web-real-receipt.node.mjs',
+      'node --test scripts/ci/m1-web-resource-identity.node.mjs',
+    ],
+    [
+      'node scripts/m1-web-image-proof.mjs --real-receipt "$proof_dir/real-proof.json" | tee "$log"',
+      'echo skip real proof',
+    ],
+    [
+      'node scripts/m1-web-real-receipt.mjs --verify "$log" "$proof_dir/real-proof.json" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"',
+      'echo forged proof',
+    ],
+    [
+      'node scripts/m1-web-real-receipt.mjs --verify "$log" "$proof_dir/real-proof.json" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"',
+      'node scripts/m1-web-real-receipt.mjs --verify "$log" "$proof_dir/real-proof.json" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})" || true',
+    ],
+    [
+      '      - name: Built HTTPS web image and verified cleanup',
+      '      - name: Built HTTPS web image and verified cleanup\n        if: false',
+    ],
+    [
+      '      - name: Built HTTPS web image and verified cleanup',
+      '      - name: Built HTTPS web image and verified cleanup\n        continue-on-error: true',
+    ],
   ]) {
     assert.throws(() =>
       assertM1OrdinaryCoverage(
