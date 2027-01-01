@@ -153,6 +153,22 @@ const r1002bTrials = lines(
   '          test "$(awk \'/^R1_002B_RUN / {print $2}\' "$runs"/*.log | sort -u | wc -l)" = 3',
 );
 
+const m1DiagnosticsProof = lines(
+  '      - name: M1 actual operational diagnostics outage and interruption proof',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          receipt="$(mktemp "$RUNNER_TEMP/m1-diag-XXXXXXXX")"',
+  '          guard_receipt="$(mktemp "$RUNNER_TEMP/m1-diag-guard-XXXXXXXX")"',
+  '          python3 -B scripts/m1-diagnostics-guards.test.py | tee "$guard_receipt"',
+  '          test "$(grep -Fxc \'M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS repeated_signal=1 descendants_absent=1 receipt_absent=1\' "$guard_receipt")" -eq 1',
+  '          test "$(grep -c \'^M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS \' "$guard_receipt")" -eq 1',
+  '          python3 -B scripts/m1-diagnostics-proof.py | tee "$receipt"',
+  '          expected="M1_DIAGNOSTICS_OUTAGE_PASS sha=$GITHUB_SHA tree=$(git rev-parse \'HEAD^{tree}\') next_nest=1 fastapi_nest=1 spoof_rejected=1 secrets_absent=1 cleanup=confirmed"',
+  '          test "$(grep -Fxc "$expected" "$receipt")" -eq 1',
+  '          test "$(grep -c \'^M1_DIAGNOSTICS_OUTAGE_PASS \' "$receipt")" -eq 1',
+);
+
 function expectedFullJob() {
   const anchor = '  quality-and-integration:\n';
   assert.equal(original.split(anchor).length, 2);
@@ -183,6 +199,8 @@ function expectedFullJob() {
     ),
     r1002bTrials,
   );
+  const build = '      - run: pnpm build\n';
+  expected = replaceOnce(expected, build, build + m1DiagnosticsProof);
   const inquiry =
     '      - name: R1-010B disposable PostgreSQL, Redis and inquiry HTTP acceptance\n';
   expected = replaceOnce(
@@ -218,6 +236,54 @@ function assertFullCoverage(workflow) {
 }
 test('FULL retains every original step, env and cleanup in exact order plus the mandatory CAT-03 step', () => {
   assertFullCoverage(full);
+});
+test('FULL requires exact M1 real diagnostics and interruption after the build', () => {
+  assertFullCoverage(full);
+  const proofCommand =
+    'python3 -B scripts/m1-diagnostics-proof.py | tee "$receipt"';
+  const interrupt = 'python3 -B scripts/m1-diagnostics-guards.test.py';
+  for (const [before, after] of [
+    [m1DiagnosticsProof, ''],
+    [m1DiagnosticsProof, m1DiagnosticsProof + m1DiagnosticsProof],
+    [
+      m1DiagnosticsProof,
+      m1DiagnosticsProof.replace(
+        '        shell: bash',
+        '        if: false\n        shell: bash',
+      ),
+    ],
+    [
+      m1DiagnosticsProof,
+      m1DiagnosticsProof.replace(
+        '        shell: bash',
+        '        continue-on-error: true\n        shell: bash',
+      ),
+    ],
+    [proofCommand, 'echo forged proof'],
+    [proofCommand, proofCommand + ' || true'],
+    [interrupt, 'echo skip interruption'],
+    [
+      'M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS repeated_signal=1 descendants_absent=1 receipt_absent=1',
+      'M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS forged',
+    ],
+    [
+      m1DiagnosticsProof,
+      m1DiagnosticsProof.replace('sha=$GITHUB_SHA', 'sha=main'),
+    ],
+    [
+      m1DiagnosticsProof,
+      m1DiagnosticsProof.replace(
+        'tree=$(git rev-parse',
+        'tree=forged$(git rev-parse',
+      ),
+    ],
+    [m1DiagnosticsProof, m1DiagnosticsProof.replace(' -eq 1', ' -ge 0')],
+    [
+      '      - run: pnpm build\n' + m1DiagnosticsProof,
+      m1DiagnosticsProof + '      - run: pnpm build\n',
+    ],
+  ])
+    assert.throws(() => assertFullCoverage(replaceOnce(full, before, after)));
 });
 test('FULL rejects a missing, duplicate, altered, skipped or moved CAT-03 step', () => {
   const mutations = [
@@ -481,6 +547,62 @@ test('FULL requires actual isolated R1-018 and default-closed CAT-03 on the exac
   ])
     assert.throws(() =>
       assertM2ContentCoverage(replaceOnce(full, before, after)),
+    );
+});
+const nativeM1OperatorProof = lines(
+  '# Separately named M1 DB subproof. Reuse ONLY the already pinned PG18.6 build.',
+  'node --test apps/api/scripts/operator-database.node.mjs',
+  'node apps/api/scripts/verify-operator-target.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/m1-operator.log"',
+  'node scripts/ci/m1-operator-native-receipt.mjs "$work/m1-operator.log" "$GITHUB_SHA" "$(git rev-parse \'HEAD^{tree}\')"',
+);
+function assertNativeM1OperatorCoverage(source) {
+  assert.equal(
+    section(
+      source,
+      'pnpm install --frozen-lockfile\n',
+      'pnpm --filter @stdu/api db:generate',
+    ),
+    nativeM1OperatorProof.trimEnd(),
+  );
+  for (const command of [
+    'node --test apps/api/scripts/operator-database.node.mjs',
+    'node apps/api/scripts/verify-operator-target.mjs',
+    'node scripts/ci/m1-operator-native-receipt.mjs',
+    'python3 -B scripts/ci/r1-018-native-receipt.py',
+  ])
+    assert.equal(source.split(command).length, 2);
+  assert(source.includes('set -euo pipefail\n'));
+  assert(!/\|\|\s*true|\bset\s+\+e\b|\bexit\s+0\b/.test(source));
+}
+test('Pinned native runner requires independent M1 DB negative evidence and existing M2 receipt', () => {
+  const script = read('scripts/ci/r1-018-native-hosted.sh');
+  assertNativeM1OperatorCoverage(script);
+  for (const [before, after] of [
+    [nativeM1OperatorProof, ''],
+    [nativeM1OperatorProof, nativeM1OperatorProof + nativeM1OperatorProof],
+    [
+      'node --test apps/api/scripts/operator-database.node.mjs',
+      'echo skip db tests',
+    ],
+    ['node apps/api/scripts/verify-operator-target.mjs', 'echo forge'],
+    ['node scripts/ci/m1-operator-native-receipt.mjs', 'echo forge receipt'],
+    [
+      nativeM1OperatorProof,
+      nativeM1OperatorProof.replace('$GITHUB_SHA', 'main'),
+    ],
+    [
+      nativeM1OperatorProof,
+      nativeM1OperatorProof.replace('| tee', '|| true | tee'),
+    ],
+    ['set -euo pipefail', 'set +e'],
+    ['python3 -B scripts/ci/r1-018-native-receipt.py', 'echo skip m2 receipt'],
+    [
+      'pnpm install --frozen-lockfile\n' + nativeM1OperatorProof,
+      nativeM1OperatorProof + 'pnpm install --frozen-lockfile\n',
+    ],
+  ])
+    assert.throws(() =>
+      assertNativeM1OperatorCoverage(replaceOnce(script, before, after)),
     );
 });
 const m46Needs = lines(
