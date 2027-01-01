@@ -1,3 +1,4 @@
+import { prepareComposeFixtureRole } from './fixture-role.mjs';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { spawn } from 'node:child_process';
@@ -316,10 +317,11 @@ async function main() {
     MIGRATION_DATABASE_URL: ownerUrl,
     STDU_RUNTIME_PASSWORD: runtimePassword,
   };
-  await run(
-    process.execPath,
-    [resolve(apiRoot, 'scripts/prepare-runtime-role.mjs')],
-    { env: migrationEnv },
+  await prepareComposeFixtureRole(
+    compose,
+    composeEnv,
+    ownerUrl,
+    runtimePassword,
   );
   await run(process.execPath, [prismaCli, 'migrate', 'deploy'], {
     cwd: apiRoot,

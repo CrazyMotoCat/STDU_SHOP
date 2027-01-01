@@ -1,3 +1,14 @@
+# M1 final technical polish 2027-01-02
+
+- TASK: M1-POLISH-02; safe operator DB/Docker identity, common operational diagnostics, genuine HTTPS staff vertical; M1 only.
+- BASE: `cd1072df017ebced6364d289b4ed582b3077469f` after #145; verified source baseline39fe0c0 exact FULL53134668972 20/20.
+- STATUS: PENDING_INTEGRATION; independent reviewed local slices DB6572baf, Docker1b7bca7, observabilityba2ee2a, HTTPS c7bdda0. Actual native prior and distinct scope evidence in plan; real Docker hosted required.
+- EVIDENCE: [final polish plan](../../../docs/plans/M1_FINAL_POLISH_ACCEPTANCE_20270102.md).
+- NEXT_ACTION: verify exact combined source/actual tests and CI policy; normal required FAST/FULL on latest head/candidate, then merge and actual post-main exact gate. No production, RC-09/offsite or non-M1 business work.
+- LIMITS: full staged legacy CAT-03 shadow replay fails also direct Prisma; guarded deploy/no-op and separate historical M1 dev-create-only proved. No FROZEN edit or reset.
+
+---
+
 # M1: полировка после RC-аудита
 
 - TASK: M1-POLISH-01, исправление обнаруженных пробелов конфигурации, входа и доказательных проверок.

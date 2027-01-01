@@ -1,3 +1,4 @@
+import { prepareNetworkFixtureRole } from '../apps/api/scripts/fixture-role.mjs';
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -1286,14 +1287,15 @@ async function setup() {
     env: migrationEnv,
     timeoutMs: 180_000,
   });
-  await run('pnpm', ['--filter', '@stdu/api', 'db:runtime-role:init'], {
-    env: migrationEnv,
-    timeoutMs: 60_000,
-  });
-  await run('pnpm', ['--filter', '@stdu/api', 'db:migrate:deploy'], {
-    env: migrationEnv,
-    timeoutMs: 180_000,
-  });
+  await prepareNetworkFixtureRole(ownerDatabaseUrl, runtimePassword);
+  await run(
+    'pnpm',
+    ['--filter', '@stdu/api', 'exec', 'prisma', 'migrate', 'deploy'],
+    {
+      env: migrationEnv,
+      timeoutMs: 180_000,
+    },
+  );
 
   database = new Client({
     connectionString: ownerDatabaseUrl,

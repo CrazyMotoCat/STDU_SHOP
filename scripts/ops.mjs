@@ -1,58 +1,51 @@
 import { pathToFileURL } from 'node:url';
-import {
-  compose,
-  loadLocalEnv,
-  requireFreePort,
-  requireLocalDocker,
-  runningServices,
-  reportFailure,
-} from './lib.mjs';
+import { loadLocalEnv, requireFreePort, reportFailure } from './lib.mjs';
 import { withHostApps } from './host-apps.mjs';
+import {
+  bindOrdinaryTarget,
+  inspectOrdinaryTarget,
+  operateOrdinaryTarget,
+  pinnedCompose,
+  resolveDockerTarget,
+  assertDockerTarget,
+} from './docker-target.mjs';
 
-export async function infraUp() {
-  const running = await runningServices();
-  if (
-    running.some((service) => ['web', 'api', 'ingestion'].includes(service))
-  ) {
-    throw new Error(
-      'Full Compose apps are running. Run pnpm compose:stop before host development.',
-    );
-  }
-  await compose(
-    ['up', '-d', '--wait', '--wait-timeout', '90', 'postgres', 'redis'],
-    {},
-    true,
-  );
-}
-
-export async function composeUp() {
-  const running = await runningServices();
-  const overrides = process.env.STDU_ISOLATED_TEST === '1' ? process.env : {};
-  if (!running.includes('web'))
-    await requireFreePort(Number(overrides.STDU_SMOKE_WEB_PORT || 3000));
-  if (!running.includes('api'))
-    await requireFreePort(Number(overrides.STDU_SMOKE_API_PORT || 3001));
-  await compose(['up', '-d', '--build', '--wait', '--wait-timeout', '180']);
-}
+export const infraUp = () => operateOrdinaryTarget('infra-up');
+export const composeUp = () => operateOrdinaryTarget('compose-up');
 
 async function main() {
   loadLocalEnv();
-  await requireLocalDocker();
   switch (process.argv[2]) {
     case 'infra-up':
       await infraUp();
       break;
     case 'infra-stop':
-      await compose(['stop', 'postgres', 'redis']);
+      await operateOrdinaryTarget('infra-stop');
       break;
     case 'compose-up':
       await composeUp();
       break;
     case 'compose-stop':
-      await compose(['stop']);
+      await operateOrdinaryTarget('compose-stop');
       break;
-    case 'status':
-      await compose(['ps']);
+    case 'status': {
+      const target = await resolveDockerTarget();
+      await assertDockerTarget(target);
+      await pinnedCompose(target, ['ps']);
+      break;
+    }
+    case 'target-inspect':
+      console.log(JSON.stringify(await inspectOrdinaryTarget(), null, 2));
+      break;
+    case 'target-bind':
+      if (process.argv.length !== 5 || process.argv[3] !== '--confirm')
+        throw new Error(
+          'Use target-inspect and explicitly confirm its exact fingerprint.',
+        );
+      await bindOrdinaryTarget(process.argv[4]);
+      console.log(
+        'Local preserve/start/stop target receipt bound; no Docker mutation.',
+      );
       break;
     case 'dev': {
       for (const port of [3000, 3001, 8000]) await requireFreePort(port);

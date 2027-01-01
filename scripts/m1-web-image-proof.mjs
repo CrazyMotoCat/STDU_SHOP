@@ -10,6 +10,12 @@ import {
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { verifyM1WebBrowser } from './m1-web-browser-proof.mjs';
+import { verifyM1RealWebBrowser } from './m1-web-real-proof.mjs';
+import {
+  publishM1RealReceipt,
+  verifiedRunnerReceiptPath,
+  verifyM1RealImageReceipt,
+} from './m1-web-real-receipt.mjs';
 import {
   proof,
   proofLabel,
@@ -253,7 +259,12 @@ const git = (args) =>
 if (git(['rev-parse', 'HEAD']) !== commit || git(['status', '--porcelain']))
   throw new Error('Web image proof requires the clean exact checked-out SHA.');
 
-let failure;
+const [receiptMode, receiptPath, ...extraArgs] = process.argv.slice(2);
+if (receiptMode !== '--real-receipt' || extraArgs.length || !receiptPath)
+  throw Error('Missing private real HTTPS receipt path');
+verifiedRunnerReceiptPath(receiptPath, process.env.RUNNER_TEMP);
+const tree = git(['rev-parse', 'HEAD^{tree}']);
+let failure, realProof;
 try {
   daemon = daemonId();
   if (inspect('image', tag) || inspect('container', name))
@@ -322,6 +333,22 @@ try {
   )
     throw new Error('Expected one loopback-only web binding.');
   const port = Number(binding[0].HostPort);
+  if (!Number.isInteger(port) || port < 1 || port > 65535)
+    throw Error('Invalid owned web binding');
+  checkpoint('CONTAINER_RUNNING', { webPort: port });
+  const verifyLiveWeb = () => {
+    sameDaemon();
+    if (!imageByLedger()) throw Error('Owned web image no longer confirmed');
+    const current = containerByLedger();
+    const bound = current?.NetworkSettings?.Ports?.['3000/tcp'];
+    if (
+      !current?.State?.Running ||
+      bound?.length !== 1 ||
+      bound[0].HostIp !== '127.0.0.1' ||
+      Number(bound[0].HostPort) !== port
+    )
+      throw Error('Owned web binding changed');
+  };
   const invalid = invoke([
     'container',
     'exec',
@@ -364,6 +391,16 @@ try {
   console.log(
     'M1_WEB_HTTPS_PROOF PASS built image and synthetic same-origin staff browser flow',
   );
+  verifyLiveWeb();
+  realProof = await verifyM1RealWebBrowser(port, {
+    sha: commit,
+    tree,
+    daemon,
+    signal: controller.signal,
+  });
+  active();
+  verifyLiveWeb();
+  checkpoint('REAL_BROWSER_VERIFIED');
 } catch (error) {
   failure = error;
 }
@@ -381,3 +418,22 @@ if (intent) {
   }
 }
 if (failure) throw failure;
+active();
+const receipt = verifyM1RealImageReceipt(
+  {
+    ...realProof,
+    image: {
+      run: ledger.run,
+      daemon: ledger.daemon,
+      image: ledger.image,
+      container: ledger.container,
+      webPort: ledger.webPort,
+      cleanup: ledger.state === 'CLEANUP_CONFIRMED' ? 'CONFIRMED' : 'BLOCKED',
+    },
+  },
+  commit,
+  tree,
+);
+publishM1RealReceipt(receiptPath, receipt, active, (marker) =>
+  console.log(marker),
+);

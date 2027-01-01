@@ -1,3 +1,4 @@
+import { prepareNativeFixtureRole } from '../../apps/api/scripts/fixture-role.mjs';
 // Linux, isolated synthetic acceptance only. Never connects to an existing DB,
 // Redis, API, staff account or document directory. Existing loopback listeners
 // fail the run rather than being reused or killed.
@@ -337,12 +338,7 @@ try {
   const red = start(redis, [redisConfig], runDir, base);
   const store = join(runDir, 'files');
   await mkdir(store, { mode: 0o700 });
-  await run(
-    exe,
-    [join(api, 'scripts/prepare-runtime-role.mjs')],
-    api,
-    envMigration,
-  );
+  await prepareNativeFixtureRole(pgData, ownerUrl, runtimePassword);
   await run(exe, [prisma, 'generate'], api, envMigration);
   await run(exe, [prisma, 'migrate', 'deploy'], api, envMigration);
   if (full) {

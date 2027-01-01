@@ -123,7 +123,7 @@ jobs:
           python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"
           python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"
       - name: Web image resource identity negative tests
-        run: node --test scripts/ci/m1-web-resource-identity.node.mjs
+        run: node --test scripts/ci/m1-web-resource-identity.node.mjs scripts/ci/m1-web-real-receipt.node.mjs
       - name: Install Chromium for built HTTPS web image acceptance
         run: pnpm exec playwright install --with-deps chromium
       - name: Built HTTPS web image and verified cleanup
@@ -131,10 +131,12 @@ jobs:
         run: |
           set -euo pipefail
           test "$RUNNER_ENVIRONMENT" = github-hosted
-          log="$(mktemp "$RUNNER_TEMP/m1-web-https-XXXXXXXX")"
-          node scripts/m1-web-image-proof.mjs | tee "$log"
+          proof_dir="$(mktemp -d "$RUNNER_TEMP/m1-web-https-proof-XXXXXXXX")"
+          log="$proof_dir/web.log"
+          node scripts/m1-web-image-proof.mjs --real-receipt "$proof_dir/real-proof.json" | tee "$log"
           test "$(grep -c '^M1_WEB_HTTPS_PROOF PASS ' "$log")" = 1
           test "$(grep -c '^M1_WEB_IMAGE_CLEANUP_CONFIRMED$' "$log")" = 1
+          node scripts/m1-web-real-receipt.mjs --verify "$log" "$proof_dir/real-proof.json" "$GITHUB_SHA" "$(git rev-parse HEAD^{tree})"
 
   m3-extracted-csv:
     name: M3 SRC-07 retained CSV and unlinked supplier comparison
@@ -598,6 +600,19 @@ jobs:
           done
           test "$(awk '/^R1_002B_RUN / {print $2}' "$runs"/*.log | sort -u | wc -l)" = 3
       - run: pnpm build
+      - name: M1 actual operational diagnostics outage and interruption proof
+        shell: bash
+        run: |
+          set -euo pipefail
+          receipt="$(mktemp "$RUNNER_TEMP/m1-diag-XXXXXXXX")"
+          guard_receipt="$(mktemp "$RUNNER_TEMP/m1-diag-guard-XXXXXXXX")"
+          python3 -B scripts/m1-diagnostics-guards.test.py | tee "$guard_receipt"
+          test "$(grep -Fxc 'M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS repeated_signal=1 descendants_absent=1 receipt_absent=1' "$guard_receipt")" -eq 1
+          test "$(grep -c '^M1_DIAGNOSTICS_INTERRUPT_NEGATIVE_PASS ' "$guard_receipt")" -eq 1
+          python3 -B scripts/m1-diagnostics-proof.py | tee "$receipt"
+          expected="M1_DIAGNOSTICS_OUTAGE_PASS sha=$GITHUB_SHA tree=$(git rev-parse 'HEAD^{tree}') next_nest=1 fastapi_nest=1 spoof_rejected=1 secrets_absent=1 cleanup=confirmed"
+          test "$(grep -Fxc "$expected" "$receipt")" -eq 1
+          test "$(grep -c '^M1_DIAGNOSTICS_OUTAGE_PASS ' "$receipt")" -eq 1
       - name: R1-006B disposable PostgreSQL, parser, HTTP and Staff UI acceptance
         run: pnpm test:r1-006b
       - name: R1-007B disposable PostgreSQL, Redis and supplier HTTP acceptance

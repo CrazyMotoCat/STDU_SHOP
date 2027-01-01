@@ -22,6 +22,39 @@ describe('API health boundary', () => {
     expect(new HealthController({ check }).live()).toEqual({ status: 'ok' });
     expect(check).not.toHaveBeenCalled();
   });
+  it('logs only the first readiness observation and actual state transitions', async () => {
+    const ids = [
+      '1c9587ac-c384-4232-82a4-4a05f576b496',
+      '4be97be6-6372-4e98-806a-d4e228172b80',
+    ] as const;
+    let down = false;
+    const controller = new HealthController({
+      check: async () => ({
+        redis: down ? 'down' : 'up',
+        postgres: 'up',
+      }),
+    });
+    const output = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      await controller.ready({ requestId: ids[0] });
+      await controller.ready({ requestId: ids[1] });
+      down = true;
+      await expect(
+        controller.ready({ requestId: ids[1] }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      await expect(
+        controller.ready({ requestId: ids[0] }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+      expect(output.mock.calls).toEqual([
+        [JSON.stringify({ code: 'READINESS_UP', requestId: ids[0] })],
+        [JSON.stringify({ code: 'READINESS_DOWN', requestId: ids[1] })],
+      ]);
+    } finally {
+      output.mockRestore();
+    }
+  });
   it('requires both dependencies to be ready', async () => {
     const controller = new HealthController({
       check: async () => ({ postgres: 'up', redis: 'up' }),
