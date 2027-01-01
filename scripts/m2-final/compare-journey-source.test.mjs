@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vitest';
 import {
   awaitCompareSource,
+  faultCompareScript,
   isCompareDocumentScript,
 } from './compare-journey-source.mjs';
 
@@ -146,4 +147,68 @@ test('source readiness rejects incorrect preserved href and incorrect tab state'
     await assert.rejects(ready);
     assert.ok(!calls.includes('arm destination fault'));
   }
+});
+
+test('failed script witnesses require an acknowledged abort; rejected aborts never count', async () => {
+  let acknowledge,
+    reject,
+    witnesses = 0;
+  const pending = new Promise((ok) => {
+    acknowledge = ok;
+  });
+  const call = faultCompareScript(
+    {
+      abort(reason) {
+        assert.equal(reason, 'failed');
+        return pending;
+      },
+    },
+    'failed',
+    undefined,
+    () => witnesses++,
+  );
+  assert.equal(witnesses, 0);
+  acknowledge();
+  await call;
+  assert.equal(witnesses, 1);
+  const rejected = new Promise((_, no) => {
+    reject = no;
+  });
+  const fail = faultCompareScript(
+    {
+      abort() {
+        return rejected;
+      },
+    },
+    'failed',
+    undefined,
+    () => witnesses++,
+  );
+  reject(Error('canceled before abort acknowledgement'));
+  await assert.rejects(fail);
+  assert.equal(witnesses, 1);
+});
+
+test('delayed script witnesses enter a real hold before continuing', async () => {
+  let release,
+    witnesses = 0,
+    continues = 0;
+  const held = new Promise((ok) => {
+    release = ok;
+  });
+  const call = faultCompareScript(
+    {
+      async continue() {
+        continues++;
+      },
+    },
+    'delayed',
+    held,
+    () => witnesses++,
+  );
+  assert.equal(witnesses, 1);
+  assert.equal(continues, 0);
+  release();
+  await call;
+  assert.equal(continues, 1);
 });

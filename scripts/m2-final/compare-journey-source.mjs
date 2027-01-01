@@ -47,3 +47,18 @@ export function isCompareDocumentScript(
     return false;
   }
 }
+
+// A failed-transport witness follows an acknowledged abort, not merely an
+// attempted one that might be canceled while the document is changing. A
+// delayed-transport witness is made when the actual request enters the hold.
+export async function faultCompareScript(route, mode, held, witness) {
+  assert.ok(['failed', 'delayed'].includes(mode));
+  if (mode === 'failed') {
+    await route.abort('failed');
+    witness();
+  } else {
+    witness();
+    await held;
+    await route.continue();
+  }
+}

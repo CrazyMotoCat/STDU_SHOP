@@ -7,6 +7,7 @@ import { browserInputs } from './lab-inputs.mjs';
 import { browserCloser } from './owned-process.mjs';
 import {
   awaitCompareSource,
+  faultCompareScript,
   isCompareDocumentScript,
   readComparisonSelection,
 } from './compare-journey-source.mjs';
@@ -263,22 +264,22 @@ async function reopenAndRemoveWithoutReact(
       mainFrame,
     };
     try {
-      if (isCompareDocumentScript(metadata, destination)) {
-        openingScriptRequests++;
-        signalOpening();
-      } else if (isCompareDocumentScript(metadata, removalDestination)) {
-        removalScriptRequests++;
-        signalRemoval();
-      } else {
+      const opening = isCompareDocumentScript(metadata, destination);
+      if (!opening && !isCompareDocumentScript(metadata, removalDestination)) {
         // Never block a late catalog script or credit it as a comparison fault.
         await route.continue();
         return;
       }
-      if (mode === 'failed') await route.abort('failed');
-      else {
-        await held;
-        await route.continue();
-      }
+      await faultCompareScript(route, mode, held, () => {
+        if (releasing) return;
+        if (opening) {
+          openingScriptRequests++;
+          signalOpening();
+        } else {
+          removalScriptRequests++;
+          signalRemoval();
+        }
+      });
     } catch (e) {
       // Navigation cancels still-held old document requests. Treat an
       // earlier routing failure, or any unrelated release error, as a failure.
@@ -316,6 +317,11 @@ async function reopenAndRemoveWithoutReact(
     expectedRemoval.searchParams.delete('item');
     expectedRemoval.searchParams.append('item', fixture.survivor.slug);
     assert.equal(removalDestination.href, expectedRemoval.href);
+    assert.equal(
+      await link.getAttribute('data-stdu-early-compare-remove'),
+      '',
+      'client handler must remain unhydrated at the native click',
+    );
     await Promise.all([
       page.waitForURL((u) => u.href === removalDestination.href, {
         waitUntil: 'commit',
