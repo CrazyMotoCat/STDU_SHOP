@@ -43,6 +43,20 @@ const runtimeEnabled = Boolean(
   process.env.STAFF_DATABASE_URL &&
   process.env.REDIS_URL,
 );
+// The supplemental browser route is a separate, explicitly enabled native
+// profile. Standard catalog acceptance keeps its historical no-skip cases.
+const relationBrowserRequested =
+  process.env.M2_RELATIONS_BROWSER_TEST === '1' ||
+  process.env.M2_RELATIONS_BROWSER_ORIGIN !== undefined;
+if (
+  relationBrowserRequested &&
+  (!runtimeEnabled ||
+    process.env.M2_RELATIONS_BROWSER_TEST !== '1' ||
+    process.env.M2_RELATIONS_BROWSER_ORIGIN !== 'http://127.0.0.1:3000')
+)
+  throw new Error(
+    'M2-RELATIONS requires the explicit disposable browser profile and exact loopback origin.',
+  );
 const testPermissions = [
   'catalog.references.read',
   'catalog.products.read',
@@ -3519,6 +3533,331 @@ describe.skipIf(!runtimeEnabled)(
       );
       expect(publicArchived.status).toBe(404);
     });
+
+    if (relationBrowserRequested)
+      it('M2-RELATIONS: actual editor and separate reviewer browser, native API/PG pins, stale conflict and read-only denial', async () => {
+        const { withM2RelationsBrowser } =
+          await import('./fixtures/m2-relations-ui.js');
+        const category = await makeCategory(fullActor.agent);
+        const prefix = randomSlug('relations-ui');
+        const sourceSku = prefix + '-source';
+        const targetSlug = prefix + '-target';
+        const target = await publishProduct(
+          fullActor.agent,
+          await makeProduct(fullActor.agent, category.id, {
+            slug: targetSlug,
+            originalPartNumber: targetSlug,
+          }),
+        );
+        const source = await makeProduct(fullActor.agent, category.id, {
+          slug: sourceSku,
+          originalPartNumber: sourceSku,
+        });
+        const readerSku = prefix + '-reader';
+        const readerDraft = await makeProduct(fullActor.agent, category.id, {
+          slug: readerSku,
+          originalPartNumber: readerSku,
+        });
+        const editor = await makeActor(
+          [
+            'catalog.products.read',
+            'catalog.products.relations.write',
+            'catalog.products.submit',
+          ],
+          'relations-ui-editor',
+        );
+        const reviewer = await makeActor(
+          ['catalog.products.read', 'catalog.products.publish'],
+          'relations-ui-reviewer',
+        );
+        expect(editor.id).not.toBe(reviewer.id);
+        const originalSource = await getProduct(editor.agent, source.id);
+        const initialDraft = originalSource.currentDraftRevisionId!;
+        expect(initialDraft).toEqual(expect.any(String));
+        const noWrite = await readOnlyActor.agent.write(
+          'PUT',
+          `/v1/staff/catalog/products/${readerDraft.id}/relations`,
+          { expectedVersion: readerDraft.version, relations: [] },
+        );
+        expect(noWrite.status).toBe(403);
+        expect(
+          (
+            await readOnlyActor.agent.request(
+              'GET',
+              `/v1/staff/catalog/products/${readerDraft.id}/relations`,
+            )
+          ).status,
+        ).toBe(200);
+        async function republish(current: Product, summary: string) {
+          const update = await fullActor.agent.write(
+            'PATCH',
+            `/v1/staff/catalog/products/${current.id}`,
+            {
+              expectedVersion: current.version,
+              baseRevisionId: current.publishedRevisionId,
+              summary,
+            },
+          );
+          expect(update.status, JSON.stringify(update.body)).toBe(200);
+          return publishProduct(
+            fullActor.agent,
+            await getProduct(fullActor.agent, current.id),
+          );
+        }
+        const relationAudit = () =>
+          db!.auditEvent.count({
+            where: {
+              action: 'catalog.product.relations.changed',
+              actorUserId: editor.id,
+              outcome: 'SUCCESS',
+            },
+          });
+        const beforeAudit = await relationAudit();
+        const relationPath = `/v1/staff/catalog/products/${source.id}/relations`;
+        let currentTarget = target;
+        let savedRevision = '';
+        await withM2RelationsBrowser(
+          apiUrl,
+          process.env.M2_RELATIONS_BROWSER_ORIGIN!,
+          async (open) => {
+            const readerPage = await open(
+              readOnlyActor.email,
+              readOnlyActor.password,
+              readerSku,
+            );
+            expect(
+              await readerPage
+                .getByRole('button', { name: 'Сохранить связи в черновике' })
+                .count(),
+            ).toBe(0);
+            expect(
+              await readerPage
+                .getByText('Аксессуары и совместимое оборудование черновика', {
+                  exact: true,
+                })
+                .count(),
+            ).toBe(0);
+            await readerPage.close();
+            const editorPage = await open(
+              editor.email,
+              editor.password,
+              sourceSku,
+            );
+            const button = (name: string) =>
+              editorPage.getByRole('button', { name, exact: true });
+            const choose = async (
+              revisionId: string,
+              type: 'ACCESSORY' | 'COMPATIBLE_EQUIPMENT',
+            ) => {
+              await editorPage
+                .getByLabel('Опубликованный товар и редакция')
+                .selectOption(target.id + ':' + revisionId);
+              await editorPage
+                .getByLabel('Тип ручной связи')
+                .selectOption(type);
+              await button('Добавить связь').click();
+            };
+            await button('Сохранить связи в черновике').waitFor();
+            await choose(target.publishedRevisionId!, 'ACCESSORY');
+            expect(await button('Отправить на проверку').isEnabled()).toBe(
+              false,
+            );
+            currentTarget = await republish(
+              target,
+              'Target republished while editor form retains its old exact pin.',
+            );
+            expect(currentTarget.publishedRevisionId).not.toBe(
+              target.publishedRevisionId,
+            );
+            const staleResponse = editorPage.waitForResponse(
+              (r) =>
+                new URL(r.url()).pathname === relationPath &&
+                r.request().method() === 'PUT',
+            );
+            await button('Сохранить связи в черновике').click();
+            const stale = await staleResponse;
+            expect(stale.status()).toBe(409);
+            expect((await stale.json()).code).toBe('REFERENCE_IN_USE');
+            await editorPage
+              .getByText(/Конфликт версий или состояния\. Ваш ввод сохранён/)
+              .waitFor();
+            expect(
+              await editorPage
+                .getByText(target.publishedRevisionId!, { exact: true })
+                .count(),
+            ).toBeGreaterThan(0);
+            expect(
+              await button('Сохранить связи в черновике').isEnabled(),
+            ).toBe(false);
+            const afterConflict = await getProduct(editor.agent, source.id);
+            expect(afterConflict.version).toBe(originalSource.version);
+            expect(afterConflict.currentDraftRevisionId).toBe(initialDraft);
+            expect(await relationAudit()).toBe(beforeAudit);
+            expect(
+              await db!.productRelation.count({
+                where: { sourceRevisionId: initialDraft },
+              }),
+            ).toBe(0);
+            await button('Обновить карточку').click();
+            const discard = button(
+              'Сбросить правки и открыть актуальную редакцию',
+            );
+            await discard.waitFor();
+            editorPage.once('dialog', (dialog) => dialog.accept());
+            await discard.click();
+            await button('Сохранить связи в черновике').waitFor();
+            await choose(
+              currentTarget.publishedRevisionId!,
+              'COMPATIBLE_EQUIPMENT',
+            );
+            const writeResponse = editorPage.waitForResponse(
+              (r) =>
+                new URL(r.url()).pathname === relationPath &&
+                r.request().method() === 'PUT',
+            );
+            await button('Сохранить связи в черновике').click();
+            const saved = await writeResponse;
+            expect(saved.status()).toBe(200);
+            expect((await saved.json()).data).toEqual({
+              id: source.id,
+              version: originalSource.version + 1,
+            });
+            await editorPage
+              .getByText('Ручные связи сохранены в черновике.', { exact: true })
+              .waitFor();
+            await button('Сохранить связи в черновике').waitFor();
+            const current = await getProduct(editor.agent, source.id);
+            savedRevision = current.currentDraftRevisionId!;
+            expect(savedRevision).not.toBe(initialDraft);
+            expect(current.publishedRevisionId).toBeNull();
+            const persisted = await db!.productRelation.findMany({
+              where: { sourceRevisionId: savedRevision },
+            });
+            expect(persisted).toHaveLength(1);
+            expect(persisted[0]).toMatchObject({
+              targetProductId: target.id,
+              targetRevisionId: currentTarget.publishedRevisionId,
+              relationType: 'COMPATIBLE_EQUIPMENT',
+              sortOrder: 0,
+            });
+            expect(
+              await db!.productRelation.count({
+                where: { sourceRevisionId: initialDraft },
+              }),
+            ).toBe(0);
+            expect(
+              await db!.catalogProductRevision.findUniqueOrThrow({
+                where: { id: savedRevision },
+              }),
+            ).toMatchObject({ createdByUserId: editor.id, state: 'DRAFT' });
+            expect(await relationAudit()).toBe(beforeAudit + 1);
+            expect(
+              await db!.auditEvent.count({
+                where: {
+                  action: 'catalog.product.relations.changed',
+                  actorUserId: editor.id,
+                  outcome: 'SUCCESS',
+                  entityId: savedRevision,
+                },
+              }),
+            ).toBe(1);
+            const submittedResponse = editorPage.waitForResponse(
+              (r) =>
+                new URL(r.url()).pathname ===
+                  `/v1/staff/catalog/products/${source.id}/submit` &&
+                r.request().method() === 'POST',
+            );
+            await button('Отправить на проверку').click();
+            expect((await submittedResponse).status()).toBe(200);
+            await editorPage
+              .getByText('Редакция отправлена на проверку.', { exact: true })
+              .waitFor();
+            expect(
+              await editorPage
+                .getByRole('button', { name: /Опубликовать редакцию/ })
+                .count(),
+            ).toBe(0);
+            const pending = await getProduct(editor.agent, source.id);
+            expect(pending.pendingRevisionId).toBe(savedRevision);
+            expect(
+              (
+                await editor.agent.write(
+                  'POST',
+                  `/v1/staff/catalog/products/${source.id}/review`,
+                  {
+                    expectedVersion: pending.version,
+                    revisionId: savedRevision,
+                    decision: 'PUBLISH',
+                  },
+                )
+              ).status,
+            ).toBe(403);
+            await editorPage.close();
+            const reviewerPage = await open(
+              reviewer.email,
+              reviewer.password,
+              sourceSku,
+            );
+            const publish = reviewerPage.getByRole('button', {
+              name: /Опубликовать редакцию/,
+            });
+            const publishedResponse = reviewerPage.waitForResponse(
+              (r) =>
+                new URL(r.url()).pathname ===
+                  `/v1/staff/catalog/products/${source.id}/review` &&
+                r.request().method() === 'POST',
+            );
+            await publish.click();
+            expect((await publishedResponse).status()).toBe(200);
+            await reviewerPage
+              .getByText('Редакция опубликована.', { exact: true })
+              .waitFor();
+            expect(
+              await db!.catalogProductRevision.findUniqueOrThrow({
+                where: { id: savedRevision },
+              }),
+            ).toMatchObject({
+              state: 'PUBLISHED',
+              createdByUserId: editor.id,
+              decidedByUserId: reviewer.id,
+            });
+            await reviewerPage.close();
+          },
+        );
+        const guest = new StaffAgent();
+        guest.baseUrl = apiUrl;
+        const publicSource = await guest.request(
+          'GET',
+          `/v1/public/catalog/products/${sourceSku}`,
+        );
+        expect(publicSource.status).toBe(200);
+        expect(data(publicSource).relations as JsonRecord[]).toEqual([
+          expect.objectContaining({
+            relationType: 'COMPATIBLE_EQUIPMENT',
+            target: expect.objectContaining({ slug: targetSlug }),
+          }),
+        ]);
+        await republish(
+          currentTarget,
+          'Second target republish hides rather than retargeting the old published relation.',
+        );
+        const stalePublic = await guest.request(
+          'GET',
+          `/v1/public/catalog/products/${sourceSku}`,
+        );
+        expect(stalePublic.status).toBe(200);
+        expect(data(stalePublic).relations).toEqual([]);
+        expect(
+          await db!.productRelation.findFirstOrThrow({
+            where: { sourceRevisionId: savedRevision },
+          }),
+        ).toMatchObject({
+          targetProductId: target.id,
+          targetRevisionId: currentTarget.publishedRevisionId,
+          relationType: 'COMPATIBLE_EQUIPMENT',
+        });
+        expect(await relationAudit()).toBe(beforeAudit + 1);
+      }, 180_000);
 
     it('CATB-22/23/24/25/35/37: public projection, manual relations, typed filters and bounded direct-child pagination', async () => {
       const parent = await makeCategory(fullActor.agent, { sortOrder: 10 });

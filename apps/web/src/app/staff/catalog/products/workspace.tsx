@@ -20,6 +20,20 @@ import {
 } from './api';
 import ProductEditor, { LocalDraft, type DraftInput } from './editor';
 import ProductMediaEditor from './media-editor';
+import ProductRelationsEditor, {
+  canEditRelations,
+  isRelationAuthorityLost,
+  RelationAuthorityChanged,
+  relationDraft,
+  relationRead,
+  readRelationTargets,
+  sameRelationAuthority,
+  sameRelationDraft,
+  verifyRelationAuthority,
+  type Relation,
+  type RelationAuthority,
+  type RelationSource,
+} from './relations-editor';
 import styles from '../imports/workspace.module.css';
 import layout from './products.module.css';
 
@@ -115,12 +129,21 @@ export default function CatalogProductsWorkspace() {
   const [notice, setNotice] = useState('');
   const [dirty, setDirty] = useState(false);
   const [mediaDirty, setMediaDirty] = useState(false);
+  const [relationsDirty, setRelationsDirty] = useState(false);
+  const relationAuthority = useRef<RelationAuthority | null>(null);
+  // Invalidate all in-flight workspace readbacks when the new relation form
+  // discovers that this staff session is no longer current.
+  const workspaceEpoch = useRef(0);
   const [latest, setLatest] = useState<Detail | null>(null);
   const [conflict, setConflict] = useState(false);
   const [localCopy, setLocalCopy] = useState<DraftInput | null>(null);
   const [editorReset, setEditorReset] = useState(0);
   const hasLocalChanges =
-    dirty || mediaDirty || Boolean(localCopy) || Boolean(reason.trim());
+    dirty ||
+    mediaDirty ||
+    relationsDirty ||
+    Boolean(localCopy) ||
+    Boolean(reason.trim());
 
   function confirmDiscard() {
     return (
@@ -142,19 +165,25 @@ export default function CatalogProductsWorkspace() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const epoch = workspaceEpoch.current;
     void request<{ data: PermissionSet }>(auth + '/me/permissions', {
       signal: controller.signal,
     })
-      .then(({ data }) => setSession(data))
+      .then(({ data }) => {
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch)
+          setSession(data);
+      })
       .catch((error) => {
         if (
           !controller.signal.aborted &&
+          workspaceEpoch.current === epoch &&
           !(error instanceof RequestError && error.status === 401)
         )
           setError(error.message);
       })
       .finally(() => {
-        if (!controller.signal.aborted) setChecking(false);
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch)
+          setChecking(false);
       });
     return () => controller.abort();
   }, []);
@@ -162,10 +191,15 @@ export default function CatalogProductsWorkspace() {
   useEffect(() => {
     if (!read) return;
     const controller = new AbortController();
+    const epoch = workspaceEpoch.current;
     void readAll<Product>(catalog + '/products', controller.signal)
-      .then(setProducts)
+      .then((rows) => {
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch)
+          setProducts(rows);
+      })
       .catch((error) => {
-        if (!controller.signal.aborted) setError(error.message);
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch)
+          setError(error.message);
       });
     return () => controller.abort();
   }, [read]);
@@ -173,32 +207,38 @@ export default function CatalogProductsWorkspace() {
   useEffect(() => {
     if (!edit) return;
     const controller = new AbortController();
+    const epoch = workspaceEpoch.current;
     void Promise.all([
       readAll<Category>(catalog + '/categories', controller.signal),
       readAll<Brand>(catalog + '/brands', controller.signal),
     ])
       .then(([nextCategories, nextBrands]) => {
-        setCategories(nextCategories);
-        setBrands(nextBrands);
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch) {
+          setCategories(nextCategories);
+          setBrands(nextBrands);
+        }
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setError(error.message);
+        if (!controller.signal.aborted && workspaceEpoch.current === epoch)
+          setError(error.message);
       });
     return () => controller.abort();
   }, [edit]);
 
-  async function run(action: () => Promise<void>) {
+  async function run(action: (epoch: number) => Promise<void>) {
     if (lock.current) return;
     lock.current = true;
+    const epoch = workspaceEpoch.current;
     setBusy(true);
     setError('');
     setNotice('');
     try {
-      await action();
+      await action(epoch);
     } catch (caught) {
-      setError(
-        caught instanceof Error ? caught.message : 'Операция не выполнена.',
-      );
+      if (workspaceEpoch.current === epoch)
+        setError(
+          caught instanceof Error ? caught.message : 'Операция не выполнена.',
+        );
     } finally {
       lock.current = false;
       setBusy(false);
@@ -209,15 +249,17 @@ export default function CatalogProductsWorkspace() {
     event.preventDefault();
     const form = event.currentTarget;
     const data = new FormData(form);
-    await run(async () => {
+    await run(async (epoch) => {
       await mutate(auth + '/login', 'POST', {
         email: data.get('email'),
         password: data.get('password'),
       });
+      if (workspaceEpoch.current !== epoch) return;
       form.reset();
-      setSession(
-        (await request<{ data: PermissionSet }>(auth + '/me/permissions')).data,
+      const { data: next } = await request<{ data: PermissionSet }>(
+        auth + '/me/permissions',
       );
+      if (workspaceEpoch.current === epoch) setSession(next);
     });
   }
 
@@ -233,6 +275,8 @@ export default function CatalogProductsWorkspace() {
     setReason('');
     setDirty(false);
     setMediaDirty(false);
+    setRelationsDirty(false);
+    relationAuthority.current = null;
     setLatest(null);
     setConflict(false);
     setLocalCopy(null);
@@ -259,14 +303,36 @@ export default function CatalogProductsWorkspace() {
     setStaleId(null);
   }
 
-  async function open(id: string) {
-    showProduct(await fetchProduct(id));
+  async function open(id: string, epoch = workspaceEpoch.current) {
+    if (workspaceEpoch.current !== epoch) return;
+    const data = await fetchProduct(id);
+    if (workspaceEpoch.current === epoch) showProduct(data);
   }
 
   async function refreshProduct(id: string) {
-    const data = await fetchProduct(id);
+    const epoch = workspaceEpoch.current;
+    const authority = relationAuthority.current;
+    let data: Detail;
+    try {
+      if (authority) await verifyRelationAuthority(authority);
+      if (workspaceEpoch.current !== epoch) return;
+      data = await fetchProduct(id);
+      if (workspaceEpoch.current !== epoch) return;
+      if (authority) await verifyRelationAuthority(authority);
+      if (workspaceEpoch.current !== epoch) return;
+    } catch (error) {
+      if (
+        workspaceEpoch.current === epoch &&
+        authority &&
+        isRelationAuthorityLost(error)
+      ) {
+        clearRelationWorkspace();
+        throw new RelationAuthorityChanged();
+      }
+      throw error;
+    }
     if (hasLocalChanges && !staleId) {
-      if (data.version !== selected?.version) {
+      if (data.version !== selected?.version || (relationsDirty && conflict)) {
         setLatest(data);
         setConflict(true);
       } else {
@@ -285,28 +351,154 @@ export default function CatalogProductsWorkspace() {
     data: unknown,
     message: string,
   ) {
-    await run(async () => {
-      const response = await mutate<{ id: string }>(
-        catalog + '/products' + path,
-        method,
-        data,
-      ).catch((error: unknown) => {
+    await run(async (epoch) => {
+      const authority = relationAuthority.current;
+      try {
+        if (authority) await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        const token =
+          authority?.token ??
+          (await request<{ data: { token: string } }>(auth + '/csrf')).data
+            .token;
+        if (workspaceEpoch.current !== epoch) return;
+        const response = await request<{ data: { id: string } }>(
+          catalog + '/products' + path,
+          {
+            method,
+            headers: {
+              'Content-Type': 'application/json',
+              'X-CSRF-Token': token,
+            },
+            body: JSON.stringify(data),
+          },
+        );
+        if (workspaceEpoch.current !== epoch) return;
+        // The command has committed. Prevent a second write until the new version is loaded.
+        const id = selected?.id ?? response.data.id;
+        setStaleId(id);
+        setNotice(message);
+        if (authority) await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        const next = await fetchProduct(id);
+        if (workspaceEpoch.current !== epoch) return;
+        const nextProducts = await readAll<Product>(catalog + '/products');
+        if (workspaceEpoch.current !== epoch) return;
+        if (authority) await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        showProduct(next);
+        setProducts(nextProducts);
+      } catch (error) {
+        if (workspaceEpoch.current === epoch) {
+          if (authority && isRelationAuthorityLost(error))
+            clearRelationWorkspace();
+          else if (
+            method !== 'POST' &&
+            error instanceof RequestError &&
+            error.status === 409
+          ) {
+            setConflict(true);
+            setLatest(null);
+          }
+        }
+        throw error;
+      }
+    });
+  }
+
+  function clearRelationWorkspace() {
+    workspaceEpoch.current++;
+    resetEditor();
+    setSession(null);
+    setSelected(null);
+    setCreating(false);
+    setProducts([]);
+    setStaleId(null);
+    setCategories([]);
+    setBrands([]);
+    setNotice('');
+    setError(new RelationAuthorityChanged().message);
+  }
+
+  // A relation command is different from the legacy general command: its
+  // opened draft carries a staff-session credential. Never silently rebind
+  // a complete replacement list to a newly logged-in employee.
+  async function saveRelations(
+    source: RelationSource,
+    relations: Relation[],
+    authority: RelationAuthority,
+  ) {
+    await run(async (epoch) => {
+      let dispatched = false;
+      let confirmed = false;
+      try {
+        if (!sameRelationAuthority(relationAuthority.current, authority))
+          throw new RelationAuthorityChanged();
+        if (!sameRelationDraft(source, relationDraft(selected)))
+          throw new Error('Черновик изменился. Обновите карточку.');
+        await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        dispatched = true;
+        const { data: receipt } = await request<{
+          data: { id: string; version: number };
+        }>(catalog + '/products/' + source.id + '/relations', {
+          method: 'PUT',
+          redirect: 'error',
+          referrerPolicy: 'no-referrer',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-Token': authority.token,
+          },
+          body: JSON.stringify({ expectedVersion: source.version, relations }),
+        });
+        if (workspaceEpoch.current !== epoch) return;
         if (
-          method !== 'POST' &&
-          error instanceof RequestError &&
-          error.status === 409
+          receipt?.id !== source.id ||
+          !Number.isInteger(receipt.version) ||
+          receipt.version < source.version ||
+          receipt.version > source.version + 1
+        )
+          throw new Error(
+            'Не удалось подтвердить результат сохранения. Сверьте черновик.',
+          );
+        // A confirmed command is never repeated because readback failed.
+        confirmed = true;
+        setNotice('Ручные связи сохранены в черновике.');
+        await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        const { data: next } = await request<{ data: Detail }>(
+          catalog + '/products/' + source.id,
+          { redirect: 'error', referrerPolicy: 'no-referrer' },
+        );
+        if (workspaceEpoch.current !== epoch) return;
+        const nextProducts = await readRelationTargets(relationRead);
+        if (workspaceEpoch.current !== epoch) return;
+        await verifyRelationAuthority(authority);
+        if (workspaceEpoch.current !== epoch) return;
+        if (next.id !== receipt.id || next.version < receipt.version)
+          throw new Error(
+            'Не удалось прочитать сохранённую редакцию. Сверьте черновик.',
+          );
+        showProduct(next);
+        setProducts(nextProducts);
+      } catch (error) {
+        if (workspaceEpoch.current !== epoch) return;
+        if (isRelationAuthorityLost(error)) {
+          clearRelationWorkspace();
+          throw new RelationAuthorityChanged();
+        }
+        if (
+          dispatched &&
+          (confirmed ||
+            !(error instanceof RequestError) ||
+            error.status !== 400)
         ) {
+          // 409 and unknown disposition preserve the complete local list.
+          // Explicit refresh + discard is required before another write.
           setConflict(true);
           setLatest(null);
         }
         throw error;
-      });
-      // The command has committed. Prevent a second write until the new version is loaded.
-      const id = selected?.id ?? response.data.id;
-      setStaleId(id);
-      setNotice(message);
-      await open(id);
-      setProducts(await readAll<Product>(catalog + '/products'));
+      }
     });
   }
 
@@ -330,6 +522,7 @@ export default function CatalogProductsWorkspace() {
   const latestBase = editableBase(latest);
   const pending = selected?.pendingRevision;
   const draft = selected?.editorRevision;
+  const relationSource = relationDraft(selected);
   const locked = busy || Boolean(staleId);
   return (
     <main className={styles.shell}>
@@ -353,8 +546,31 @@ export default function CatalogProductsWorkspace() {
               type="button"
               onClick={() => {
                 if (!confirmDiscard()) return;
-                void run(async () => {
-                  await mutate(auth + '/logout', 'POST', {});
+                void run(async (epoch) => {
+                  const authority = relationAuthority.current;
+                  if (authority) {
+                    try {
+                      await verifyRelationAuthority(authority);
+                      if (workspaceEpoch.current !== epoch) return;
+                      await request(auth + '/logout', {
+                        method: 'POST',
+                        headers: {
+                          'Content-Type': 'application/json',
+                          'X-CSRF-Token': authority.token,
+                        },
+                        body: '{}',
+                      });
+                    } catch (error) {
+                      if (
+                        workspaceEpoch.current === epoch &&
+                        isRelationAuthorityLost(error)
+                      )
+                        clearRelationWorkspace();
+                      throw error;
+                    }
+                  } else await mutate(auth + '/logout', 'POST', {});
+                  if (workspaceEpoch.current !== epoch) return;
+                  workspaceEpoch.current++;
                   resetEditor();
                   setSession(null);
                   setSelected(null);
@@ -468,9 +684,30 @@ export default function CatalogProductsWorkspace() {
                 disabled={busy}
                 type="button"
                 onClick={() =>
-                  void run(async () => {
-                    setProducts(await readAll<Product>(catalog + '/products'));
-                    if (staleId) await open(staleId);
+                  void run(async (epoch) => {
+                    const authority = relationAuthority.current;
+                    try {
+                      if (authority) await verifyRelationAuthority(authority);
+                      if (workspaceEpoch.current !== epoch) return;
+                      const next = await readAll<Product>(
+                        catalog + '/products',
+                      );
+                      if (workspaceEpoch.current !== epoch) return;
+                      if (authority) await verifyRelationAuthority(authority);
+                      if (workspaceEpoch.current !== epoch) return;
+                      setProducts(next);
+                      if (staleId) await open(staleId, epoch);
+                    } catch (error) {
+                      if (
+                        workspaceEpoch.current === epoch &&
+                        authority &&
+                        isRelationAuthorityLost(error)
+                      ) {
+                        clearRelationWorkspace();
+                        throw new RelationAuthorityChanged();
+                      }
+                      throw error;
+                    }
                   })
                 }
               >
@@ -681,7 +918,7 @@ export default function CatalogProductsWorkspace() {
                       revision={base}
                       categories={categories}
                       brands={brands}
-                      busy={locked || mediaDirty}
+                      busy={locked || mediaDirty || relationsDirty}
                       save={(data) => {
                         if (
                           localCopy &&
@@ -708,7 +945,11 @@ export default function CatalogProductsWorkspace() {
                       key={editorReset}
                       path={catalog + '/products/' + selected.id + '/media'}
                       disabled={
-                        locked || dirty || Boolean(localCopy) || conflict
+                        locked ||
+                        dirty ||
+                        relationsDirty ||
+                        Boolean(localCopy) ||
+                        conflict
                       }
                       onDirty={setMediaDirty}
                       save={(items) =>
@@ -721,6 +962,25 @@ export default function CatalogProductsWorkspace() {
                       }
                     />
                   )}
+                {relationSource && canEditRelations(session) && (
+                  <ProductRelationsEditor
+                    key={editorReset}
+                    source={relationSource}
+                    authorityRef={relationAuthority}
+                    onAuthorityLost={clearRelationWorkspace}
+                    disabled={
+                      locked ||
+                      dirty ||
+                      mediaDirty ||
+                      Boolean(localCopy) ||
+                      conflict
+                    }
+                    onDirty={setRelationsDirty}
+                    save={(relations, authority) =>
+                      void saveRelations(relationSource, relations, authority)
+                    }
+                  />
+                )}
                 <div className={layout.actions}>
                   {draft &&
                     !pending &&
