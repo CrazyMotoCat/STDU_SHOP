@@ -254,16 +254,34 @@ export async function reviewUiAcceptance({
           }
           await page.getByTestId('row-' + rowId).click();
           if (identityJourney) {
-            await reconcileUpdateUiFlow({
-              page,
-              context,
-              origin,
-              runId,
-              rowId,
-              offerId,
-              journey: identityJourney,
-              screenshots,
-            });
+            try {
+              await reconcileUpdateUiFlow({
+                page,
+                context,
+                origin,
+                runId,
+                rowId,
+                offerId,
+                journey: identityJourney,
+                screenshots,
+              });
+            } catch (error) {
+              // Preserve statuses of the selected synthetic row only. Never
+              // include response bodies, session tokens or commercial facts.
+              console.error(
+                'R1-009B identity journey request statuses: ' +
+                  JSON.stringify(
+                    requests.filter(
+                      (entry) =>
+                        entry.startsWith('RES ') &&
+                        entry.includes(
+                          '/v1/staff/ingestion/rows/' + rowId + '/',
+                        ),
+                    ),
+                  ),
+              );
+              throw error;
+            }
             assert.deepEqual(errors, []);
             await context.close();
             return;
@@ -702,7 +720,11 @@ async function reconcileUpdateUiFlow({
     const panel = page
       .locator('details')
       .filter({ hasText: 'Ручная сверка идентичности · ' + kind });
-    await panel.locator('summary').click();
+    await panel.waitFor();
+    assert.equal(await panel.count(), 1, 'Expected exactly one identity panel');
+    if ((await panel.getAttribute('open')) === null)
+      await panel.locator('summary').click();
+    await panel.and(page.locator('details[open]')).waitFor();
     return panel;
   };
   async function switchEmployee(cookies) {
@@ -751,9 +773,70 @@ async function reconcileUpdateUiFlow({
     .waitFor();
   if (!creating) {
     await page.getByLabel('ID существующего предложения').fill(offerId);
+    const compare = page.getByRole('button', {
+      name: 'Сравнить с предложением',
+      exact: true,
+    });
+    await compare.and(page.locator(':enabled')).waitFor();
+    const rowRead = (operation) =>
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          response.request().method() === 'GET' &&
+          url.origin === origin &&
+          url.pathname ===
+            '/v1/staff/ingestion/rows/' + rowId + '/' + operation &&
+          (operation !== 'preview' ||
+            url.searchParams.get('offerId') === offerId)
+        );
+      });
+    const [previewResponse, historyResponse, applicationsResponse] =
+      await Promise.all([
+        rowRead('preview'),
+        rowRead('decisions'),
+        rowRead('applications'),
+        compare.click(),
+      ]);
+    async function readResult(response, operation) {
+      const result = await response.json().catch(() => null);
+      assert.equal(
+        response.status(),
+        200,
+        JSON.stringify({
+          operation,
+          status: response.status(),
+          code: result?.code ?? null,
+          requestId:
+            result?.requestId ?? response.headers()['x-request-id'] ?? null,
+        }),
+      );
+      return result?.data;
+    }
+    const preview = await readResult(previewResponse, 'reconciliation preview');
+    assert.equal(preview?.row?.id, rowId);
+    assert.equal(preview?.row?.reviewState, 'ACCEPTED');
+    assert.equal(preview?.offer?.id, offerId);
+    assert.equal(typeof preview?.offer?.currentRevision?.id, 'string');
+    const history = await readResult(
+      historyResponse,
+      'reconciliation decisions',
+    );
+    assert(
+      Array.isArray(history) &&
+        history.some((item) => item.decision === 'ACCEPT'),
+    );
+    const applications = await readResult(
+      applicationsResponse,
+      'reconciliation applications',
+    );
+    assert(Array.isArray(applications) && applications.length === 0);
     await page
-      .getByRole('button', { name: 'Сравнить с предложением', exact: true })
-      .click();
+      .getByRole('region', { name: 'Сравнение редакций' })
+      .locator('table')
+      .waitFor();
+    // The preview and its accepted decision/application history must finish
+    // before opening a native details panel whose form depends on both.
+    await compare.and(page.locator(':enabled')).waitFor();
   }
 
   const requester = await openPanel();

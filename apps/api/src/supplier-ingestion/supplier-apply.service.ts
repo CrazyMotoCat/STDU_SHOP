@@ -32,6 +32,7 @@ import {
   priceBasisReferenceSql,
 } from '../suppliers/offer-read-projection.js';
 import { SuppliersService } from '../suppliers/suppliers.service.js';
+import { retrySupplierPreview } from './supplier-preview-retry.js';
 import {
   ModificationEvidence,
   type ReviseSupplierOfferDto,
@@ -518,57 +519,59 @@ export class SupplierApplyService {
   }
 
   async preview(request: StaffRequest, rowId: string, offerId: string) {
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorize(tx, request);
-        const context = await this.context(tx, rowId, offerId);
-        let original: Record<string, unknown> | null = null;
-        // A single bounded source row is sufficient for review. Never return the snapshot.
-        const snapshot = context.run.rawSnapshot;
-        if (snapshot) {
-          const parsed: unknown = JSON.parse(
-            Buffer.from(snapshot).toString('utf8'),
-          );
-          if (Array.isArray(parsed))
-            original = facts(parsed[context.row.rowNumber - 1]);
-        }
-        const conflicts = await tx.auditEvent.findMany({
-          where: {
-            action: 'ingestion.command.denied',
-            changes: { path: ['rowId'], equals: rowId },
-          },
-          select: {
-            id: true,
-            actorUserId: true,
-            reasonCode: true,
-            occurredAt: true,
-          },
-          orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
-          take: 20,
-        });
-        return {
-          data: {
-            row: context.row,
-            offer: (
-              await this.suppliers.getSupplierOfferInTransaction(
-                tx,
-                request,
-                offerId,
-              )
-            ).data,
-            fields: context.fields,
-            eligible: context.blockedReason === null,
-            blockedReason: context.blockedReason,
-            application: legacyApplication(context.application),
-            original,
-            conflicts: conflicts.map(({ occurredAt, ...entry }) => ({
-              ...entry,
-              createdAt: occurredAt,
-            })),
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorize(tx, request);
+          const context = await this.context(tx, rowId, offerId);
+          let original: Record<string, unknown> | null = null;
+          // A single bounded source row is sufficient for review. Never return the snapshot.
+          const snapshot = context.run.rawSnapshot;
+          if (snapshot) {
+            const parsed: unknown = JSON.parse(
+              Buffer.from(snapshot).toString('utf8'),
+            );
+            if (Array.isArray(parsed))
+              original = facts(parsed[context.row.rowNumber - 1]);
+          }
+          const conflicts = await tx.auditEvent.findMany({
+            where: {
+              action: 'ingestion.command.denied',
+              changes: { path: ['rowId'], equals: rowId },
+            },
+            select: {
+              id: true,
+              actorUserId: true,
+              reasonCode: true,
+              occurredAt: true,
+            },
+            orderBy: [{ occurredAt: 'desc' }, { id: 'desc' }],
+            take: 20,
+          });
+          return {
+            data: {
+              row: context.row,
+              offer: (
+                await this.suppliers.getSupplierOfferInTransaction(
+                  tx,
+                  request,
+                  offerId,
+                )
+              ).data,
+              fields: context.fields,
+              eligible: context.blockedReason === null,
+              blockedReason: context.blockedReason,
+              application: legacyApplication(context.application),
+              original,
+              conflicts: conflicts.map(({ occurredAt, ...entry }) => ({
+                ...entry,
+                createdAt: occurredAt,
+              })),
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
@@ -838,24 +841,27 @@ export class SupplierApplyService {
 
   async editInspection(request: StaffRequest, rowId: string, offerId: string) {
     this.assertEditsEnabled();
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorizeEdits(tx, request);
-        const { row, blockedReason } = await this.context(
-          tx,
-          rowId,
-          offerId,
-          false,
-        );
-        return {
-          data: {
-            rowVersion: row.version,
-            decisionEligible:
-              row.reviewState === 'PENDING' && blockedReason === 'NOT_ACCEPTED',
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorizeEdits(tx, request);
+          const { row, blockedReason } = await this.context(
+            tx,
+            rowId,
+            offerId,
+            false,
+          );
+          return {
+            data: {
+              rowVersion: row.version,
+              decisionEligible:
+                row.reviewState === 'PENDING' &&
+                blockedReason === 'NOT_ACCEPTED',
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
@@ -865,27 +871,29 @@ export class SupplierApplyService {
     input: IngestionEditsPreviewInput,
   ) {
     this.assertEditsEnabled();
-    return this.ingestion.db.$transaction(
-      async (tx) => {
-        await this.authorizeEdits(tx, request);
-        const plan = await this.editPlan(tx, rowId, input);
-        const time = Date.now().toString();
-        return {
-          data: {
-            fields: plan.fields,
-            evidence: plan.evidence,
-            blockedReason: plan.blockedReason,
-            previewToken: plan.blockedReason
-              ? null
-              : time +
-                '.' +
-                this.signature(request, rowId, input, plan, time).toString(
-                  'hex',
-                ),
-          },
-        };
-      },
-      { isolationLevel: 'RepeatableRead' },
+    return retrySupplierPreview(() =>
+      this.ingestion.db.$transaction(
+        async (tx) => {
+          await this.authorizeEdits(tx, request);
+          const plan = await this.editPlan(tx, rowId, input);
+          const time = Date.now().toString();
+          return {
+            data: {
+              fields: plan.fields,
+              evidence: plan.evidence,
+              blockedReason: plan.blockedReason,
+              previewToken: plan.blockedReason
+                ? null
+                : time +
+                  '.' +
+                  this.signature(request, rowId, input, plan, time).toString(
+                    'hex',
+                  ),
+            },
+          };
+        },
+        { isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 

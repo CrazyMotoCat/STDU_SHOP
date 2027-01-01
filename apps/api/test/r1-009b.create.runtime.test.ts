@@ -10,8 +10,10 @@ import {
   onTestFinished,
   vi,
 } from 'vitest';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { createApiApp } from '../src/app.factory.js';
+import { SupplierApplyService } from '../src/supplier-ingestion/supplier-apply.service.js';
+import type { StaffRequest } from '../src/identity/request.js';
 import { IdentityCrypto } from '../src/identity/crypto.js';
 import {
   DATABASE,
@@ -786,6 +788,253 @@ describe.skipIf(!enabled)('CREATE-01 PostgreSQL staff service', () => {
       (await full.write('POST', path(fixture.row.id), body, key)).status,
     ).toBe(201);
   });
+
+  it.each([
+    { kind: 'preview', revoke: false },
+    { kind: 'preview', revoke: true },
+    { kind: 'editInspection', revoke: false },
+    { kind: 'editPreview', revoke: false },
+  ] as const)(
+    'retries only the real RR $kind session refresh conflict (revoked=$revoke)',
+    async ({ kind, revoke }) => {
+      const acceptedFixture =
+        kind === 'editInspection' ? null : await accepted();
+      const fixture = acceptedFixture ?? (await staged());
+      const created = await full.write('POST', '/v1/staff/supplier-offers', {
+        supplierId: fixture.selectedSupplier,
+        brandId,
+        sourceBrandText: 'TEST Instruments',
+        manufacturerName: 'TEST Instruments',
+        originalPartNumber: 'TEST-CTRL-001',
+        supplierPartNumber: 'TEST-0001',
+        modification: 'A',
+        modificationEvidence: 'SPECIFIED',
+        purchaseCost: '100',
+        currency: 'RUB',
+        availabilityText: 'TEST stock',
+      });
+      expect(created.status).toBe(201);
+      const offer = data(created);
+      const offerId = String(offer.id);
+      const rowId = fixture.row.id;
+      const employee = await actor(
+        [...permissions, 'ingestion.applyEdits'],
+        'preview-session-overlap',
+      );
+      const service = app.get(SupplierApplyService);
+      const originalPreview = service.preview.bind(service);
+      const originalInspection = service.editInspection.bind(service);
+      const originalEdit = service.editPreview.bind(service);
+
+      // Observe actual transactions, without replacing an outcome or SQL
+      // exception. A fresh authorized read must occur exactly twice.
+      const transaction = database.$transaction.bind(database);
+      let active = false;
+      let attempts = 0;
+      const conflicts: Array<{
+        code: string;
+        kind: unknown;
+        sqlState: unknown;
+      }> = [];
+      const txSpy = vi
+        .spyOn(database, '$transaction')
+        .mockImplementation((async (...args: unknown[]) => {
+          const observed =
+            active &&
+            (args[1] as { isolationLevel?: string } | undefined)
+              ?.isolationLevel === 'RepeatableRead';
+          if (observed) attempts++;
+          try {
+            return await Reflect.apply(transaction, database, args);
+          } catch (error) {
+            if (
+              observed &&
+              error instanceof Prisma.PrismaClientKnownRequestError
+            ) {
+              const adapter = error.meta?.driverAdapterError as
+                | { cause?: { kind?: unknown; originalCode?: unknown } }
+                | undefined;
+              conflicts.push({
+                code: error.code,
+                kind: adapter?.cause?.kind,
+                sqlState: adapter?.cause?.originalCode,
+              });
+            }
+            throw error;
+          }
+        }) as typeof database.$transaction);
+
+      // Enter after the request's actual StaffSessionGuard. A different RC
+      // transaction locks user, then session (guard's order), and refreshes
+      // or explicitly revokes only this synthetic employee's session. Query
+      // PostgreSQL's actual blocking graph to establish RR has already begun;
+      // merely sleeping and hoping for that interleaving is not evidence.
+      let overlap = false;
+      async function withSessionOverlap<T>(
+        request: StaffRequest,
+        read: () => Promise<T>,
+      ): Promise<T> {
+        expect(overlap).toBe(false);
+        overlap = true;
+        const staff = request.staff!;
+        let result: Promise<{ value: T } | { error: unknown }> | undefined;
+        active = true;
+        try {
+          try {
+            await owner.$transaction(
+              async (tx) => {
+                const [holder] = await tx.$queryRaw<
+                  { pid: number }[]
+                >`SELECT pg_backend_pid() AS pid`;
+                await tx.$queryRaw`SELECT id FROM staff_user WHERE id=${staff.id}::uuid FOR UPDATE`;
+                await tx.$queryRaw`SELECT id FROM staff_session WHERE id=${staff.sessionId}::uuid FOR UPDATE`;
+                result = read().then(
+                  (value) => ({ value }),
+                  (error) => ({ error }),
+                );
+                const deadline = Date.now() + 2500;
+                let blocked = false;
+                while (Date.now() < deadline) {
+                  await tx.$queryRaw`SELECT pg_stat_clear_snapshot()::text`;
+                  const [check] = await tx.$queryRaw<{ blocked: boolean }[]>`
+                  SELECT EXISTS (
+                    SELECT 1 FROM pg_stat_activity a
+                    WHERE a.datname=current_database() AND a.wait_event_type='Lock'
+                      AND ${holder!.pid}::integer = ANY(pg_blocking_pids(a.pid))
+                      AND a.query LIKE '%staff_user%FOR UPDATE%'
+                  ) AS blocked`;
+                  if (check?.blocked) {
+                    blocked = true;
+                    break;
+                  }
+                  await new Promise((resolve) => setTimeout(resolve, 5));
+                }
+                expect(blocked, 'RR preview reached actual user row lock').toBe(
+                  true,
+                );
+                const refreshed = revoke
+                  ? await tx.$executeRaw`UPDATE staff_session SET revoked_at=clock_timestamp(),revocation_reason='LOGOUT'
+                    WHERE id=${staff.sessionId}::uuid AND staff_user_id=${staff.id}::uuid AND revoked_at IS NULL`
+                  : await tx.$executeRaw`UPDATE staff_session SET last_seen_at=clock_timestamp()
+                    WHERE id=${staff.sessionId}::uuid AND staff_user_id=${staff.id}::uuid AND revoked_at IS NULL`;
+                expect(refreshed).toBe(1);
+              },
+              { isolationLevel: 'ReadCommitted' },
+            );
+          } catch (error) {
+            if (result) await result;
+            throw error;
+          }
+          const outcome = await result!;
+          if ('error' in outcome) throw outcome.error;
+          return outcome.value;
+        } finally {
+          active = false;
+        }
+      }
+      const observed =
+        kind === 'preview'
+          ? vi
+              .spyOn(service, 'preview')
+              .mockImplementation((request, row, offer) =>
+                withSessionOverlap(request, () =>
+                  originalPreview(request, row, offer),
+                ),
+              )
+          : kind === 'editInspection'
+            ? vi
+                .spyOn(service, 'editInspection')
+                .mockImplementation((request, row, offer) =>
+                  withSessionOverlap(request, () =>
+                    originalInspection(request, row, offer),
+                  ),
+                )
+            : vi
+                .spyOn(service, 'editPreview')
+                .mockImplementation((request, row, input) =>
+                  withSessionOverlap(request, () =>
+                    originalEdit(request, row, input),
+                  ),
+                );
+      try {
+        const before = await owner.supplierOfferRevision.count({
+          where: { offerId },
+        });
+        const response =
+          kind === 'preview'
+            ? await employee.request(
+                'GET',
+                path(rowId, 'preview') + '?offerId=' + offerId,
+              )
+            : kind === 'editInspection'
+              ? await employee.request(
+                  'GET',
+                  path(rowId, 'edit-inspection') + '?offerId=' + offerId,
+                )
+              : await employee.write('POST', path(rowId, 'edit-preview'), {
+                  offerId,
+                  expectedRowVersion: 2,
+                  expectedOfferVersion: offer.version,
+                  expectedOfferRevisionId: offer.revisionId,
+                  decisionId: acceptedFixture?.previewInput.decisionId ?? null,
+                  edits: {
+                    availabilityText: {
+                      op: 'CLEAR',
+                      reason: 'TEST stock withdrawn',
+                    },
+                  },
+                });
+        console.log(
+          'PREVIEW_REAL_RR_RETRY ' +
+            JSON.stringify({
+              kind,
+              revoke,
+              attempts,
+              conflicts,
+              status: response.status,
+              overlap,
+            }),
+        );
+        expect(overlap).toBe(true);
+        expect(conflicts).toEqual([
+          {
+            code: 'P2010',
+            kind: 'TransactionWriteConflict',
+            sqlState: '40001',
+          },
+        ]);
+        expect(attempts).toBe(2);
+        expect(response.status, JSON.stringify(response.body)).toBe(
+          revoke ? 401 : 200,
+        );
+        if (revoke) expect(response.body.code).toBe('AUTH_REQUIRED');
+        else if (kind === 'preview')
+          expect(data(response)).toMatchObject({
+            row: { id: rowId, reviewState: 'ACCEPTED' },
+            offer: { id: offerId },
+          });
+        else if (kind === 'editInspection')
+          expect(data(response)).toMatchObject({
+            rowVersion: 1,
+            decisionEligible: expect.any(Boolean),
+          });
+        else
+          expect(data(response)).toMatchObject({
+            blockedReason: null,
+            previewToken: expect.any(String),
+          });
+        expect(
+          await owner.supplierOfferRevision.count({ where: { offerId } }),
+        ).toBe(before);
+        expect(
+          await owner.ingestionApplication.count({ where: { rowId } }),
+        ).toBe(0);
+      } finally {
+        observed.mockRestore();
+        txSpy.mockRestore();
+      }
+    },
+  );
 
   it('pins the exact undated price deadline across a DST boundary when clearing availability', async () => {
     const fixture = await accepted();

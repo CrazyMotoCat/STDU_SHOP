@@ -3,10 +3,10 @@
 TASK: R1-003…009 / public R1-018
 STATUS: IN_PROGRESS
 CHECKPOINT_STATUS: UNSAFE
-PHASE: independently reviewed remediation; exact scoped runtime verified, publication pending
-UPDATED_AT: 2027-01-01T07:12:00Z
-BRANCH: codex/m23-independent-audit-remediation
-LAST_SAFE_COMMIT: 96a5c1dd87dffe3ebe26e706b06c1684e73261fb
+PHASE: #140 merged; exact post-main R1-009B conflict reproduced, corrective candidate reviewed
+UPDATED_AT: 2027-01-01T08:20:00Z
+BRANCH: codex/m3-postmain-preview-read-retry
+LAST_SAFE_COMMIT: 25a465697fb7e65558f73e6ddd0b8d9bf8803c78
 
 `LAST_SAFE_COMMIT` identifies the historically integrated and CI-verified baseline, not a new independent acceptance or GO. `UNSAFE` remains for the open audit follow-up.
 
@@ -31,6 +31,8 @@ LAST_SAFE_COMMIT: 96a5c1dd87dffe3ebe26e706b06c1684e73261fb
 
 - Follow-up exact source `e0982946784df394936dd72f4a645eef39fa56ad`: separate actual A/B 12/12 + C 6/6 (fresh daily28228 and exact 475B original), cross 1/1 plus 009A 21/21 and strict parser; all independent GO/cleanup, no single 18-row full matrix claim. Owner subsequently approved M3-PRICE-BASIS-1 limited to development/synthetic. Exact product/test tree `a0ace26d107dde5c75f63d503efd28e3eb42dfb2` from final `4ac7b16deb3ab6e67f9cfc1cec0600a5a77bfa80` and local equivalent `01631ef511bdb2569004fc5c80f57bdd5a03bfa6`: independent CODE/SEC GO, 4/4 Warsaw + 4/4 UTC manual freshness, 22/22 frozen; independent product-identical oracle and manual→APPLY actual PASS. Final stock `1494602678d46eb465793621a46dd4f574862894`: 009A22/22, 009B16/16 real Warsaw, one test fixture only, actual cleanup. Owner-approved R1-018 exact docs restore `5c25dd796c9b20a7dc20657e79714221d747e40d`, 175/175 frozen tests, 84/84 protected + 8/8 own, compatible generators; independent CODE/DOC/FROZEN GO and separate 175/175, 0 SKIP. See final report evidence.
 
+- #140 normally MERGED into main `10925a8b5903e4c306c25270fad80d9c3f383702` with exact PR `de4e9faa` FULL19/19 FAST4/4. Exact post-main FULL53109809264 failed 17/19 on R1-009B browser preview timeout; exact gate denied. Two independent actual synthetic PG reproductions confirm real 40001 concurrent guard session-touch vs RepeatableRead preview (historic failing HTTP endpoint not logged). Corrective exact source `61b1ca49a1536a8dd5864c6a4f54ead9d88078b1` tree `b3b74522c841bfe59a3553ceb56f6402591fcbb0`: independent CODE/SEC and TEST/UI GO; unit10/10, actual PG/HTTP races4/4 UTC incl revoked401; stock R1-009B20/20 Warsaw incl original browser, populated restore and cleanup. No mutation retry/permission/contract changes. Proof `68a4526beafea4ca91741ae04f7651ec7bdb2addadfc1b63af51cb79a30facd5`. See dated report.
+
 ## UNCOMMITTED
 
 - No uncommitted changes in the historical delivered revision. The independent audit follow-up is separate from the already merged PR #138.
@@ -43,13 +45,13 @@ LAST_SAFE_COMMIT: 96a5c1dd87dffe3ebe26e706b06c1684e73261fb
 
 ## BLOCKERS
 
-- Independent audit product/harness fixes reviewed, scoped runtime verified. Historical drift R1-018 restored following explicit owner approval, 175/175; final PRICE-BASIS stocked runtime verified. Current exact PR/main hosted evidence remains open. No new final GO.
+- Independent audit product/harness fixes reviewed, scoped runtime verified. Historical drift R1-018 restored following explicit owner approval, 175/175; final PRICE-BASIS stocked runtime verified. Corrective exact PR/main hosted evidence after #140 post-main RED remains open. No new final GO.
 - Historical local limitation: no Windows Graphify/desktop or Docker daemon; native actual service tests and protected hosted CI provided distinct evidence. Do not equate older test SHA or local SKIP with new main.
 - Real public price, actual commercial assortment/media/credentials, potential other document types and external supplier permission are separate owner decisions. M2 05.02/10.01/10.03/11.02/13.04 remain listed.
 
 ## NEXT_ACTION
 
-Recheck latest main and foreign #139 without editing it, publish one non-draft scoped follow-up PR, verify exact candidate and post-main FULL. PR #138 is already merged. No gate bypass or foreign PR edits.
+Recheck current `main` and publish one non-draft scoped corrective PR for confirmed R1-009B conflict; verify exact candidate and post-main FULL, then report and stop as directed by owner. PRs #138 and #140 already merged. No gate bypass, no other project work or foreign PR edits.
 
 ## DO_NOT_REPEAT
 
