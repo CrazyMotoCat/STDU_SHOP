@@ -2,11 +2,12 @@ import assert from 'node:assert/strict';
 
 // Only bundled editorial imagery. Product/media proof assets must remain byte-identical.
 const photos = {
+  cinematic: { file: 'hero-control-cinematic.webp', width: 1280, height: 720 },
   dispatch: { file: 'cabinet-dispatch.webp', width: 1200, height: 1178 },
   industrial: { file: 'cabinet-industrial.webp', width: 720, height: 956 },
 };
 const heroCases = [
-  ['/', /^Реальный шкаф диспетчеризации/, photos.dispatch],
+  ['/', /^Шкаф управления:/, photos.cinematic],
   ['/catalog', /^Пример промышленного шкафа/, photos.industrial],
   ['/panels', /^Открытый шкаф управления/, photos.industrial],
   ['/engineering', /^Открытый шкаф диспетчеризации/, photos.dispatch],

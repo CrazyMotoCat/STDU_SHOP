@@ -1,0 +1,363 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440"
+     role="img" aria-labelledby="pn-title pn-desc">
+  <title id="pn-title">Электрощит в аксонометрии</title>
+  <desc id="pn-desc">В открытом стальном шкафу видны три яруса аппаратуры, монтажные рейки, кабельные жгуты и ряд клемм. На откинутой двери закреплён карман с листом компоновки. Это условная иллюстрация, а не схема подключения.</desc>
+  <defs>
+    <linearGradient id="pn-ground" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#142735"/><stop offset=".54" stop-color="#101e2b"/><stop offset="1" stop-color="#0b1621"/>
+    </linearGradient>
+    <radialGradient id="pn-halo">
+      <stop stop-color="#3e999d" stop-opacity=".24"/><stop offset=".57" stop-color="#2a6575" stop-opacity=".1"/><stop offset="1" stop-color="#1b4754" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="pn-shadow">
+      <stop stop-color="#030a12" stop-opacity=".94"/><stop offset=".62" stop-color="#030a12" stop-opacity=".69"/><stop offset="1" stop-color="#030a12" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="pn-top" x1="0" y1="0" x2=".95" y2=".75">
+      <stop stop-color="#6f8b96"/><stop offset=".25" stop-color="#b9c9cc"/><stop offset=".66" stop-color="#7c939c"/><stop offset="1" stop-color="#a7bec3"/>
+    </linearGradient>
+    <linearGradient id="pn-side" x1="0" y1=".1" x2=".93" y2=".62">
+      <stop stop-color="#293e4b"/><stop offset=".31" stop-color="#566d79"/><stop offset=".83" stop-color="#405661"/><stop offset="1" stop-color="#253b47"/>
+    </linearGradient>
+    <linearGradient id="pn-rim" x1="0" y1="0" x2=".72" y2="1">
+      <stop stop-color="#bfd1d4"/><stop offset=".15" stop-color="#768e99"/><stop offset=".52" stop-color="#4f6977"/><stop offset=".82" stop-color="#a6bdc2"/><stop offset="1" stop-color="#68828f"/>
+    </linearGradient>
+    <linearGradient id="pn-back" x1=".1" y1="0" x2="1" y2=".8">
+      <stop stop-color="#2a404e"/><stop offset=".28" stop-color="#4b6471"/><stop offset=".71" stop-color="#506a76"/><stop offset="1" stop-color="#314655"/>
+    </linearGradient>
+    <linearGradient id="pn-din" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a9c1c8"/><stop offset=".14" stop-color="#9dafb5"/><stop offset=".24" stop-color="#3a5261"/><stop offset=".69" stop-color="#718993"/><stop offset=".72" stop-color="#bed0d1"/><stop offset="1" stop-color="#667d88"/>
+    </linearGradient>
+    <linearGradient id="pn-plastic" x1=".04" y1="0" x2=".77" y2="1">
+      <stop stop-color="#e0e6df"/><stop offset=".36" stop-color="#c5d0ca"/><stop offset=".72" stop-color="#b4c3bf"/><stop offset="1" stop-color="#92a7a8"/>
+    </linearGradient>
+    <linearGradient id="pn-darkmetal" x1="0" y1="0" x2=".87" y2="1">
+      <stop stop-color="#536d78"/><stop offset=".29" stop-color="#354d5b"/><stop offset=".73" stop-color="#20333f"/><stop offset="1" stop-color="#435b65"/>
+    </linearGradient>
+    <linearGradient id="pn-turquoise" x1=".12" y1="0" x2=".7" y2="1">
+      <stop stop-color="#a1dac9"/><stop offset=".35" stop-color="#45a79a"/><stop offset=".73" stop-color="#237a78"/><stop offset="1" stop-color="#164b55"/>
+    </linearGradient>
+    <linearGradient id="pn-glass" x1="0" y1="0" x2="1" y2=".44">
+      <stop stop-color="#597d84"/><stop offset=".22" stop-color="#315762"/><stop offset=".48" stop-color="#63878c"/><stop offset=".61" stop-color="#415e69"/><stop offset="1" stop-color="#233c4b"/>
+    </linearGradient>
+    <linearGradient id="pn-door" x1="0" y1=".1" x2="1" y2=".8">
+      <stop stop-color="#506872"/><stop offset=".23" stop-color="#758b91"/><stop offset=".44" stop-color="#84989a"/><stop offset=".79" stop-color="#6a828a"/><stop offset="1" stop-color="#4c6571"/>
+    </linearGradient>
+    <linearGradient id="pn-doorwell" x1=".1" y1=".1" x2=".9" y2=".95">
+      <stop stop-color="#3b535e"/><stop offset=".36" stop-color="#617880"/><stop offset=".69" stop-color="#536d75"/><stop offset="1" stop-color="#374f5d"/>
+    </linearGradient>
+    <linearGradient id="pn-paper" x1="0" y1="0" x2=".7" y2="1">
+      <stop stop-color="#d7dfd8"/><stop offset=".58" stop-color="#b6c8c3"/><stop offset="1" stop-color="#91aaa8"/>
+    </linearGradient>
+    <pattern id="pn-grid" width="27" height="27" patternUnits="userSpaceOnUse">
+      <path d="M27 .5H.5V27" fill="none" stroke="#799ca9" stroke-opacity=".105" stroke-width=".58"/>
+      <circle cx=".5" cy=".5" r=".7" fill="#6d909e" opacity=".24"/>
+    </pattern>
+    <pattern id="pn-brush" width="38" height="9" patternUnits="userSpaceOnUse">
+      <path d="M1 1h16m6 0h8M9 5h20m-29 3h7m19 0h7" fill="none" stroke="#daf3ec" stroke-opacity=".21" stroke-width=".38"/>
+    </pattern>
+    <pattern id="pn-holes" width="9" height="9" patternUnits="userSpaceOnUse">
+      <circle cx="4.5" cy="4.8" r="1" fill="#94abb3"/><circle cx="4.5" cy="4.4" r="1" fill="#1b313e"/>
+    </pattern>
+    <pattern id="pn-railslots" width="13" height="6" patternUnits="userSpaceOnUse">
+      <rect x="2" y="2" width="6" height="2.2" rx="1.1" fill="#293d4b"/>
+    </pattern>
+    <pattern id="pn-ductslots" width="5.2" height="9" patternUnits="userSpaceOnUse">
+      <path d="M1 0v5.6" stroke="#243c48" stroke-width="2"/><path d="M2.3 0v5" stroke="#b8cacf" stroke-width=".5"/>
+    </pattern>
+    <pattern id="pn-metalmesh" width="4.7" height="4.7" patternUnits="userSpaceOnUse">
+      <circle cx="2.3" cy="2.3" r="1.1" fill="#102c34"/><path d="M1.3 2.8q1 1.2 2 0" fill="none" stroke="#89c3b9" stroke-width=".4"/>
+    </pattern>
+    <pattern id="pn-foldmesh" width="5" height="5" patternUnits="userSpaceOnUse">
+      <path d="M0 5 5 0" stroke="#aec5c4" stroke-opacity=".26" stroke-width=".58"/>
+    </pattern>
+    <g id="pn-fixing">
+      <circle r="2.45" fill="#283c49"/><circle cy="-.35" r="1.83" fill="#a2b7bc"/><path d="m-.91.5 1.76-1.6" stroke="#304753" stroke-width=".75"/>
+    </g>
+    <g id="pn-rail">
+      <path d="M0 0h194l3.5 3.2v9H3.5L0 9Z" fill="#1d323d"/>
+      <rect width="194" height="9.5" rx=".7" fill="url(#pn-din)"/>
+      <path d="M1 .5h192m-192 8h192" stroke="#c3d2d3" stroke-width=".65"/>
+      <rect x="2" y="2" width="190" height="5" fill="url(#pn-railslots)"/>
+      <use href="#pn-fixing" x="6" y="4.5"/><use href="#pn-fixing" x="188" y="4.5"/>
+    </g>
+    <g id="pn-duct">
+      <path d="m0 1 4-2h183l4 4v7H3L0 7Z" fill="#263e4d"/>
+      <path d="M0 0h187l3 2H3Z" fill="#94a8af"/><path d="M3 2h187v5.9H3Z" fill="#65808c"/>
+      <rect x="3" y="2" width="187" height="6.8" fill="url(#pn-ductslots)"/>
+      <path d="M4 8.6h185" stroke="#b4c5c6" stroke-width=".75"/>
+    </g>
+    <g id="pn-breaker">
+      <path d="M1 3h12l4 3v39H2l-3-3V8Z" fill="#192e36" opacity=".61" transform="translate(2 2)"/>
+      <path d="M-2 2 .8 0h11.5l4.7 4.1-1.4 36.2H2L-2 37Z" fill="#6b8286"/>
+      <path d="m-2 2 3.3-2h11.1l4.6 4.1H2.2Z" fill="#f2f1e4"/>
+      <path d="M1 4h15.8v35.6l-2 2.5H1.5l-1-3.1V29l1.5-2.1v-8.5L.8 16Z" fill="url(#pn-plastic)" stroke="#708587" stroke-width=".45"/>
+      <path d="M1.5 6.3h14.2M2 32.2h13.5" stroke="#78908e" stroke-width=".63"/>
+      <circle cx="8" cy="9.4" r="2.2" fill="#253b42"/><circle cx="8" cy="9.5" r="1.45" fill="#81928d"/><path d="m7.2 10.1 1.6-1.4" stroke="#263b3d" stroke-width=".7"/>
+      <path d="M3.3 14.2h11v3.3h-11Z" fill="#708486"/><path d="M3.2 14h6.5" stroke="#ecf1e4"/>
+      <path d="M3 20.5h11.3v8.4H3Z" fill="#233d44"/><path d="m3.3 20.8 1.3-2.5h9.2l.6 2.5Z" fill="#486268"/>
+      <path d="m4.2 23.2.6-3h8.3l.2 3.4-.7 1.8H4.6Z" fill="#1f434d"/><path d="M4.6 20.7h7.8" stroke="#9ed0c4" stroke-width="1"/>
+      <path d="M3.6 30.2h5" stroke="#486c70" stroke-width="1.15"/><path d="M10.3 30.2h2.5" stroke="#248e86" stroke-width="1.35"/>
+      <circle cx="8" cy="36.5" r="1.65" fill="#4a646a"/><path d="m7.2 37.2 1.6-1.4" stroke="#bccbc1" stroke-width=".6"/>
+      <path d="M1.6 39.6h13" stroke="#e1e7db" stroke-width=".8"/>
+    </g>
+    <g id="pn-relay">
+      <path d="m-3 0 3-2h9l3 3v32l-1 5H1l-4-3Z" fill="#203843"/>
+      <path d="m-3 0 4 3h11l-3-4H.3Z" fill="#b5c6bd"/><path d="M.8 3H12v34H.8Z" fill="url(#pn-plastic)" stroke="#759191" stroke-width=".5"/>
+      <path d="M1.9 6h9.2v23.5H1.9Z" fill="url(#pn-glass)"/><path d="M2.9 7.3h5.3M3.2 27.1h6.8" stroke="#99b8b5" stroke-width=".6"/>
+      <path d="M4.3 20c0-3.3.8-4.6 2.1-5.8l1-2.5m-2.2 6.6h3.2l-.2 6.2H5.5Z" fill="none" stroke="#b2ae91" stroke-width=".8"/>
+      <rect x="3.1" y="8.6" width="3.1" height="1.9" rx=".5" fill="#edc17a"/>
+      <path d="M4 32.1h5m-5 1.8h3" stroke="#587074" stroke-width=".8"/>
+    </g>
+    <g id="pn-terminal">
+      <path d="m-2-2 3-1h5l3 4v13l-1.6 3.5H1l-3-2Z" fill="#3c545e"/>
+      <path d="m-2-2 3-1h5l3 4H1.4Z" fill="#aebdb6"/>
+      <path d="M1.2.8H9v13L7.7 17H1.4Z" fill="url(#pn-plastic)" stroke="#677f81" stroke-width=".45"/>
+      <path d="M2 3h5.8v3.8H2Z" fill="#385159"/><path d="M2.8 4h4.4" stroke="#849897" stroke-width=".7"/>
+      <circle cx="5" cy="9.5" r="1.45" fill="#2f4149"/><path d="m4.2 10.1 1.6-1.3" stroke="#a5b4ac" stroke-width=".55"/>
+      <path d="M2.5 13.3h4.9" stroke="#629b97" stroke-width="1.3"/>
+    </g>
+    <g id="pn-insert">
+      <path d="m-2-2 3-1h5l3 4v13l-1.6 3.5H1l-3-2Z" fill="#496d70"/>
+      <path d="m-2-2 3-1h5l3 4H1.4Z" fill="#b0d7c8"/>
+      <path d="M1.2.8H9v13L7.7 17H1.4Z" fill="url(#pn-turquoise)" stroke="#587e7f" stroke-width=".45"/>
+      <path d="M2 3h5.8v3.8H2Z" fill="#254851"/><circle cx="5" cy="9.5" r="1.45" fill="#253e46"/>
+      <path d="M2.5 13.3h4.9" stroke="#b0d9ca" stroke-width="1.2"/>
+    </g>
+    <g id="pn-statusunit">
+      <circle cx="-2" cy="-.2" r="9" fill="#253e49"/><circle r="9" fill="#a4b9b9" stroke="#3a565e" stroke-width="1"/>
+      <circle r="6.9" fill="#47616a"/><circle r="5.4" fill="#263e47"/>
+      <path d="M-5-3.5H4l2.4 2.1v9.1H-4.9Z" fill="#1d3139" stroke="#60767a" stroke-width=".6"/>
+      <path d="M-4.4-3.5h8l2.8 2.1h-8.1Z" fill="#91aca7"/>
+      <path d="M-.9 0H5v4.4H-.9Z" fill="#586b68"/><circle cx="1.9" cy="1.8" r="1.4" fill="#adbdad"/>
+      <path d="m1.1 2.4 1.6-1.3" stroke="#455859" stroke-width=".6"/>
+    </g>
+    <style>
+      .pn-micro { font: 9px ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 1.32px; }
+      .pn-index { font: 10px ui-monospace, "DejaVu Sans Mono", monospace; letter-spacing: 1.5px; }
+      .pn-fine { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+      .pn-pulse { stroke-dasharray: 9 183; opacity: 0; }
+      @media (prefers-reduced-motion: no-preference) {
+        .pn-pulse { animation: pn-travel 4s ease-in-out 1; }
+      }
+      @keyframes pn-travel {
+        0% { opacity: 0; stroke-dashoffset: 10; }
+        14%, 72% { opacity: .8; }
+        100% { opacity: 0; stroke-dashoffset: -155; }
+      }
+      @media (prefers-reduced-motion: reduce) { .pn-pulse { animation: none; opacity: 0; } }
+    </style>
+  </defs>
+
+  <rect width="760" height="440" fill="url(#pn-ground)"/>
+  <rect width="760" height="440" fill="url(#pn-grid)"/>
+  <ellipse cx="371" cy="208" rx="365" ry="237" fill="url(#pn-halo)"/>
+  <g fill="none" stroke="#72959d" stroke-width=".7">
+    <path d="M19 30V19h11m700 0h11v11m0 380v11h-11m-700 0H19v-11" opacity=".72"/>
+    <path d="m70 369 324-78 269 85m-572 3 322-78 271 84m-553 0 311-76m-167 94 313-76m-171 82 250-61" opacity=".13"/>
+    <path d="m101 105h8m-4-4v8m532 218h8m-4-4v8M92 310h6m-3-3v6m561-257h6m-3-3v6m-67 330h6m-3-3v6" opacity=".55"/>
+  </g>
+  <g class="pn-index">
+    <path d="M34 38h14" stroke="#46d3c4" stroke-width="2.5"/>
+    <text x="58" y="41" fill="#a5ccc9">СБОРКА / 02</text>
+    <text x="726" y="41" text-anchor="end" fill="#8fa9b5" class="pn-micro">ВИД ИЗНУТРИ</text>
+  </g>
+  <ellipse cx="368" cy="359" rx="258" ry="34" fill="url(#pn-shadow)" transform="rotate(-5 368 359)"/>
+  <ellipse cx="531" cy="360" rx="101" ry="15" fill="url(#pn-shadow)" transform="rotate(12 531 360)"/>
+
+  <!-- Folded steel shell. Its edge and mounting frame have independent depth. -->
+  <path d="m151 97 48 19v260l-48-20Z" fill="url(#pn-side)" stroke="#233d48" stroke-width="1.4"/>
+  <path d="m151 97 48 19v260l-48-20Z" fill="url(#pn-brush)" opacity=".37"/>
+  <path d="m155 106 37 15v240l-37-15Z" fill="none" stroke="#a1b7bb" stroke-opacity=".38" stroke-width=".8"/>
+  <path d="m157 109 33 13v236l-33-13" fill="none" stroke="#253e4c" stroke-opacity=".76" stroke-width="1.2"/>
+  <g transform="matrix(1 .4 0 1 156 109)" fill="none">
+    <g stroke="#223b49" stroke-width="2.25"><path d="M4 16h26m-26 5h26m-26 5h26m-26 5h26m-26 167h26m-26 5h26m-26 5h26m-26 5h26"/></g>
+    <g stroke="#849ba2" stroke-width=".64"><path d="M4 17.3h26m-26 5h26m-26 5h26m-26 5h26m-26 167h26m-26 5h26m-26 5h26m-26 5h26"/></g>
+    <path d="M5 172h21" stroke="#6b838d" stroke-width=".7"/><use href="#pn-fixing" x="3" y="4"/><use href="#pn-fixing" x="32" y="225"/>
+  </g>
+  <path d="m151 97 244-54 48 19.3L199 116Z" fill="url(#pn-top)" stroke="#9bb0b7" stroke-width="1"/>
+  <path d="m151 97 244-54 48 19.3L199 116Z" fill="url(#pn-brush)" opacity=".64"/>
+  <path d="m155 98 239-53 40.7 16.4-236.4 52.3Zm8.8.6 230.3-51 30 12.2" fill="none" stroke="#465e69" stroke-width=".8"/>
+  <path d="m167.8 99.3 226.3-50.1 27.6 11.1M201 113.8l236.5-52.1" fill="none" stroke="#d7e4df" stroke-width=".78"/>
+  <path d="m195.8 116.9 3.2-1.4v260.9l-3.2-.9Z" fill="#b3c5c9"/>
+
+  <!-- Front plane: rail-mounted typologies rather than an executable wiring diagram. -->
+  <g transform="matrix(1 -.22 0 1 199 116)">
+    <rect x=".3" y=".3" width="243.4" height="259.4" rx="2.1" fill="url(#pn-rim)" stroke="#c3d3d4" stroke-width="1.15"/>
+    <path d="M4 4h236v251H4Z" fill="#182d37" stroke="#5a737d" stroke-width="1.3"/>
+    <path d="M8 9h227v243H8Z" fill="#0c1e28" stroke="#b5c8ca" stroke-width="1"/>
+    <path d="M8 9h227l-10 8H16v224l-8 11Z" fill="#2f4855"/>
+    <rect x="15" y="16" width="210" height="225" rx=".8" fill="url(#pn-back)"/>
+    <rect x="17" y="18" width="206" height="220" fill="url(#pn-holes)" opacity=".53"/>
+    <path d="m225 17 10-8v243l-10-10Z" fill="#637b86"/>
+    <path d="m8 252 8-11h209l10 11Z" fill="#718891"/>
+    <path d="M12 249h218M17 240h207" stroke="#ccd7d3" stroke-width=".85"/>
+    <path d="M11 249V13l4 3" fill="none" stroke="#718a95" stroke-width=".85"/>
+    <path d="M231 18v222m-3-216v207" stroke="#9cb1b8" stroke-width=".75"/>
+    <use href="#pn-fixing" x="3.9" y="5.2"/><use href="#pn-fixing" x="239.6" y="5.2"/>
+    <use href="#pn-fixing" x="4" y="254.8"/><use href="#pn-fixing" x="239.5" y="254.7"/>
+    <g opacity=".9"><use href="#pn-fixing" x="21" y="21"/><use href="#pn-fixing" x="217" y="21"/><use href="#pn-fixing" x="21" y="234"/><use href="#pn-fixing" x="217" y="234"/></g>
+
+    <!-- Looms turn into trunking, disappearing behind each rail. -->
+    <g class="pn-fine" stroke-width="2">
+      <path d="M29 224V61q0-24 13-27h49q8 0 8 13v7m-68 166V125q0-12 17-15h19v10" stroke="#253e47" stroke-width="5"/>
+      <path d="M31 222V61q0-23 13-24h42q7 0 7 11v9" stroke="#68a5ab"/>
+      <path d="M34 222V61q0-20 12-21h41v17M37 213v-80q0-14 11-16h18v7" stroke="#487d87"/>
+      <path d="M23 221V79q0-23 12-24l8-.6M26 221V87q0-16 8-20" stroke="#9b9980" stroke-width="1.75"/>
+      <path d="M190 60q11 0 13 12v16q0 12-15 13h-20q-7 0-7 9v9m8 24q0 13 14 14h11q15 0 15 13v43" stroke="#243c4a" stroke-width="4"/>
+      <path d="M187 58q13 0 13 14v16q0 11-13 11h-17q-13 0-13 15v5M173 144q0 12 13 12h10q15 0 15 14v45" stroke="#4db5aa"/>
+      <path d="M190 56q13.5 0 13.5 15v18q0 13-14 13H173q-12 0-12 13v5m16.5 25q0 8 10.5 8h8q18 0 18 17v43" stroke="#c3a57a"/>
+      <path d="M193 54q14 0 14 17v19q0 15-17 15h-16q-10 0-10 13v4m29 19q0 9 10 11l4 1q10 3 10 17v43" stroke="#86b4ba"/>
+      <path d="M196 52q14.5 0 14.5 19v20q0 17-17 17H177q-9 0-9 14m28.2 18q0 8 10 10l4 1q10 3 10 18v42" stroke="#577c8b"/>
+      <path d="M198 50q16 0 16 21v19q0 19-17 21h-16q-10 0-10 11" stroke="#819fa9" stroke-width="1.75"/>
+      <path d="M190 56q13.5 0 13.5 15v18q0 13-14 13H173q-12 0-12 13v5" stroke="#a6f2e4" stroke-width="2.5" class="pn-pulse"/>
+      <path d="M50 86v8q0 7 7 8h9q6 0 6 8v9m-8-33v8q0 5 6.5 6h8q7 0 7 9v10m29-32v9q0 7-7 9h-5q-5 0-5 10v7m30-34v10q0 6-7 9h-6q-4 0-4 9v7" stroke="#9ab6b7" stroke-width="1.75"/>
+      <path d="M46 86v8q0 11 8 11h9q5 0 5 8m-8-29v11q0 8 7 8h8q7 0 7 10v5m29-31v9q0 6-7 7h-5q-6 0-6 11m29-26v8q0 5-7 8h-5q-5 0-5 10" stroke="#43848c" stroke-width="1.8"/>
+      <path d="M53 153v12q0 10 13 10h10q7 0 7 9v11m-17-41v10q0 8 11 8h10q9 0 9 11v13m25-43v10q0 8-8 11l-4 2q-4 2-4 10v9m33-41v13q0 9-9 11l-5 1q-7 2-7 12v5m33-42v14q0 10-9 12l-7 2q-6 2-6 10v5" stroke="#5e9ba3" stroke-width="2.1"/>
+      <path d="M57 154v10q0 9 11 9h9q9 0 9 10v12m-16-41v10q0 6 10 6h8q11 0 11 12v13m26-41v10q0 9-9 12l-4 1q-4 2-4 11v8m34-43v14q0 11-9 13l-5 1q-8 2-8 12v3" stroke="#b0a387" stroke-width="1.6"/>
+      <path d="M147 209q0 14 9 15h22q11 0 14 14m-39-29q0 9 9 10h17q16 0 18 18m-38-27q0 5 10 6h12q17 0 21 21" stroke="#baa577" stroke-width="1.8"/>
+      <path d="M48 210v13q0 7 8 7h24q9 0 10 6m-31-26v9q0 7 7 8h16q13 0 14 9m-25-26v8q0 7 8 7h8q13 0 16 11m-20-26v7q0 5 7 5h5q12 0 16 14" stroke="#70a4a8" stroke-width="1.8"/>
+    </g>
+    <g fill="none" stroke="#d0cfc0" stroke-width="1.5">
+      <path d="M24 173h12m-12 2.5h12m164-92.7h14m-14 2.5h14m-4 111h11m-11 2.5h11"/>
+    </g>
+    <use href="#pn-duct" x="26" y="23"/>
+    <use href="#pn-rail" x="23" y="64"/>
+    <use href="#pn-rail" x="23" y="133"/>
+    <use href="#pn-rail" x="23" y="197"/>
+    <use href="#pn-duct" x="26" y="96"/>
+    <use href="#pn-duct" x="26" y="164"/>
+
+    <!-- Five modular breaker bodies, with separate terminal recesses and rockers. -->
+    <use href="#pn-breaker" x="42" y="44"/><use href="#pn-breaker" x="59.5" y="44"/>
+    <use href="#pn-breaker" x="77" y="44"/><use href="#pn-breaker" x="94.5" y="44"/>
+    <use href="#pn-breaker" x="112" y="44"/>
+    <path d="M42 89h87v4H42Z" fill="#bacbc4"/><path d="M46 91h11m7 0h11m7 0h11m7 0h11m7 0h8" stroke="#647e81" stroke-width=".8"/>
+
+    <!-- A vented, powder-coated equipment housing. -->
+    <g transform="translate(145 42)">
+      <path d="M1 5h44l5 4v37H3Z" fill="#162d3a" opacity=".7"/>
+      <path d="m-4 1 4-2h40l7 6H2Z" fill="#b0c9bd"/>
+      <path d="m-4 1 6 4v38l-6-4Z" fill="#456a70"/>
+      <path d="M2 5h45v38H2Z" fill="url(#pn-turquoise)" stroke="#789e9a" stroke-width=".6"/>
+      <path d="M6 8h36v14H6Z" fill="url(#pn-metalmesh)"/>
+      <path d="M6 25h19v10H6Z" fill="#23454e"/><path d="M8 28h12m-12 2.4h8m-8 2.4h5" stroke="#a9c3bd" stroke-width=".75"/>
+      <path d="M31 25h8v6h-8Z" fill="#2a5960"/><circle cx="33.1" cy="27.9" r="1.28" fill="#f0c083"/>
+      <path d="M6 38h34" stroke="#8eb7aa" stroke-width=".8"/>
+      <path d="M3.7 4h40" stroke="#d1e2d5" stroke-width=".7"/>
+    </g>
+
+    <!-- The lower rail combines a moulded contactor and slim translucent modules. -->
+    <g transform="translate(41 111)">
+      <path d="m0 4 43-1 6 5v38H3Z" fill="#192d38" opacity=".65"/>
+      <path d="m-4 0 3-2h39l6 5H1Z" fill="#d2dccf"/><path d="m-4 0 5 3v40l-5-4Z" fill="#70888a"/>
+      <path d="M1 3h43v39.5H1Z" fill="url(#pn-plastic)" stroke="#7e9190" stroke-width=".6"/>
+      <path d="M2 8h40v6H2Zm0 24h40v7H2Z" fill="#71868a"/>
+      <g fill="#283e47"><circle cx="9" cy="10.6" r="2.1"/><circle cx="22" cy="10.6" r="2.1"/><circle cx="35" cy="10.6" r="2.1"/><circle cx="9" cy="35.9" r="2.1"/><circle cx="22" cy="35.9" r="2.1"/><circle cx="35" cy="35.9" r="2.1"/></g>
+      <path d="m5 17 2-1.6h29l3.6 3v10.1H6Z" fill="#556e74"/><path d="M7.5 18.5h31v10.1h-31Z" fill="url(#pn-darkmetal)"/>
+      <path d="M10.5 20.5h8.8v5.5h-8.8Z" fill="#e0ad6b"/><path d="M23 21h11m-11 2h8m-8 2h5" stroke="#acbfbe" stroke-width=".75"/>
+    </g>
+    <use href="#pn-relay" x="97" y="114"/><use href="#pn-relay" x="110.4" y="114"/>
+    <use href="#pn-relay" x="123.8" y="114"/><use href="#pn-relay" x="137.2" y="114"/>
+    <use href="#pn-relay" x="150.6" y="114"/><use href="#pn-relay" x="164" y="114"/>
+    <path d="m181 120 3.5-2h7.5l3.8 3.5v29.5H185l-4-3Z" fill="#627c83"/>
+    <path d="M185 122h10.8v27H185Z" fill="#b5c5b9"/><path d="M187 126h6.4v9.6H187Z" fill="#45636a"/><circle cx="190" cy="141.5" r="1.8" fill="#697e80"/>
+
+    <path d="m38 190 5-2 4.1 3.7v20H40l-2-2Z" fill="#c6a265"/>
+    <use href="#pn-terminal" x="46" y="191"/><use href="#pn-terminal" x="56" y="191"/>
+    <use href="#pn-terminal" x="66" y="191"/><use href="#pn-terminal" x="76" y="191"/>
+    <use href="#pn-terminal" x="86" y="191"/><use href="#pn-terminal" x="96" y="191"/>
+    <use href="#pn-terminal" x="106" y="191"/><use href="#pn-terminal" x="116" y="191"/>
+    <use href="#pn-insert" x="127" y="191"/><use href="#pn-insert" x="137" y="191"/>
+    <use href="#pn-insert" x="147" y="191"/><use href="#pn-insert" x="157" y="191"/>
+    <use href="#pn-insert" x="167" y="191"/>
+    <path d="m178 189 4-1.4 4.2 4v19H180l-2-2Z" fill="#c6a265"/>
+    <path d="M41 212.7h145" stroke="#b3c2b9" stroke-width="1"/>
+    <g fill="#aabdbb" stroke="#516976" stroke-width=".65"><ellipse cx="125" cy="246.8" rx="7.5" ry="1.9"/><ellipse cx="154.5" cy="246.8" rx="7.5" ry="1.9"/><ellipse cx="182" cy="246.8" rx="6" ry="1.7"/></g>
+    <path d="M2 257.3h240" stroke="#e0e8df" stroke-width=".9"/>
+  </g>
+
+  <!-- Swing door, viewed from the inside. A folded return and gasket frame the sheet. -->
+  <g transform="matrix(1 .37 0 1 447 62)">
+    <path d="m-2 2 4-3 167 .5 4.5 3.2v255.6l-4.1 3.1L0 261l-2-2Z" fill="#192f3b" stroke="#718a96" stroke-width=".95"/>
+    <path d="M1 0h167l4.8 3.5H5Z" fill="#c6d5d3"/>
+    <path d="M1 1h167v258.4H1Z" fill="url(#pn-rim)" stroke="#b3c5c6" stroke-width=".95"/>
+    <path d="M168.5 1.5l4.2 2v254.3l-4.2 3.1Z" fill="#697e89"/><path d="M169.2 4.2v253" stroke="#c3cccb" stroke-width=".7"/>
+    <rect x="4.3" y="5" width="159.5" height="249.6" rx=".8" fill="#1e343e" stroke="#647f86"/>
+    <rect x="7.5" y="8.2" width="153" height="242.4" rx=".8" fill="url(#pn-door)" stroke="#9bb0b0" stroke-width=".9"/>
+    <rect x="10.5" y="11.5" width="147" height="235.7" fill="url(#pn-brush)" opacity=".46"/>
+    <path d="M14.4 16h139.9v226.5H14.4Z" fill="none" stroke="#a8bbbb" stroke-width="1.25"/>
+    <path d="M16.4 18.3h136.4v221.3H16.4Z" fill="url(#pn-doorwell)" stroke="#415964" stroke-width=".85"/>
+    <path d="M18 238V20.1h133.2" fill="none" stroke="#2b424e" stroke-opacity=".77" stroke-width="1.35"/>
+    <path d="M20.1 21.3h128v214.9H20.1Z" fill="url(#pn-brush)" opacity=".54"/>
+    <use href="#pn-fixing" x="10.8" y="11.9"/><use href="#pn-fixing" x="157" y="11.9"/>
+    <use href="#pn-fixing" x="10.8" y="247"/><use href="#pn-fixing" x="157" y="247"/>
+    <g class="pn-fine">
+      <path d="M38 52v13q0 11 11 11h29q11 0 11 11v9q0 11-11 11H47q-17 0-19 18v48" stroke="#2d4751" stroke-width="3.3"/>
+      <path d="M38 52v13q0 11 11 11h29q11 0 11 11v9q0 11-11 11H47q-17 0-19 18v48" stroke="#7ab4ae" stroke-width="1.7"/>
+      <path d="M63 51v9q0 12 11 12h8q12 0 12 13v13q0 13-13 13H50q-18 0-18 17v46" stroke="#3b5560" stroke-width="3.3"/>
+      <path d="M63 51v9q0 12 11 12h8q12 0 12 13v13q0 13-13 13H50q-18 0-18 17v46" stroke="#9eb4ad" stroke-width="1.55"/>
+      <path d="M88 51v8q0 8 4 12t5.5 13v15q0 15-15.5 15H54q-19 0-19 17v40" stroke="#415c62" stroke-width="3.3"/>
+      <path d="M88 51v8q0 8 4 12t5.5 13v15q0 15-15.5 15H54q-19 0-19 17v40" stroke="#6b909a" stroke-width="1.55"/>
+      <path d="M90 90h7m-7 2.4h7m-70 47h8m-8 2.4h8" stroke="#c3ccbb" stroke-width="1.4"/>
+    </g>
+    <path d="M27 27h72" stroke="#9db0ac" stroke-width=".85"/>
+    <use href="#pn-statusunit" x="37" y="43"/><use href="#pn-statusunit" x="62" y="43"/><use href="#pn-statusunit" x="87" y="43"/>
+    <path d="M29 56h17m8 0h17m8 0h17" stroke="#acbbb2" stroke-width=".7"/>
+    <!-- Striker and retained mechanical linkage on the door edge. -->
+    <path d="M139.5 24v82m0 29v97" stroke="#334d57" stroke-width="3.2"/>
+    <path d="M139 24v82m0 29v97" stroke="#b2c1ba" stroke-width="1.35"/>
+    <path d="M135.2 64.5h8V70h-8Zm0 114h8v5.5h-8Z" fill="url(#pn-rim)" stroke="#415c64" stroke-width=".8"/>
+    <path d="m138 104 5-1.6 6 6.7v21.4l-3.5 4.8h-10.2l-4.8-4v-18Z" fill="#38505a" stroke="#849ba2" stroke-width=".65"/>
+    <path d="m139 109 4-2 4 3v17.5l-3 4H136v-18Z" fill="url(#pn-rim)"/>
+    <circle cx="140" cy="120" r="3.7" fill="#293d44"/><path d="m139 122 1.8-4" stroke="#c0ccc3" stroke-width=".9"/>
+    <path d="M130 121h-9.5q-5 0-5-3v-1.5h5.3v1.2h9.2Z" fill="#aabeae" stroke="#405966" stroke-width=".75"/>
+    <!-- Folded paper in a pressed document sleeve. Its linework is an elevation only. -->
+    <path d="m37 151 69-2 5 65-73 2Z" fill="#2c424a" opacity=".7"/>
+    <path d="m40 145 61-3 5.2 68-63 2Z" fill="#94aba6" stroke="#4c6970" stroke-width=".85"/>
+    <path d="m37.8 138 52.3-3.8 9 8.6 4.4 66.3-60.9 3.9Z" fill="url(#pn-paper)" stroke="#69868a" stroke-width=".7"/>
+    <path d="m90.1 134.2 1.1 9.4 7.9-.8Z" fill="#839d9c"/><path d="m91.2 143.5 7.6-.6" stroke="#e0e9df" stroke-width=".65"/>
+    <g transform="translate(44.3 144) rotate(-3)" fill="none" stroke="#66858a" stroke-width=".7">
+      <path d="M0 0h22m-22 2.3h14m-14 3.1h44M1 10h22v26H1Zm1.9 2.4h18.2v20.8H2.9Z"/>
+      <path d="M4.6 16h14.2v3H4.6Zm0 6h14.2v3.2H4.6Zm0 6.5h14.2v1.7H4.6ZM26 10h9.5l4 2v22l-4 1.7H26Zm9.5 0v25.7"/>
+      <path d="M0 40h45m-45 3h16m5 0h15" opacity=".8"/>
+    </g>
+    <path d="M29 171h17l4.4 4.9h31.8L88 171h30l2.2 2v40.5l-3.1 2.4H32.5l-3.5-2.7Z" fill="#334d57"/>
+    <path d="M29.5 169.2H46l4.7 5.3h31.2l5.2-5.3h30.2V211H29.5Z" fill="url(#pn-darkmetal)" stroke="#9aafb0" stroke-width=".85"/>
+    <path d="M34 180h79v26H34Z" fill="url(#pn-foldmesh)" opacity=".6"/>
+    <path d="M33 209h81m-83.6-38.2h14.2l4.8 5.2h33.4l5.5-5.2h26.3" fill="none" stroke="#b2c1b9" stroke-width=".72"/>
+    <circle cx="107.8" cy="177" r="1.25" fill="#b9c9bf"/><circle cx="37.4" cy="177" r="1.25" fill="#b9c9bf"/>
+  </g>
+
+  <!-- Compact hinge barrels sit across the gap, in front of both panels. -->
+  <g fill="url(#pn-din)" stroke="#45606a" stroke-width=".8">
+    <path d="m439 91 8.6.1 2.5 2v13.2l-2.1 1.8h-6.5l-2.5-1.4Z"/>
+    <path d="m439.2 269.1 8.4.2 2.5 2v13.2l-2.1 1.8h-6.5l-2.5-1.4Z"/>
+  </g>
+  <g fill="none" stroke="#bdcfcc" stroke-width=".8"><path d="M442 92.4v13.5m4-13v13.4m-4 164.5v13.4m4-13v13"/></g>
+  <path d="M422 294q2 15 16 21 21 9 37-1.5" fill="none" stroke="#1b333b" stroke-width="4.8"/>
+  <path d="M422 294q2 15 16 21 21 9 37-1.5" fill="none" stroke="#8eaa94" stroke-width="2.8"/>
+  <path d="M422 294q2 15 16 21 21 9 37-1.5" fill="none" stroke="#517b73" stroke-width="2.65" stroke-dasharray="1.3 3.1"/>
+  <use href="#pn-fixing" x="422" y="294"/><use href="#pn-fixing" x="475" y="313.5"/>
+
+  <!-- Drawing annotations remain secondary to the three material planes. -->
+  <g class="pn-fine" stroke="#81acaf" stroke-width=".85">
+    <path d="M34 189.5h64l23.5 14.5h46.5"/>
+    <path d="M555 154h70.5l19.5-18H726"/>
+    <path d="m330 304 15 29v14l38 30h68.5"/>
+  </g>
+  <g fill="#9adbd0" stroke="#314d55" stroke-width="1.2">
+    <circle cx="168" cy="204" r="2.5"/><circle cx="555" cy="154" r="2.5"/><circle cx="330" cy="304" r="2.5"/>
+  </g>
+  <g class="pn-micro" fill="#b2c8ca">
+    <text x="34" y="181">КОРПУС</text>
+    <text x="726" y="129" text-anchor="end">ДВЕРЬ</text>
+    <text x="385" y="369.5">КЛЕММЫ</text>
+  </g>
+  <g class="pn-micro" fill="#7998a7">
+    <path d="M34 403h8m-4-4v8" stroke="#82a8ad" stroke-width=".8"/>
+    <text x="51" y="406.5">АКСОНОМЕТРИЯ</text>
+    <g transform="translate(628 402)" stroke="#77949e" fill="none" stroke-width=".85">
+      <path d="M0 0h98M0-3.5v7m9-4v2m9-2v2m9-2v2m9-2v2m9-5v7m9-4v2m9-2v2m9-2v2m9-2v2m9-5v7"/>
+    </g>
+  </g>
+</svg>

@@ -545,7 +545,17 @@ async function assertDisabledFutureActions(page) {
     assert.equal(await form.getAttribute('method'), 'get');
     assert.equal(await search.getAttribute('name'), 'q');
   }
-  assert.equal(await hero.locator('button:not([type="submit"])').count(), 0);
+  const motion = hero.getByRole('button', { name: 'Пауза анимации' });
+  assert.equal(await hero.locator('button:not([type="submit"])').count(), 1);
+  assert.equal(await motion.getAttribute('aria-pressed'), 'false');
+  await motion.click();
+  assert.equal(await motion.getAttribute('aria-pressed'), 'true');
+  assert.equal(
+    await page.locator('.home-page').getAttribute('data-motion'),
+    'paused',
+  );
+  await motion.click();
+  assert.equal(await motion.getAttribute('aria-pressed'), 'false');
   assert.equal(await quote.isDisabled(), true);
   assert.match(
     await page.locator('#unavailable-actions').innerText(),
