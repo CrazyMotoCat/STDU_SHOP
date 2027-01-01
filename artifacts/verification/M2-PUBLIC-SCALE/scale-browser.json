@@ -1,0 +1,92 @@
+{
+  "actualBrowser": "156.0.8078.79",
+  "fixtureProducts": 125,
+  "fixtureBrands": 25,
+  "firstSelectorBrands": 24,
+  "indexing": false,
+  "canonicalHost": "m2-catalog.invalid",
+  "scope": "loopback-synthetic",
+  "proof": [
+    {
+      "viewport": 360,
+      "filtered": [
+        "m2-scale-07907cd0ff3d-125",
+        "m2-scale-07907cd0ff3d-124",
+        "m2-scale-07907cd0ff3d-123",
+        "m2-scale-07907cd0ff3d-122",
+        "m2-scale-07907cd0ff3d-121"
+      ],
+      "compared": [
+        "m2-scale-07907cd0ff3d-125",
+        "m2-scale-07907cd0ff3d-124",
+        "m2-scale-07907cd0ff3d-123",
+        "m2-scale-07907cd0ff3d-122"
+      ],
+      "numericCells": ["16 A", "16 A", "32 A", "—"],
+      "commonCells": ["Да", "Да", "Да", "Да"],
+      "comparisonApi": {
+        "products/detail": 4
+      },
+      "listing": {
+        "lcpMs": 548,
+        "cls": 0,
+        "navigation": "/catalog/category/cat-f9b522df"
+      },
+      "listingApi": {
+        "categories/list": 6,
+        "products/list": 1,
+        "brands/list": 1,
+        "categories/detail": 1,
+        "categories/list/repeat": 4
+      },
+      "interactiveApi": {
+        "brands/list": 2,
+        "categories/list": 6,
+        "products/list": 1,
+        "categories/detail": 1,
+        "categories/list/repeat": 4
+      }
+    },
+    {
+      "viewport": 1280,
+      "filtered": [
+        "m2-scale-07907cd0ff3d-125",
+        "m2-scale-07907cd0ff3d-124",
+        "m2-scale-07907cd0ff3d-123",
+        "m2-scale-07907cd0ff3d-122",
+        "m2-scale-07907cd0ff3d-121"
+      ],
+      "compared": [
+        "m2-scale-07907cd0ff3d-125",
+        "m2-scale-07907cd0ff3d-124",
+        "m2-scale-07907cd0ff3d-123",
+        "m2-scale-07907cd0ff3d-122"
+      ],
+      "numericCells": ["16 A", "16 A", "32 A", "—"],
+      "commonCells": ["Да", "Да", "Да", "Да"],
+      "comparisonApi": {
+        "categories/list": 1,
+        "products/detail": 4
+      },
+      "listing": {
+        "lcpMs": 344,
+        "cls": 0,
+        "navigation": "/catalog/category/cat-f9b522df"
+      },
+      "listingApi": {
+        "categories/list": 5,
+        "products/list": 1,
+        "brands/list": 1,
+        "categories/detail": 1,
+        "categories/list/repeat": 3
+      },
+      "interactiveApi": {
+        "brands/list": 2,
+        "categories/list": 6,
+        "categories/list/repeat": 4,
+        "products/list": 1,
+        "categories/detail": 1
+      }
+    }
+  ]
+}
