@@ -27,10 +27,11 @@ export async function infraUp() {
 
 export async function composeUp() {
   const running = await runningServices();
+  const overrides = process.env.STDU_ISOLATED_TEST === '1' ? process.env : {};
   if (!running.includes('web'))
-    await requireFreePort(Number(process.env.STDU_SMOKE_WEB_PORT ?? 3000));
+    await requireFreePort(Number(overrides.STDU_SMOKE_WEB_PORT || 3000));
   if (!running.includes('api'))
-    await requireFreePort(Number(process.env.STDU_SMOKE_API_PORT ?? 3001));
+    await requireFreePort(Number(overrides.STDU_SMOKE_API_PORT || 3001));
   await compose(['up', '-d', '--build', '--wait', '--wait-timeout', '180']);
 }
 
