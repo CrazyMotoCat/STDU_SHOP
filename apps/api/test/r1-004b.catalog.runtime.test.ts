@@ -1,6 +1,10 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { createServer } from 'node:net';
 import { Client } from 'pg';
+import { seedM2ScaleCatalog } from './fixtures/m2-scale-catalog.js';
 import type {
   CallHandler,
   ExecutionContext,
@@ -65,12 +69,37 @@ type RequestBarrier = {
   timer: ReturnType<typeof setTimeout>;
 };
 let requestBarrier: RequestBarrier | undefined;
+// Opt-in diagnostics of anonymous reads received by the actual Nest instance.
+// Never retain query values, headers, identifiers, private paths or credentials.
+let scaleReadCounters: Record<string, number> | undefined;
+let scaleReadKeys: Set<string> | undefined;
 
 class RuntimeRequestGateInterceptor implements NestInterceptor {
   async intercept(context: ExecutionContext, next: CallHandler) {
     const request = context
       .switchToHttp()
-      .getRequest<{ method: string; path: string }>();
+      .getRequest<{ method: string; path: string; originalUrl: string }>();
+    if (scaleReadCounters && request.method === 'GET') {
+      const match =
+        /^\/v1\/public\/catalog\/(products|brands|categories)(?:\/(.+))?$/.exec(
+          request.path,
+        );
+      if (match) {
+        const key = match[1] + (match[2] ? '/detail' : '/list');
+        scaleReadCounters[key] = (scaleReadCounters[key] ?? 0) + 1;
+        // Count an exact repeat separately from a second page/parent/query.
+        // Store only opaque keys in this opt-in, per-navigation observer.
+        const url = new URL(request.originalUrl, 'http://127.0.0.1');
+        url.searchParams.sort();
+        const digest = createHash('sha256')
+          .update(url.pathname + '?' + url.searchParams.toString())
+          .digest('hex');
+        if (scaleReadKeys?.has(digest))
+          scaleReadCounters[key + '/repeat'] =
+            (scaleReadCounters[key + '/repeat'] ?? 0) + 1;
+        scaleReadKeys?.add(digest);
+      }
+    }
     const gate = requestBarrier;
     if (gate && request.method === 'PATCH' && request.path === gate.path) {
       gate.arrivals += 1;
@@ -3682,6 +3711,153 @@ describe.skipIf(!runtimeEnabled)(
       );
       expect(data(afterTargetRepublish).relations).toEqual([]);
     });
+    it('M2-SCALE: 125 published products, 25 contextual brands and a late brand beyond the first product and brand pages', async () => {
+      const prefix =
+        'm2-scale-' + randomUUID().replaceAll('-', '').slice(0, 12);
+      const category = await makeCategory(fullActor.agent);
+      const { products, brands } = await seedM2ScaleCatalog(
+        ownerPg!,
+        category.id,
+        fullActor.id,
+        prefix,
+      );
+      const hidden = [prefix + '-draft', prefix + '-archive'];
+      await makeProduct(fullActor.agent, category.id, {
+        slug: hidden[0]!,
+        displayName: prefix + ' draft',
+      });
+      const archive = await publishProduct(
+        fullActor.agent,
+        await makeProduct(fullActor.agent, category.id, {
+          slug: hidden[1]!,
+          displayName: prefix + ' archive',
+        }),
+      );
+      const archived = await fullActor.agent.write(
+        'POST',
+        `/v1/staff/catalog/products/${archive.id}/archive`,
+        { expectedVersion: archive.version },
+      );
+      expect(archived.status, JSON.stringify(archived.body)).toBe(200);
+      const guest = new StaffAgent();
+      guest.baseUrl = apiUrl;
+      const scope = new URLSearchParams({
+        categorySlug: category.slug!,
+        includeDescendants: 'false',
+        q: prefix,
+      });
+      const get = async (
+        path: string,
+        parameters: Record<string, string | string[]>,
+      ) => {
+        const query = new URLSearchParams(scope);
+        for (const [k, v] of Object.entries(parameters)) {
+          for (const value of Array.isArray(v) ? v : [v])
+            query.append(k, value);
+        }
+        const response = await guest.request(
+          'GET',
+          `/v1/public/catalog/${path}?${query}`,
+        );
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        return {
+          rows: response.body.data as JsonRecord[],
+          meta: record(response.body.meta),
+        };
+      };
+      const first = await get('products', { pageSize: '100' });
+      const second = await get('products', { pageSize: '100', page: '2' });
+      expect(first.meta.total).toBe(125);
+      expect(second.meta.total).toBe(125);
+      expect(first.rows.map((row) => row.slug)).toEqual(products.slice(0, 100));
+      expect(second.rows.map((row) => row.slug)).toEqual(products.slice(100));
+      expect(
+        new Set(first.rows.map((row) => record(row.brand).slug)),
+      ).not.toContain(brands[24]);
+      expect(
+        second.rows.slice(-5).map((row) => record(row.brand).slug),
+      ).toEqual(Array(5).fill(brands[24]));
+      const facetPage = await get('brands', { pageSize: '24' });
+      expect(facetPage.rows.map((row) => row.slug)).toEqual(
+        brands.slice(0, 24),
+      );
+      expect(typeof facetPage.meta.nextCursor).toBe('string');
+      const facetEnd = await get('brands', {
+        pageSize: '24',
+        cursor: String(facetPage.meta.nextCursor),
+      });
+      expect(facetEnd.rows.map((row) => row.slug)).toEqual(brands.slice(24));
+      expect(facetEnd.meta.nextCursor).toBeNull();
+      const filtered = await get('products', {
+        brandSlug: brands[24]!,
+        pageSize: '100',
+      });
+      expect(filtered.meta.total).toBe(5);
+      expect(filtered.rows.map((row) => row.slug)).toEqual(products.slice(120));
+      const ranged = await get('products', {
+        brandSlug: brands[24]!,
+        filter: ['m2_scale_current:gte:15', 'm2_scale_current:lte:16'],
+      });
+      expect(ranged.rows.map((row) => row.slug)).toEqual(products.slice(123));
+      const zero = await get('products', {
+        brandSlug: brands[24]!,
+        filter: 'm2_scale_current:lte:0',
+      });
+      expect(zero.rows.map((row) => row.slug)).toEqual([products[120]]); // Missing is not zero.
+      for (const slug of hidden) {
+        expect(
+          (await guest.request('GET', '/v1/public/catalog/products/' + slug))
+            .status,
+        ).toBe(404);
+      }
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        [
+          fileURLToPath(
+            new URL('./fixtures/m2-scale-sitemap.mjs', import.meta.url),
+          ),
+          apiUrl,
+          category.slug!,
+          prefix,
+        ],
+        { env: { PATH: process.env.PATH }, timeout: 30_000 },
+      );
+      expect(JSON.parse(stdout)).toMatchObject({
+        included: 125,
+        excluded: ['draft', 'archive'],
+      });
+      expect(guest.cookies.size).toBe(0);
+      // Optional independent production-built browser layer; the HTTP/PG proof
+      // above always runs in the standard catalog CI, regardless of this flag.
+      const evidence = process.env.M2_SCALE_BROWSER_EVIDENCE;
+      if (evidence) {
+        const { assertM2ScaleDirectoryUi } =
+          await import('./fixtures/m2-scale-ui.js');
+        scaleReadCounters = {};
+        scaleReadKeys = new Set();
+        try {
+          await assertM2ScaleDirectoryUi(
+            apiUrl,
+            await listenPort(),
+            category.slug!,
+            prefix,
+            products,
+            brands,
+            evidence,
+            () => {
+              const result = { ...scaleReadCounters };
+              scaleReadCounters = {};
+              scaleReadKeys?.clear();
+              return result;
+            },
+          );
+        } finally {
+          scaleReadCounters = undefined;
+          scaleReadKeys = undefined;
+        }
+      }
+    }, 60_000);
+
     it('M2-CAT-01 brands: complete contextual anonymous keyset pages, publication and cursor isolation', async () => {
       const agent = fullActor.agent;
       const guest = new StaffAgent();

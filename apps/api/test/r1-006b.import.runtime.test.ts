@@ -1931,12 +1931,21 @@ describe('R1-006B disposable PostgreSQL + HTTP + Staff UI', () => {
       const result: unknown = await Reflect.apply(original, database, args);
       // Independent connection observes a real durable PostgreSQL commit.
       if (!lost && (await a01Find(actor, key))) {
+        if (mode === 'revoked') {
+          // A JS Date bound by the driver can be interpreted in the session
+          // time zone. Use the same DB clock as session creation and prove the
+          // synthetic revocation really persisted before injecting a lost ACK.
+          const count = await ownerDb.$executeRaw`
+            UPDATE staff_session SET revoked_at=clock_timestamp(),revocation_reason='LOGOUT'
+            WHERE staff_user_id=${actor.id}::uuid AND revoked_at IS NULL
+          `;
+          assert.equal(
+            count,
+            1,
+            'Expected exactly one synthetic session to be revoked',
+          );
+        }
         lost = true;
-        if (mode === 'revoked')
-          await ownerDb.staffSession.updateMany({
-            where: { staffUserId: actor.id, revokedAt: null },
-            data: { revokedAt: new Date(), revocationReason: 'LOGOUT' },
-          });
         throw new Error('TEST lost successful import COMMIT acknowledgement');
       }
       return result;

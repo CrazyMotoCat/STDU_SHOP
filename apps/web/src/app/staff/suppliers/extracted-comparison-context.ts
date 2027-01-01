@@ -143,13 +143,25 @@ export function retainedRuns(
   };
 }
 function sameRun(a: ScopedRun, b: ScopedRun) {
+  // Extraction results are immutable. Revalidating a retained selection must
+  // not silently adopt a different header, even under the same run and hash.
+  const left = a.value.result,
+    right = b.value.result;
   return (
     a.profile === b.profile &&
     a.value.runId === b.value.runId &&
     a.value.documentId === b.value.documentId &&
     a.value.createdAt === b.value.createdAt &&
     a.value.candidateCount === b.value.candidateCount &&
-    a.value.result?.original.sha256 === b.value.result?.original.sha256 &&
+    left !== null &&
+    right !== null &&
+    left.original.sha256 === right.original.sha256 &&
+    left.original.size_bytes === right.original.size_bytes &&
+    left.status === right.status &&
+    left.warnings.length === right.warnings.length &&
+    left.warnings.every(
+      (warning, index) => warning === right.warnings[index],
+    ) &&
     (a.profile !== 'pdf' ||
       (b.profile === 'pdf' &&
         a.value.scanReceiptSha256 === b.value.scanReceiptSha256 &&

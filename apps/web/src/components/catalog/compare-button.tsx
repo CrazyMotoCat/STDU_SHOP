@@ -75,6 +75,12 @@ export function CompareButton({
   );
 }
 
+// A native anchor can navigate before React attaches its click handler. A
+// JS-enabled visitor must not lose the tab's selection write in that gap.
+const noHydrationEvents = () => () => {};
+const hydratedSnapshot = () => true;
+const serverSnapshot = () => false;
+
 export function RemoveItem({
   slug,
   items,
@@ -86,11 +92,33 @@ export function RemoveItem({
   suffix: string;
   backHref: string;
 }) {
+  const ready = useSyncExternalStore(
+    noHydrationEvents,
+    hydratedSnapshot,
+    serverSnapshot,
+  );
   const rest = items.filter((s) => s !== slug);
+  const href = rest.length ? comparisonHref(rest, suffix) : backHref;
+  if (!ready) {
+    // When scripting is disabled there is no tab-store writer to wait for:
+    // keep the existing, fully functional URL-based removal.
+    return (
+      <>
+        <span className={styles.removePending} aria-hidden="true">
+          <span className={styles.remove}>Убрать</span>
+        </span>
+        <noscript>
+          <a className={styles.remove} href={href}>
+            Убрать
+          </a>
+        </noscript>
+      </>
+    );
+  }
   return (
     <a
       className={styles.remove}
-      href={rest.length ? comparisonHref(rest, suffix) : backHref}
+      href={href}
       onClick={(event) => {
         if (
           !event.ctrlKey &&
