@@ -23,7 +23,11 @@ import { WEB, API, makeActor, login, seedCatalog } from './catalog-fixture.mjs';
 import { assertNoServiceEnv } from './lab-guard.mjs';
 import { runJourneys } from './journeys.mjs';
 import { startOwned, interruptGuard } from './owned-process.mjs';
-import { labInputs, catalogReadTarget } from './lab-inputs.mjs';
+import {
+  labInputs,
+  labMigrationInputs,
+  catalogReadTarget,
+} from './lab-inputs.mjs';
 
 const repo = fileURLToPath(new URL('../..', import.meta.url));
 const api = resolve(repo, 'apps/api'),
@@ -124,7 +128,13 @@ async function run(bin, args, cwd, env, timeout = 90000) {
       delay(timeout, null, { ref: false }),
     ]);
     guard.check();
-    assert.ok(r && r.code === 0, bin + ' failed: ' + (r?.error ?? c.tail));
+    const status = r
+      ? `code=${r.code} signal=${r.signal ?? 'none'}`
+      : 'timeout';
+    assert.ok(
+      r && r.code === 0,
+      bin + ' failed (' + status + '): ' + (r?.error ?? c.tail),
+    );
     return c.tail;
   } finally {
     await stop(c);
@@ -259,11 +269,7 @@ try {
     'postgresql://' + user + ':' + pwd + '@127.0.0.1:' + pgPort + '/' + db;
   const ownerUrl = url('lab_owner', ownerPassword, dbName),
     runtimeUrl = url('stdu_runtime', runtimePassword, dbName);
-  const envMigration = {
-    ...base,
-    MIGRATION_DATABASE_URL: ownerUrl,
-    STDU_RUNTIME_PASSWORD: runtimePassword,
-  };
+  const envMigration = labMigrationInputs(base, ownerUrl, runtimePassword);
   const pgData = join(runDir, 'pg'),
     passwordPath = join(runDir, 'pgpw');
   await writeFile(passwordPath, ownerPassword, { mode: 0o600 });
