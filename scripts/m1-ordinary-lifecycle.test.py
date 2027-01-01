@@ -1,6 +1,7 @@
 """Pure/no-Docker negative and positive controls for the hosted supervisor."""
 
 import contextlib
+import datetime as dt
 import copy
 import io
 import json
@@ -162,7 +163,7 @@ class OwnershipTests(unittest.TestCase):
         t.run_id = LABELS["stdu.run.id"]
         t.project = PROJECT
         t.labels = LABELS
-        t.ledger = {"started": STAMP, "intents": [], "uncertain": False}
+        t.ledger = {"started": STAMP, "intents": [], "resources": [], "uncertain": False}
         t.pending = False
         t.active = {}
         t.save = Mock()
@@ -172,6 +173,173 @@ class OwnershipTests(unittest.TestCase):
         t.absent = Mock()
         t.baseline = {k: set() for k in ("container", "network", "volume", "image")}
         return t
+
+    def restart_trial(self, services=("api",)):
+        t = self.trial()
+        by_kind = {k: set() for k in ("container", "network", "volume", "image")}
+        raw_by_id = {}
+        current = {}
+        def add(kind, raw, name):
+            record = m.sanitize_identity(kind, raw, name, PROJECT, LABELS, STAMP)
+            identity = record.get("id", name)
+            record.update(creation_intent=1, cleanup="PRESENT", confirmed_at=STAMP)
+            current[(kind, name)] = record
+            by_kind[kind].add((identity, name))
+            raw_by_id[(kind, identity)] = raw
+            t.ledger["resources"].append(record)
+        for i, service in enumerate(services):
+            image_id = "sha256:" + f"{i + 1:064x}"
+            raw = container()
+            raw.update(Id=f"{i + 101:064x}", Image=image_id, Name=f"/{PROJECT}-{service}-1")
+            raw["Config"]["Labels"]["com.docker.compose.service"] = service
+            raw["Mounts"] = [] if service not in m.MOUNTS else [{"Type": "volume", "Name": PROJECT + "_" + m.MOUNTS[service][0], "Destination": m.MOUNTS[service][1], "RW": True}]
+            add("container", raw, raw["Name"][1:])
+            if service in m.BUILT:
+                tag = f"{PROJECT}-{service}:latest"
+                add("image", {"Id": image_id, "RepoTags": [tag], "RepoDigests": [], "Created": STAMP, "Config": {"Labels": LABELS}}, tag)
+        t.active = current
+        t.inventory = Mock(side_effect=lambda: copy.deepcopy(by_kind))
+        t.candidates = Mock(side_effect=lambda kind, inv: inv[kind])
+        t.inspect = Mock(side_effect=lambda kind, identity: raw_by_id[(kind, identity)])
+        def replace(service, *, image=None, created=None, identity=None, label=None, mount=None):
+            name = f"{PROJECT}-{service}-1"
+            old = current[("container", name)]
+            raw = copy.deepcopy(raw_by_id[("container", old["id"])])
+            new_id = identity or f"{int(old['id'], 16) + 500:064x}"
+            raw.update(Id=new_id, Created=created or m.now())
+            if image:
+                raw["Image"] = image
+            if label:
+                raw["Config"]["Labels"]["stdu.run.id"] = label
+            if mount:
+                raw["Mounts"][0]["Name"] = mount
+            by_kind["container"].remove((old["id"], name))
+            by_kind["container"].add((new_id, name))
+            raw_by_id[("container", new_id)] = raw
+            return old, new_id
+        return t, replace, by_kind, raw_by_id
+
+    def test_restart_reconciles_exact_app_replacements_and_unchanged_dependencies(self):
+        t, replace, _, _ = self.restart_trial(("api", "ingestion", "web", "postgres", "redis"))
+        original = {r["service"]: r["id"] for r in t.active.values() if r["kind"] == "container"}
+        replacements = ["api", "ingestion", "web"]
+        t.mutate("compose:up:restart", lambda: [replace(s) for s in replacements])
+        self.assertFalse(t.pending)
+        intent = t.ledger["intents"][-1]
+        self.assertEqual(intent["outcome"], "CONFIRMED")
+        self.assertIs(intent["creation"], False)
+        self.assertEqual(intent["replacement_services"], sorted(m.BUILT))
+        histories = [r for r in t.ledger["resources"] if r["cleanup"] == "ABSENT_COMPOSE_RECREATE"]
+        self.assertEqual({r["service"] for r in histories}, set(replacements))
+        self.assertEqual({c.args for c in t.absent.call_args_list}, {("container", original[s]) for s in replacements})
+        for old in histories:
+            new = t.active[("container", old["name"])]
+            self.assertEqual(new["replaces"], old["id"])
+            self.assertEqual(old["replaced_by"], new["id"])
+            self.assertEqual(old["replacement_intent"], new["creation_intent"])
+        self.assertEqual(t.service("postgres")["id"], original["postgres"])
+        self.assertEqual(t.service("redis")["id"], original["redis"])
+        t.cli.assert_not_called()
+
+    def test_restart_accepts_no_recreation_and_rejects_historical_id_reuse(self):
+        t, _, _, _ = self.restart_trial()
+        original = t.service("api")["id"]
+        t.mutate("compose:up:restart", lambda: None)
+        self.assertEqual(t.service("api")["id"], original)
+        t.absent.assert_not_called()
+        t, replace, _, _ = self.restart_trial()
+        reused = "a" * 64
+        old_history = copy.deepcopy(t.service("api"))
+        old_history.update(id=reused, cleanup="ABSENT_COMPOSE_RECREATE")
+        t.ledger["resources"].append(old_history)
+        with self.assertRaises(m.Error):
+            t.mutate("compose:up:restart", lambda: replace("api", identity=reused))
+        self.assertTrue(t.pending and t.ledger["uncertain"])
+        t.absent.assert_not_called()
+
+    def test_restart_rejects_foreign_changed_stale_or_unconfirmed_replacement(self):
+        cases = [("postgres", {}), ("redis", {}), ("api", {"image": "sha256:" + "f" * 64}), ("api", {"created": STAMP}), ("api", {"label": "foreign"}), ("api", {"mount": "foreign"})]
+        for service, kwargs in cases:
+            t, replace, _, _ = self.restart_trial((service,))
+            with self.assertRaises(m.Error):
+                t.mutate("compose:up:restart", lambda: replace(service, **kwargs))
+            self.assertTrue(t.pending and t.ledger["uncertain"])
+            t.absent.assert_not_called()
+            with self.assertRaises(m.Error):
+                t.cleanup()
+            t.cli.assert_not_called()
+        t, replace, _, _ = self.restart_trial()
+        t.absent.side_effect = m.Error("daemon unavailable")
+        with self.assertRaises(m.Error):
+            t.mutate("compose:up:restart", lambda: replace("api"))
+        self.assertTrue(t.pending and t.ledger["uncertain"])
+        self.assertEqual(t.service("api")["cleanup"], "PRESENT")
+
+    def test_restart_rejects_new_volume_network_or_image_even_with_own_labels(self):
+        for kind in ("volume", "network", "image"):
+            t, replace, inventory, raws = self.restart_trial()
+            def mutate_inventory():
+                replace("api")
+                if kind == "volume":
+                    raw = volume()
+                    raw["CreatedAt"] = m.now()
+                    name = identity = raw["Name"]
+                elif kind == "network":
+                    name, identity = PROJECT + "_backend", "d" * 64
+                    raw = {"Id": identity, "Name": name, "Created": m.now(), "Driver": "bridge", "Scope": "local", "Labels": {**LABELS, "com.docker.compose.project": PROJECT, "com.docker.compose.network": "backend"}}
+                else:
+                    name, identity = PROJECT + "-web:latest", "sha256:" + "d" * 64
+                    raw = {"Id": identity, "RepoTags": [name], "RepoDigests": [], "Created": m.now(), "Config": {"Labels": LABELS}}
+                inventory[kind].add((identity, name))
+                raws[(kind, identity)] = raw
+            with self.assertRaises(m.Error):
+                t.mutate("compose:up:restart", mutate_inventory)
+            self.assertTrue(t.pending and t.ledger["uncertain"])
+            self.assertEqual(t.ledger["intents"][-1]["outcome"], "PENDING")
+            with self.assertRaises(m.Error):
+                t.cleanup()
+            t.cli.assert_not_called()
+
+    def test_restart_rejects_replaced_volume_network_or_image_and_preserves_partial_receipt(self):
+        for kind in ("volume", "network", "image"):
+            t, replace, inventory, raws = self.restart_trial()
+            if kind == "volume":
+                raw = volume()
+                name = identity = raw["Name"]
+            elif kind == "network":
+                name, identity = PROJECT + "_backend", "d" * 64
+                raw = {"Id": identity, "Name": name, "Created": STAMP, "Driver": "bridge", "Scope": "local", "Labels": {**LABELS, "com.docker.compose.project": PROJECT, "com.docker.compose.network": "backend"}}
+            else:
+                name = PROJECT + "-api:latest"
+                identity = t.active[("image", name)]["id"]
+                raw = raws[(kind, identity)]
+            if kind != "image":
+                record = m.sanitize_identity(kind, raw, name, PROJECT, LABELS, STAMP)
+                record.update(creation_intent=1, cleanup="PRESENT", confirmed_at=STAMP)
+                t.active[(kind, name)] = record
+                inventory[kind].add((identity, name))
+                raws[(kind, identity)] = raw
+                t.ledger["resources"].append(record)
+            def changed():
+                replace("api")
+                mutated = copy.deepcopy(raw)
+                if kind == "volume":
+                    mutated["CreatedAt"] = m.now()
+                    new_id = identity
+                else:
+                    new_id = ("sha256:" if kind == "image" else "") + "e" * 64
+                    mutated.update(Id=new_id, Created=m.now())
+                inventory[kind].remove((identity, name))
+                inventory[kind].add((new_id, name))
+                raws[(kind, new_id)] = mutated
+            with self.assertRaises(m.Error):
+                t.mutate("compose:up:restart", changed)
+            self.assertTrue(t.pending and t.ledger["uncertain"])
+            self.assertEqual(t.ledger["intents"][-1]["outcome"], "PENDING")
+            self.assertEqual(len([r for r in t.ledger["resources"] if r["cleanup"] == "ABSENT_COMPOSE_RECREATE"]), 1)
+            with self.assertRaises(m.Error):
+                t.cleanup()
+            t.cli.assert_not_called()
 
     def test_preexisting_or_foreign_name_never_candidate(self):
         t = self.trial()
@@ -389,28 +557,41 @@ class EvidenceTests(unittest.TestCase):
             elif failure == "stop_failure":
                 self.assertEqual(evidence["target_shutdown"], "BLOCKED")
 
-    def fake_ledger(self, directory, n):
+    def fake_ledger(self, directory, n, *, restart_replacements=True):
         run = str(n) * 32
         project = "stdu-m1-" + run
         labels = {"stdu.task.id": m.TASK, "stdu.run.id": run, "com.docker.compose.project": project}
         resources = []
-        def make(kind, name, **detail):
-            record = {"kind": kind, "name": name, "labels": labels, "creation": STAMP, "confirmed_at": STAMP, "verified_absent_at": STAMP, "creation_intent": 1, "cleanup": "ABSENT", **detail}
+        stamp = lambda phase, offset=0: (dt.datetime.fromisoformat(STAMP) + dt.timedelta(seconds=phase * 10 + offset)).isoformat()
+        ops = ["infra:up", "compose:up", "stop:postgres", "start:postgres", "stop:redis", "start:redis", "compose:stop", "backup-source:start", "backup:independent-pgdata", "backup-source:stop", "compose:up:restart"]
+        intents = [{"operation": op, "outcome": "CONFIRMED", "at": stamp(i), "creation": i < 2, "replacement_services": sorted(m.REPLACEMENT_OPERATIONS.get(op, ())), "prior_owned": []} for i, op in enumerate(ops)]
+        def make(kind, name, phase=1, **detail):
+            record = {"kind": kind, "name": name, "labels": labels, "creation": stamp(phase, 1), "confirmed_at": stamp(phase, 2), "verified_absent_at": stamp(11), "creation_intent": phase, "cleanup": "ABSENT", **detail}
             if kind in ("container", "image", "network"):
                 record["id"] = ("sha256:" if kind == "image" else "") + f"{n * 100 + len(resources):064x}"
             resources.append(record)
-        for service in sorted(m.SERVICES):
-            make("container", project + "-" + service + "-1", service=service)
-        for vol in sorted(m.VOLUMES):
-            make("volume", project + "_" + vol, driver="local", retention="DISPOSABLE_LAB", authorization=m.AUTHORIZATION)
-        make("network", project + "_backend")
+            return record
+        shared = {tag: {"id": I, "digests": [tag + "@" + I], "retention": "SHARED_PRESERVE"} for tag in m.SHARED.values()}
+        images = {}
         for service in sorted(m.BUILT):
             tag = project + "-" + service + ":latest"
-            make("image", tag, tags=[tag])
-        ops = ["infra:up", "compose:up", "stop:postgres", "start:postgres", "stop:redis", "start:redis", "compose:stop", "backup-source:start", "backup:independent-pgdata", "backup-source:stop", "compose:up:restart"]
-        ledger = {"run": run, "project": project, "trial": n, "task": m.TASK, "source_commit": "f" * 40, "docker": {"context": "default", "endpoint": "unix:///var/run/docker.sock", "daemon_id": "same"}, "authorization": m.AUTHORIZATION, "observations": m.STAGES, "result": "PASS_REAL_ORDINARY_LIFECYCLE", "cleanup": "CONFIRMED", "uncertain": False, "residual": [], "evidence_saved_before_cleanup": True, "foreign_resources_untouched": True, "ports_released": list(m.PORTS), "checkout_restore": "CONFIRMED", "foreign_before": {}, "foreign_after": {}, "intents": [{"operation": op, "outcome": "CONFIRMED", "creation": i < 2} for i, op in enumerate(ops)], "resources": resources, "shared_images": {tag: {"id": I, "digests": [tag + "@" + I], "retention": "SHARED_PRESERVE"} for tag in m.SHARED.values()}}
+            images[service] = make("image", tag, tags=[tag])["id"]
+        for service in sorted(m.SERVICES):
+            detail = {"service": service, "labels": {**labels, "com.docker.compose.service": service}, "image_id": images[service] if service in m.BUILT else shared[m.SHARED[service]]["id"], "mounts": [] if service not in m.MOUNTS else [[project + "_" + m.MOUNTS[service][0], m.MOUNTS[service][1]]]}
+            origin = 0 if service in m.DEPENDENCIES else 1
+            name = project + "-" + service + "-1"
+            old = make("container", name, phase=origin, **detail)
+            if service in m.DEPENDENCIES or restart_replacements:
+                phase = 1 if service in m.DEPENDENCIES else 10
+                new = make("container", name, phase=phase, **detail, replaces=old["id"])
+                old.update(cleanup="ABSENT_COMPOSE_RECREATE", verified_absent_at=stamp(phase, 2), replaced_by=new["id"], replacement_intent=phase)
+                intents[phase]["prior_owned"].append(m.prior_identity(old))
+        for vol in sorted(m.VOLUMES):
+            make("volume", project + "_" + vol, driver="local", retention="DISPOSABLE_LAB", authorization=m.AUTHORIZATION)
+        make("network", project + "_backend", phase=0)
+        ledger = {"run": run, "project": project, "trial": n, "task": m.TASK, "source_commit": "f" * 40, "docker": {"context": "default", "endpoint": "unix:///var/run/docker.sock", "daemon_id": "same"}, "authorization": m.AUTHORIZATION, "observations": m.STAGES, "result": "PASS_REAL_ORDINARY_LIFECYCLE", "cleanup": "CONFIRMED", "uncertain": False, "residual": [], "evidence_saved_before_cleanup": True, "foreign_resources_untouched": True, "ports_released": list(m.PORTS), "checkout_restore": "CONFIRMED", "foreign_before": {}, "foreign_after": {}, "intents": intents, "resources": resources, "shared_images": shared}
         fact = {"tables": 90, "rows": 100, "row_manifest_sha": "d" * 64, "schema": {"objects": 1001, "foreign_keys": 67, "sha": "e" * 64}, "witness": run, "related_witness_count": 2}
-        ledger["logical_backup"] = {"profile": "SYNTHETIC_DB_ONLY_NO_OWNER_ACL_NOT_PAIRED", "source_container_id": next(r["id"] for r in resources if r.get("service") == "postgres"), "source_system_id": f"123456789012345{n}", "target_system_id": f"987654321098765{n}", "source_data_directory": "/var/lib/postgresql/18/docker", "target_data_directory": "/tmp/stdu-m1-" + run + "/data", "target_socket_directory": "/tmp/stdu-m1-" + run + "/socket", "target_port": 25432, "capture_ms": 125, "restore_ms": 256, "archive_bytes": 10000, "archive_sha": "c" * 64, "source_before": fact, "source_after": copy.deepcopy(fact), "target_after": copy.deepcopy(fact), "target_shutdown": "CONFIRMED", "source_clients_quiescent": True, "target_fk_rejects_orphan": True, "target_postmaster_pid": "123", "source_postmaster_pid": "321", "source_locale": {"provider": "c"}, "target_locale": {"provider": "c"}, "timing_scope": "MONOTONIC_WALL_MS_INCLUDING_DOCKER_EXEC_EXCLUDING_SETUP_AND_VERIFICATION"}
+        ledger["logical_backup"] = {"profile": "SYNTHETIC_DB_ONLY_NO_OWNER_ACL_NOT_PAIRED", "source_container_id": next(r["id"] for r in resources if r.get("service") == "postgres" and r["cleanup"] == "ABSENT"), "source_system_id": f"123456789012345{n}", "target_system_id": f"987654321098765{n}", "source_data_directory": "/var/lib/postgresql/18/docker", "target_data_directory": "/tmp/stdu-m1-" + run + "/data", "target_socket_directory": "/tmp/stdu-m1-" + run + "/socket", "target_port": 25432, "capture_ms": 125, "restore_ms": 256, "archive_bytes": 10000, "archive_sha": "c" * 64, "source_before": fact, "source_after": copy.deepcopy(fact), "target_after": copy.deepcopy(fact), "target_shutdown": "CONFIRMED", "source_clients_quiescent": True, "target_fk_rejects_orphan": True, "target_postmaster_pid": "123", "source_postmaster_pid": "321", "source_locale": {"provider": "c"}, "target_locale": {"provider": "c"}, "timing_scope": "MONOTONIC_WALL_MS_INCLUDING_DOCKER_EXEC_EXCLUDING_SETUP_AND_VERIFICATION"}
         path = directory / run
         path.mkdir()
         file = path / "ledger.json"
@@ -421,7 +602,7 @@ class EvidenceTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work, contextlib.redirect_stdout(io.StringIO()):
             directory = Path(work)
             first = self.fake_ledger(directory, 1)
-            second = self.fake_ledger(directory, 2)
+            second = self.fake_ledger(directory, 2, restart_replacements=False)
             third = self.fake_ledger(directory, 3)
             m.verify_ledgers(directory, "f" * 40)
             file, original = third
@@ -432,6 +613,14 @@ class EvidenceTests(unittest.TestCase):
                 lambda d: d["resources"][0].update(id=first[1]["resources"][0]["id"]),
                 lambda d: next(r for r in d["resources"] if r["kind"] == "volume").update(authorization="unapproved"),
                 lambda d: d["intents"][0].update(outcome="PENDING"),
+                lambda d: d["intents"][10].update(replacement_services=sorted(m.SERVICES)),
+                lambda d: d["intents"][10].update(prior_owned=[]),
+                lambda d: next(r for r in d["resources"] if r.get("service") == "api" and r["cleanup"] == "ABSENT").update(replaces="f" * 64),
+                lambda d: next(r for r in d["resources"] if r.get("service") == "api" and r["cleanup"] == "ABSENT").update(image_id="sha256:" + "f" * 64),
+                lambda d: next(r for r in d["resources"] if r.get("service") == "api" and r["cleanup"] == "ABSENT_COMPOSE_RECREATE").update(verified_absent_at=STAMP),
+                lambda d: next(r for r in d["resources"] if r.get("service") == "postgres" and r["cleanup"] == "ABSENT").update(creation_intent=10),
+                lambda d: next(r for r in d["resources"] if r["kind"] == "volume").update(creation_intent=10),
+                lambda d: next(r for r in d["resources"] if r["kind"] == "network").update(creation_intent=10),
                 lambda d: d["logical_backup"].update(restore_ms=0),
                 lambda d: d["logical_backup"].update(target_system_id=d["logical_backup"]["source_system_id"]),
                 lambda d: d["logical_backup"].update(source_system_id=first[1]["logical_backup"]["source_system_id"]),

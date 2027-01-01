@@ -2,8 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { readFile } from 'node:fs/promises';
-import { spawn, execFileSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
@@ -16,6 +15,7 @@ import {
   prepareToolConfigs,
   verifiedReceipt,
   runBoundedChild,
+  linuxSupervisorPython,
 } from './r1-002b-owned-containers.mjs';
 import {
   assertContentPermissionCodes,
@@ -952,14 +952,9 @@ try {
     if (!linux && process.platform !== 'win32')
       throw new Error('Verified process custody requires Linux or Windows.');
     const subreaper = resolve(scriptRoot, 'r1_002b_subreaper.py');
-    const venv = resolve(repoRoot, 'services/ingestion/.venv/bin/python');
-    const python = existsSync(venv) ? venv : 'python3';
-    if (linux)
-      execFileSync(python, ['-I', '-B', subreaper, '--check'], {
-        timeout: 5000,
-        stdio: 'ignore',
-        env: isolatedEnvironment(process.env),
-      });
+    const supervisor = linux ? linuxSupervisorPython(subreaper) : null;
+    const python = supervisor?.interpreter;
+    if (supervisor) console.log(supervisor.version);
     await withOwnedContainers({
       root: repoRoot,
       pgPassword,

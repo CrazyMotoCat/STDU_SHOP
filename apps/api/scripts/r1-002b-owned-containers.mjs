@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   closeSync,
@@ -17,7 +17,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { startProcesses } from '../../../scripts/process-lifecycle.mjs';
 
@@ -1084,4 +1084,41 @@ export function prepareToolConfigs(dir, root, prismaModule) {
     { flag: 'wx', mode: 0o600 },
   );
   return { prisma, vitest };
+}
+
+// The isolated stdlib supervisor needs real kernel custody APIs, not the
+// application venv. Some standalone CPython builds omit Linux pidfd APIs.
+// Select the host interpreter deterministically and prove capability before
+// any Docker request. No fallback to a weaker ownership mechanism.
+export function linuxSupervisorPython(
+  script = fileURLToPath(new URL('./r1_002b_subreaper.py', import.meta.url)),
+  execute = execFileSync,
+) {
+  const interpreter = '/usr/bin/python3';
+  const env = isolatedEnvironment(process.env);
+  try {
+    const version = execute(interpreter, ['-I', '-B', script, '--check'], {
+      timeout: 5000,
+      env,
+      encoding: 'utf8',
+      stdio: ['ignore', 'pipe', 'pipe'],
+    }).trim();
+    if (!/^R1_002B_SUBREAPER_READY \d+\.\d+\.\d+$/.test(version))
+      fail('Missing Linux kernel custody capability receipt.');
+    return { interpreter, version };
+  } catch (e) {
+    // Only fixed diagnostic categories emitted by our helper are printable:
+    // never expose ambient config, stderr, process argv or environment values.
+    const diagnostic = String(e.stderr ?? '');
+    const category = diagnostic.includes('Kernel child proof unavailable')
+      ? 'pidfd/waitid capability unavailable'
+      : diagnostic.includes('Linux child subreaper unavailable')
+        ? 'prctl unavailable'
+        : 'interpreter missing, timed out or capability receipt invalid';
+    fail(
+      'Linux supervisor preflight failed: ' +
+        category +
+        '. System Python /usr/bin/python3 is required; no Docker resources created.',
+    );
+  }
 }

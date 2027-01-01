@@ -22,6 +22,7 @@ import {
   isolatedEnvironment,
   verifiedReceipt,
   runBoundedChild,
+  linuxSupervisorPython,
 } from '../../apps/api/scripts/r1-002b-owned-containers.mjs';
 
 // No Docker executable, socket, real container or real credential is used.
@@ -882,7 +883,7 @@ for (const [mode, exit] of [
       const operation = runBoundedChild(
         {
           name: 'R1-002B synthetic Linux ' + mode,
-          command: 'python3',
+          command: linuxSupervisorPython(supervisor).interpreter,
           args: [
             '-I',
             '-B',
@@ -967,3 +968,54 @@ for (const [label, overrides, stopResult, allowed] of [
     assert.equal(proved, allowed);
   });
 }
+
+test('Linux supervisor uses system Python, never application venv; receipt required before Docker', () => {
+  let called = 0;
+  const result = linuxSupervisorPython(
+    '/synthetic/helper.py',
+    (cmd, args, opts) => {
+      called++;
+      assert.equal(cmd, '/usr/bin/python3');
+      assert.deepEqual(args, ['-I', '-B', '/synthetic/helper.py', '--check']);
+      assert.equal(opts.timeout, 5000);
+      return 'R1_002B_SUBREAPER_READY 3.12.3\n';
+    },
+  );
+  assert.equal(called, 1);
+  assert.equal(result.interpreter, '/usr/bin/python3');
+  assert.equal(result.version, 'R1_002B_SUBREAPER_READY 3.12.3');
+});
+for (const [label, sample, category] of [
+  [
+    'pidfd APIs missing',
+    'Kernel child proof unavailable',
+    'pidfd/waitid capability unavailable',
+  ],
+  ['prctl rejected', 'Linux child subreaper unavailable', 'prctl unavailable'],
+  [
+    'unexpected stderr',
+    'arbitrary diagnostic should remain private',
+    'interpreter missing, timed out or capability receipt invalid',
+  ],
+]) {
+  test('Linux supervisor fails closed: ' + label, () => {
+    assert.throws(
+      () =>
+        linuxSupervisorPython('/synthetic/helper.py', () => {
+          throw Object.assign(new Error('private command detail'), {
+            stderr: sample,
+          });
+        }),
+      (error) =>
+        error.message.includes(category) &&
+        error.message.includes('no Docker resources created') &&
+        !error.message.includes('private command detail'),
+    );
+  });
+}
+test('Linux supervisor does not accept a generic zero exit without its exact capability receipt', () => {
+  assert.throws(
+    () => linuxSupervisorPython('/synthetic/helper.py', () => ''),
+    /capability receipt invalid.*no Docker resources created/,
+  );
+});

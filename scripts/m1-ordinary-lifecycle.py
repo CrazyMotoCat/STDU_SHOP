@@ -32,6 +32,8 @@ AUTHORIZATION = "Owner STDU_M0_M1_FINAL_REVIEW_v2.md §6 (2027-01-01): remove on
 SERVICES = {"postgres", "redis", "api", "web", "ingestion"}
 BUILT = {"api", "web", "ingestion"}
 DEPENDENCIES = {"postgres", "redis"}
+CREATION_OPERATIONS = {"infra:up", "compose:up"}
+REPLACEMENT_OPERATIONS = {"compose:up": DEPENDENCIES, "compose:up:restart": BUILT}
 MOUNTS = {
     "postgres": ("postgres-data", "/var/lib/postgresql"),
     "redis": ("redis-data", "/data"),
@@ -267,6 +269,17 @@ def sanitize_identity(kind, detail, name, project, labels, started):
     return out
 
 
+def prior_identity(record):
+    return {"kind": record["kind"], "name": record["name"], "id": record.get("id"), "creation": record.get("creation")}
+
+
+def same_container_lineage(old, new):
+    return (old.get("kind") == new.get("kind") == "container"
+            and old.get("id") != new.get("id")
+            and all(k in old and old[k] == new.get(k) for k in ("name", "service", "labels", "image_id", "mounts"))
+            and timestamp(new["creation"]) > timestamp(old["creation"]))
+
+
 class Trial:
     def __init__(self, base_dir, commit, n, original):
         self.run_id = uuid.uuid4().hex
@@ -384,7 +397,15 @@ class Trial:
         self.ledger["foreign_before"] = {k: {"count": len(v), "identity_list_sha256": hashlib.sha256(json.dumps(sorted(v)).encode()).hexdigest()} for k, v in self.baseline.items()}
         self.save()
 
-    def owned_snapshot(self, *, new=False, replace_dependencies=False):
+    def owned_snapshot(self, *, new=False, replacement_scope=()):
+        replacements = set(replacement_scope)
+        if new or replacements:
+            require(self.pending and self.ledger["intents"], "creation/replacement has no pending request")
+            intent = self.ledger["intents"][-1]
+            require(intent["outcome"] == "PENDING" and intent["creation"] == new
+                    and new == (intent["operation"] in CREATION_OPERATIONS)
+                    and replacements == set(REPLACEMENT_OPERATIONS.get(intent["operation"], ()))
+                    and intent["replacement_services"] == sorted(replacements), "unexpected creation/replacement authorization")
         inventory = self.inventory()
         current = {}
         for kind in inventory:
@@ -399,14 +420,27 @@ class Trial:
                     current[key] = old
                     continue
                 if old:
-                    require(new and replace_dependencies and kind == "container" and old.get("service") in DEPENDENCIES and old.get("id") != identity, "unexpected replacement or changed identity")
-                    self.absent(kind, old["id"])
-                    old["cleanup"] = "ABSENT_COMPOSE_RECREATE"
-                    old["verified_absent_at"] = now()
+                    require(kind == "container" and old.get("service") in replacements
+                            and old.get("cleanup") == "PRESENT" and same_container_lineage(old, record),
+                            "unexpected replacement or changed identity")
+                    require(intent["prior_owned"].count(prior_identity(old)) == 1, "replacement of container not uniquely recorded before request")
+                    # App restart may recreate only containers using the exact
+                    # previously attested build, never a new/changed image.
+                    if intent["operation"] == "compose:up:restart":
+                        image = self.active.get(("image", f"{self.project}-{old['service']}:latest"))
+                        require(image and image.get("id") == record["image_id"] and image.get("cleanup") == "PRESENT", "restart replacement does not use the recorded owned build")
                 else:
                     require(new, "unrecorded resource outside creation request")
-                require(kind == "image" or timestamp(record["creation"]) >= timestamp(self.ledger["intents"][-1]["at"]) - dt.timedelta(seconds=2), "identity predates creation request")
-                record.update(confirmed_at=now(), creation_intent=len(self.ledger["intents"]) - 1, cleanup="PRESENT")
+                # For restart, no new volume/network/image/name or dependency
+                # may be adopted, even with correct-looking labels.
+                require(kind == "image" or timestamp(record["creation"]) >= timestamp(intent["at"]) - dt.timedelta(seconds=2), "identity predates creation request")
+                require(kind == "volume" or all(r.get("id") != identity for r in self.ledger["resources"]), "previously recorded immutable ID reused")
+                phase = len(self.ledger["intents"]) - 1
+                if old:
+                    self.absent(kind, old["id"])
+                    old.update(cleanup="ABSENT_COMPOSE_RECREATE", verified_absent_at=now(), replaced_by=identity, replacement_intent=phase)
+                    record["replaces"] = old["id"]
+                record.update(confirmed_at=now(), creation_intent=phase, cleanup="PRESENT")
                 self.ledger["resources"].append(record)
                 current[key] = record
                 self.save()
@@ -415,17 +449,18 @@ class Trial:
         self.save()
 
     def intent(self, operation, *, creation):
-        self.ledger["intents"].append({"operation": operation, "at": now(), "creation": creation, "expected_names": {k: sorted(self.expected_names(k)) for k in ("container", "network", "volume", "image")}, "prior_owned": [{"kind": k[0], "name": k[1], "id": v.get("id"), "creation": v.get("creation")} for k, v in self.active.items()], "outcome": "PENDING"})
+        self.ledger["intents"].append({"operation": operation, "at": now(), "creation": creation, "replacement_services": sorted(REPLACEMENT_OPERATIONS.get(operation, ())), "expected_names": {k: sorted(self.expected_names(k)) for k in ("container", "network", "volume", "image")}, "prior_owned": [prior_identity(v) for v in self.active.values()], "outcome": "PENDING"})
         self.pending = True
         self.save()
 
-    def mutate(self, operation, callback, *, creation=False, replace_dependencies=False):
+    def mutate(self, operation, callback, *, creation=False):
+        require(creation == (operation in CREATION_OPERATIONS), "unexpected resource creation authorization")
         self.owned_snapshot()
         self.intent(operation, creation=creation)
         try:
             self.assert_target()
             result = callback()
-            self.owned_snapshot(new=creation, replace_dependencies=replace_dependencies)
+            self.owned_snapshot(new=creation, replacement_scope=REPLACEMENT_OPERATIONS.get(operation, ()))
         except BaseException:
             self.ledger["uncertain"] = True
             self.save()
@@ -738,7 +773,7 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.pnpm("db:migrate:deploy")
         self.observe("migrated")
         assert_free_ports((3000, 3001))
-        self.mutate("compose:up", lambda: self.pnpm("compose:up", timeout=780), creation=True, replace_dependencies=True)
+        self.mutate("compose:up", lambda: self.pnpm("compose:up", timeout=780), creation=True)
         self.assert_topology(SERVICES, healthy=True)
         self.pnpm("compose:status")
         self.wait_health()
@@ -775,7 +810,8 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.mutate("backup-source:stop", lambda: self.cli("stop", "--timeout", "10", pg["id"], timeout=25))
         require(self.inspect("container", pg["id"])["State"]["Running"] is False, "backup source did not stop")
         assert_free_ports(PORTS)
-        # Existing ordinary Compose config is unchanged; no new identities needed.
+        # Compose may recreate built app containers while rebuilding the same images;
+        # the restart intent permits only that exact replacement chain.
         self.mutate("compose:up:restart", lambda: self.pnpm("compose:up", timeout=450))
         self.assert_topology(SERVICES, healthy=True)
         self.pnpm("compose:status")
@@ -940,6 +976,50 @@ def verify_backup(evidence, run):
     require(isinstance(facts, dict) and facts == evidence.get("target_after") == evidence.get("source_after") and facts.get("witness") == run and facts.get("related_witness_count") == 2 and 20 <= facts.get("tables", 0) <= 150 and 3 <= facts.get("rows", 0) <= 100000 and HEX.fullmatch(facts.get("row_manifest_sha", "")) and facts.get("schema", {}).get("objects", 0) > facts["tables"] and facts["schema"].get("foreign_keys", 0) > 0 and HEX.fullmatch(facts["schema"].get("sha", "")), "logical restore data/schema/source parity evidence missing")
 
 
+def verify_container_lineage(ledger):
+    """One final exact absence per service, and paired, scoped recreation receipts."""
+    intents = ledger["intents"]
+    project = ledger["project"]
+    records = ledger["resources"]
+    containers = [r for r in records if r["kind"] == "container"]
+    by_id = {r["id"]: r for r in containers}
+    require(len(by_id) == len(containers), "duplicate container lineage identity")
+    for service in SERVICES:
+        group = [r for r in containers if r.get("service") == service]
+        final = [r for r in group if r["cleanup"] == "ABSENT"]
+        require(1 <= len(group) <= 2 and len(final) == 1, "missing or ambiguous final container cleanup")
+        if service in BUILT:
+            images = [r for r in records if r["kind"] == "image" and r["name"] == f"{project}-{service}:latest"]
+            require(len(images) == 1, "missing exact built image for container lineage")
+            expected_image = images[0]["id"]
+        else:
+            expected_image = ledger["shared_images"][SHARED[service]]["id"]
+        expected_mounts = [] if service not in MOUNTS else [[project + "_" + MOUNTS[service][0], MOUNTS[service][1]]]
+        for r in group:
+            require(r["name"] == f"{project}-{service}-1" and r["labels"].get("com.docker.compose.service") == service
+                    and r.get("image_id") == expected_image and r.get("mounts") == expected_mounts, "container lineage/service/image/mount mismatch")
+            phase = r["creation_intent"]
+            origin = 0 if service in DEPENDENCIES else 1
+            successor_phase = 1 if service in DEPENDENCIES else 10
+            if "replaces" in r:
+                old = by_id.get(r["replaces"])
+                require(phase == successor_phase and old and old.get("creation_intent") == origin
+                        and old.get("cleanup") == "ABSENT_COMPOSE_RECREATE" and old.get("replaced_by") == r["id"]
+                        and old.get("replacement_intent") == phase and same_container_lineage(old, r)
+                        and intents[phase]["prior_owned"].count(prior_identity(old)) == 1
+                        and timestamp(r["creation"]) >= timestamp(intents[phase]["at"]) - dt.timedelta(seconds=2)
+                        and timestamp(old["verified_absent_at"]) >= timestamp(intents[phase]["at"]),
+                        "container recreation lineage is missing or not scoped to its exact intent")
+            else:
+                require(phase == origin, "container created outside its authorized phase")
+            if r["cleanup"] == "ABSENT_COMPOSE_RECREATE":
+                successor = by_id.get(r.get("replaced_by"))
+                require(successor and successor.get("replaces") == r["id"] and successor.get("cleanup") == "ABSENT", "historical container absence has no confirmed successor")
+            else:
+                require("replaced_by" not in r and "replacement_intent" not in r, "final container contains a spurious recreation receipt")
+    require(all(r["kind"] == "container" or (r["creation_intent"] in (0, 1) and r["cleanup"] == "ABSENT" and not any(k in r for k in ("replaces", "replaced_by", "replacement_intent"))) for r in records), "non-container resource recreation is forbidden")
+
+
 def verify_ledgers(directory, commit):
     require(SHA.fullmatch(commit), "invalid expected commit")
     paths = sorted(directory.glob("*/ledger.json"))
@@ -960,9 +1040,10 @@ def verify_ledgers(directory, commit):
         require(l["authorization"] == AUTHORIZATION and l["foreign_before"] == l["foreign_after"] and l["docker"]["context"] == "default" and l["docker"]["endpoint"] == "unix:///var/run/docker.sock", "scope/daemon/foreign identity mismatch")
         expected_intents = ["infra:up", "compose:up", "stop:postgres", "start:postgres", "stop:redis", "start:redis", "compose:stop", "backup-source:start", "backup:independent-pgdata", "backup-source:stop", "compose:up:restart"]
         require([i["operation"] for i in l["intents"]] == expected_intents and [i["creation"] for i in l["intents"]] == [True, True, False, False, False, False, False, False, False, False, False], "ordinary mutation sequence or creation scope mismatch")
+        require(all(i.get("replacement_services") == sorted(REPLACEMENT_OPERATIONS.get(i["operation"], ())) for i in l["intents"]), "ordinary replacement authorization mismatch")
         ids = []
         for r in resources:
-            require(r["labels"].get("stdu.task.id") == TASK and r["labels"].get("stdu.run.id") == l["run"] and r["cleanup"] in {"ABSENT", "ABSENT_COMPOSE_RECREATE"} and r.get("confirmed_at") and r.get("verified_absent_at") and r.get("creation_intent") in (0, 1), "resource evidence not bound to exact trial and cleanup")
+            require(r["labels"].get("stdu.task.id") == TASK and r["labels"].get("stdu.run.id") == l["run"] and r["cleanup"] in {"ABSENT", "ABSENT_COMPOSE_RECREATE"} and r.get("confirmed_at") and r.get("verified_absent_at") and r.get("creation_intent") in (0, 1, 10), "resource evidence not bound to exact trial and cleanup")
             timestamp(r["confirmed_at"])
             timestamp(r["verified_absent_at"])
             if r["kind"] == "volume":
@@ -975,6 +1056,7 @@ def verify_ledgers(directory, commit):
                 require(HEX.fullmatch(r["id"]) and r["labels"].get("com.docker.compose.project") == l["project"], "container/network identity evidence mismatch")
                 timestamp(r["creation"])
                 ids.append(r["id"])
+        verify_container_lineage(l)
         require(any(r["kind"] == "container" and r.get("service") == "postgres" and r.get("id") == l["logical_backup"]["source_container_id"] and r["cleanup"] == "ABSENT" for r in resources), "logical backup source container not bound to exact active trial identity")
         require(len(ids) == len(set(ids)) and not seen_ids.intersection(ids) and len([r for r in resources if r["kind"] == "volume"]) == 3, "duplicate or cross-trial reused resource identities")
         seen_ids.update(ids)

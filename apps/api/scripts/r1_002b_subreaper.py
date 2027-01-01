@@ -23,6 +23,8 @@ def enable_subreaper():
         raise OSError("Linux child subreaper unavailable")
     if (
         not enabled.value
+        or not hasattr(os, "pidfd_open")
+        or not hasattr(os, "waitid")
         or not hasattr(os, "P_PIDFD")
         or not hasattr(signal, "pidfd_send_signal")
     ):
@@ -141,5 +143,6 @@ def supervise(root, run, args):
 if __name__ == "__main__":
     enable_subreaper()
     if sys.argv[1:] == ["--check"]:
+        print("R1_002B_SUBREAPER_READY", ".".join(map(str, sys.version_info[:3])))
         sys.exit(0)
     sys.exit(supervise(sys.argv[1], sys.argv[2], sys.argv[3:]))
