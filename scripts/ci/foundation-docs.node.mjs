@@ -7,6 +7,10 @@ import ts from 'typescript';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const matrix = 'docs/architecture/REQUIREMENTS_TRACEABILITY.md';
+const acceptance = 'docs/spec/08_TESTS_AND_ACCEPTANCE.md';
+const e2eMatrix = 'docs/plans/R1_E2E_TRACEABILITY.md';
+const roadmap = 'docs/plans/R1_COMPLETION_ROADMAP.md';
+const e2eId = /^\| (E2E-\d{2}) +\|/gm;
 const read = (file) => readFileSync(resolve(root, file), 'utf8');
 const parse = (content, pattern) =>
   [...content.matchAll(pattern)].map((match) => match[1]);
@@ -20,11 +24,7 @@ function checkMatrix(content) {
   const sources = [
     ['01_DECISION_REGISTER.md', /^\| (\d+) +\|/gm, sequence(108)],
     ['09_ROADMAP_BACKLOG.md', /^\| (R1-\d{3}) +\|/gm, sequence(20, 'R1-', 3)],
-    [
-      '08_TESTS_AND_ACCEPTANCE.md',
-      /^\| (E2E-\d{2}) +\|/gm,
-      sequence(20, 'E2E-', 2),
-    ],
+    ['08_TESTS_AND_ACCEPTANCE.md', e2eId, sequence(20, 'E2E-', 2)],
     ['03_MASTER_TZ_R1.md', /^\*\*([A-Z]+-\d{2})\*\*/gm, null],
   ];
   for (const [file, pattern, expected] of sources) {
@@ -75,6 +75,45 @@ test('missing and duplicate traceability rows fail independently', () => {
   }
 });
 
+const releaseTables = [
+  {
+    file: e2eMatrix,
+    rowId: /^\| (\d{2}) ·/gm,
+    row: /^\| 01 ·[^\r\n]*$/m,
+    expected: parse(read(acceptance), e2eId).map((id) =>
+      id.slice('E2E-'.length),
+    ),
+  },
+  {
+    file: roadmap,
+    rowId: /^\| (RC-\d{2}) +\|/gm,
+    row: /^\| RC-00 +\|[^\r\n]*$/m,
+    expected: ['RC-00', ...sequence(10, 'RC-', 2)],
+  },
+];
+
+for (const { file, rowId, row, expected } of releaseTables) {
+  const content = read(file);
+  const checkRows = (document) =>
+    assert.deepEqual(parse(document, rowId), expected, file);
+
+  test(`${file} lists the required IDs once in order`, () => {
+    checkRows(content);
+  });
+
+  test(`${file} rejects missing and duplicate IDs independently`, () => {
+    assert.match(content, row);
+    assert.throws(
+      () => checkRows(content.replace(row, '')),
+      assert.AssertionError,
+    );
+    assert.throws(
+      () => checkRows(content.replace(row, '$&\n$&')),
+      assert.AssertionError,
+    );
+  });
+}
+
 test('local links in foundation architecture and operations documents resolve', () => {
   const docs = [
     matrix,
@@ -83,7 +122,8 @@ test('local links in foundation architecture and operations documents resolve', 
     '.agent/archive/R1-010D-stage-b/README.md',
     'docs/plans/M0_M1_FINAL_ACCEPTANCE_REPORT.md',
     'docs/plans/M0_M1_ACCEPTANCE_MATRIX.md',
-    'docs/plans/R1_COMPLETION_ROADMAP.md',
+    roadmap,
+    e2eMatrix,
     'docs/operations/R1_LOCAL_OPERATIONS.md',
     'docs/ci/benchmark.md',
     'README.md',
