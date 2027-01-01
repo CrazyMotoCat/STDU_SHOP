@@ -27,6 +27,7 @@ import {
   supplierAuditProjection,
 } from './supplier-page-keys.js';
 import { isIso3166Alpha2, isIso4217Currency } from './iso-codes.js';
+import { canonicalDecimal } from './offer-freshness.js';
 import type {
   ArchiveSupplierDto,
   CreateMatchProposalDto,
@@ -275,14 +276,6 @@ function validRussianInn(value: string) {
     control(digits.slice(0, 11), [3, 7, 2, 4, 10, 3, 5, 9, 4, 6, 8]) ===
       digits[11]
   );
-}
-
-function canonicalDecimal(value: { toFixed(): string } | string | null) {
-  if (value === null) return null;
-  const fixed = typeof value === 'string' ? value : value.toFixed();
-  return fixed.includes('.')
-    ? fixed.replace(/0+$/, '').replace(/\.$/, '')
-    : fixed;
 }
 
 function jsonObject(value: Prisma.JsonValue): Record<string, unknown> {
@@ -2506,82 +2499,87 @@ export class SuppliersService {
       query.cursor,
       fingerprint(filters),
     );
-    await this.db.$transaction(async (tx) => {
-      await this.audit(
-        tx,
-        request,
-        actorId,
-        'supplier.audit.read',
-        entityType,
-        entityId,
-        null,
-        { entityId, actorId, requestId: request.requestId },
-      );
-    });
-    const conditions =
-      entityType === 'Supplier'
-        ? PrismaRuntime.sql`(entity_type = 'Supplier' AND entity_id = ${entityId}::uuid)
+    // A successful audit read observes its own receipt, but a rejected page
+    // must not commit one. Keep the receipt and complete DTO in one transaction.
+    return this.db.$transaction(
+      async (tx) => {
+        await this.audit(
+          tx,
+          request,
+          actorId,
+          'supplier.audit.read',
+          entityType,
+          entityId,
+          null,
+          { entityId, actorId, requestId: request.requestId },
+        );
+        const conditions =
+          entityType === 'Supplier'
+            ? PrismaRuntime.sql`(entity_type = 'Supplier' AND entity_id = ${entityId}::uuid)
         OR (entity_type IN ('SupplierOffer','ProductMatchProposal') AND changes->>'supplierId' = ${supplierId})`
-        : PrismaRuntime.sql`(entity_type = 'SupplierOffer' AND entity_id = ${entityId}::uuid)
+            : PrismaRuntime.sql`(entity_type = 'SupplierOffer' AND entity_id = ${entityId}::uuid)
         OR (entity_type = 'ProductMatchProposal' AND changes->>'offerId' = ${entityId})`;
-    const from = PrismaRuntime.sql`FROM audit_event WHERE (${supplierAuditProjection}) AND (${conditions})`;
-    let boundary = PrismaRuntime.empty;
-    if (cursor) {
-      const id = cursorId(cursor);
-      const stamp = await anchoredInstant(
-        this.db,
-        from,
-        PrismaRuntime.sql`id`,
-        PrismaRuntime.sql`occurred_at`,
-        id,
-        cursorInstant(cursor.occurredAt),
-      );
-      boundary = PrismaRuntime.sql`AND (occurred_at,id) < (${stamp}::timestamptz,${id}::uuid)`;
-    }
-    const rows = await this.db.$queryRaw<
-      Array<{
-        id: string;
-        action: string;
-        entityId: string;
-        actorId: string;
-        createdAt: string;
-        reasonCode: string | null;
-        changedFieldNames: Prisma.JsonValue;
-      }>
-    >(PrismaRuntime.sql`
+        const from = PrismaRuntime.sql`FROM audit_event WHERE (${supplierAuditProjection}) AND (${conditions})`;
+        let boundary = PrismaRuntime.empty;
+        if (cursor) {
+          const id = cursorId(cursor);
+          const stamp = await anchoredInstant(
+            tx,
+            from,
+            PrismaRuntime.sql`id`,
+            PrismaRuntime.sql`occurred_at`,
+            id,
+            cursorInstant(cursor.occurredAt),
+          );
+          boundary = PrismaRuntime.sql`AND (occurred_at,id) < (${stamp}::timestamptz,${id}::uuid)`;
+        }
+        const rows = await tx.$queryRaw<
+          Array<{
+            id: string;
+            action: string;
+            entityId: string;
+            actorId: string;
+            createdAt: string;
+            reasonCode: string | null;
+            changedFieldNames: Prisma.JsonValue;
+          }>
+        >(PrismaRuntime.sql`
       SELECT id::text, action, entity_id::text AS "entityId", actor_user_id::text AS "actorId",
              ${utcText(PrismaRuntime.sql`occurred_at`)} AS "createdAt", reason_code AS "reasonCode", changes->'changedFieldNames' AS "changedFieldNames"
       ${from} ${boundary}
       ORDER BY occurred_at DESC, id DESC
       LIMIT ${limit + 1}
     `);
-    const page = rows.slice(0, limit);
-    const nextCursor =
-      rows.length > limit && page.length
-        ? encodeCursor({
-            v: 1,
-            fingerprint: fingerprint(filters),
-            occurredAt: page.at(-1)!.createdAt,
-            id: page.at(-1)!.id,
-          })
-        : null;
-    return resultEnvelope(
-      page.map((row) => {
-        return {
-          id: row.id,
-          action: row.action,
-          entityId: row.entityId,
-          actorId: row.actorId,
-          createdAt: nativeOfferUtcText(row.createdAt),
-          changedFieldNames: Array.isArray(row.changedFieldNames)
-            ? row.changedFieldNames
-            : [],
-          reasonCode: row.reasonCode,
-        };
-      }),
-      request.requestId,
-      limit,
-      nextCursor,
+        const page = rows.slice(0, limit);
+        const nextCursor =
+          rows.length > limit && page.length
+            ? encodeCursor({
+                v: 1,
+                fingerprint: fingerprint(filters),
+                occurredAt: page.at(-1)!.createdAt,
+                id: page.at(-1)!.id,
+              })
+            : null;
+        return resultEnvelope(
+          page.map((row) => {
+            return {
+              id: row.id,
+              action: row.action,
+              entityId: row.entityId,
+              actorId: row.actorId,
+              createdAt: nativeOfferUtcText(row.createdAt),
+              changedFieldNames: Array.isArray(row.changedFieldNames)
+                ? row.changedFieldNames
+                : [],
+              reasonCode: row.reasonCode,
+            };
+          }),
+          request.requestId,
+          limit,
+          nextCursor,
+        );
+      },
+      { isolationLevel: 'RepeatableRead' },
     );
   }
 }

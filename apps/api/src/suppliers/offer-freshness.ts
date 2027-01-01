@@ -22,17 +22,22 @@ export function freshness(
     : 'CURRENT';
 }
 
-export function existingDecimal(value: string) {
-  const [integer, fraction = ''] = value.split('.');
-  return integer + '.' + fraction.replace(/0+$/, '');
+// Stored NUMERIC values must never take Decimal.toString()'s exponent form.
+// The offer contract carries exact, plain decimal text; do not use Number.
+export function canonicalDecimal(value: { toFixed(): string } | string | null) {
+  if (value === null) return null;
+  const fixed = typeof value === 'string' ? value : value.toFixed();
+  return fixed.includes('.')
+    ? fixed.replace(/0+$/, '').replace(/\.$/, '')
+    : fixed;
 }
 
-// A new revision gets a new recordedAt. Freeze the old fallback deadline
-// only when carrying the same undated price into that revision.
-export function retainPriceDeadline(
+// A new ingestion revision may carry forward an identical undated price.
+// This selects the policy only. Compute its deadline from the immutable
+// recorded_at in PostgreSQL, never from a projected JavaScript Date.
+export function retainedPriceWindowDays(
   current: {
-    recordedAt: Date;
-    purchaseCost: { toString(): string } | null;
+    purchaseCost: { toFixed(): string } | string | null;
     currency: string | null;
   },
   revision: {
@@ -43,17 +48,14 @@ export function retainPriceDeadline(
   },
 ) {
   if (
-    revision.expiresAt ||
-    revision.sourceObservedAt ||
+    revision.expiresAt != null ||
+    revision.sourceObservedAt != null ||
     current.purchaseCost === null ||
     revision.purchaseCost == null ||
     current.currency !== revision.currency ||
-    existingDecimal(current.purchaseCost.toString()) !==
-      existingDecimal(revision.purchaseCost)
+    canonicalDecimal(current.purchaseCost) !==
+      canonicalDecimal(revision.purchaseCost)
   )
-    return;
-  const days = configuredFreshnessDays();
-  if (days === null) return;
-  const deadline = current.recordedAt.getTime() + days * 86400000;
-  revision.expiresAt = new Date(deadline).toISOString();
+    return null;
+  return configuredFreshnessDays();
 }

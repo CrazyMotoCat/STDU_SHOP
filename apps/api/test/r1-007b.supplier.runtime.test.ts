@@ -12,7 +12,7 @@ import https from 'node:https';
 import { resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '../src/generated/prisma/client.js';
+import { Prisma, PrismaClient } from '../src/generated/prisma/client.js';
 import { chromium, type Browser, type Page, type Route } from 'playwright';
 import { generate as generateCertificate } from 'selfsigned';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -20,7 +20,10 @@ import { createApiApp } from '../src/app.factory.js';
 import { IdentityCrypto } from '../src/identity/crypto.js';
 import type { StaffRequest } from '../src/identity/request.js';
 import { SuppliersService } from '../src/suppliers/suppliers.service.js';
-import { offerFreshnessSql } from '../src/suppliers/offer-read-projection.js';
+import {
+  offerFreshnessAtReferenceSql,
+  offerFreshnessSql,
+} from '../src/suppliers/offer-read-projection.js';
 
 type JsonRecord = Record<string, unknown>;
 type ApiResult = { status: number; body: JsonRecord; headers: Headers };
@@ -3063,11 +3066,275 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
     }
   }, 120_000);
 
+  it('M3-PRICE-BASIS-1: manual monetary revision controls price age without rewriting raw dates', async () => {
+    const oldWindow = process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+    try {
+      process.env.SUPPLIER_OFFER_FRESHNESS_DAYS = '30';
+      const supplier = await makeSupplier('TEST price basis ' + randomUUID());
+      const id = randomUUID(),
+        initialId = randomUUID();
+      const initialInstant = '2024-03-15T01:02:03.123456Z';
+      // Synthetic historical immutable first revision; all edits go through staff HTTP.
+      await migrationDb!.$transaction(async (tx) => {
+        await tx.supplierOffer.create({
+          data: {
+            id,
+            supplierId: supplier.id,
+            state: 'ACTIVE',
+            currentRevisionId: initialId,
+            createdByStaffUserId: actor.id,
+            updatedByStaffUserId: actor.id,
+          },
+        });
+        await tx.$executeRaw`
+          INSERT INTO supplier_offer_revision (
+            id,offer_id,revision_no,manufacturer_name,original_part_number,modification_evidence,
+            purchase_cost,currency,availability_text,origin,recorded_by_staff_user_id,recorded_at
+          ) VALUES (${initialId}::uuid,${id}::uuid,1,'TEST Instruments','TEST-PRICE-BASIS',
+            'CONFIRMED_NONE',1250,'RUB','OLD','MANUAL',${actor.id}::uuid,${initialInstant}::timestamptz)
+        `;
+      });
+      const path = `/v1/staff/supplier-offers/${id}`;
+      const global = `/v1/staff/supplier-offers?supplierId=${supplier.id}&sortBy=purchaseCost&sortDirection=ASC`;
+      const initial = await migrationDb!.$queryRaw<{ row: string }[]>`
+        SELECT to_jsonb(r)::text AS row FROM supplier_offer_revision r WHERE id=${initialId}::uuid
+      `;
+      const listed = async (url: string) => {
+        const response = await actor.agent.request('GET', url);
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        return response.body.data as JsonRecord[];
+      };
+      async function verify(
+        freshness: string,
+        cost: string | null,
+        currency: string | null,
+      ) {
+        const response = await actor.agent.request('GET', path);
+        expect(response.status, JSON.stringify(response.body)).toBe(200);
+        const view = payload(response);
+        expect(view.freshness).toBe(freshness);
+        expect(record(view.currentRevision)).toMatchObject({
+          purchaseCost: cost,
+          currency,
+        });
+        expect(await listed(global)).toEqual([view]);
+        expect(
+          await listed(`/v1/staff/suppliers/${supplier.id}/offers`),
+        ).toEqual([view]);
+        for (const candidate of ['CURRENT', 'STALE', 'UNKNOWN']) {
+          expect(await listed(`${global}&freshness=${candidate}`)).toEqual(
+            candidate === freshness ? [view] : [],
+          );
+        }
+        return record(view.currentRevision);
+      }
+      let version = 1;
+      let facts: Record<string, unknown> = {
+        manufacturerName: 'TEST Instruments',
+        originalPartNumber: 'TEST-PRICE-BASIS',
+        modification: null,
+        modificationEvidence: 'CONFIRMED_NONE',
+        brandId: null,
+        purchaseCost: '1250',
+        currency: 'RUB',
+        availabilityText: 'OLD',
+        sourceObservedAt: null,
+        expiresAt: null,
+      };
+      async function revise(changes: Record<string, unknown>) {
+        facts = { ...facts, ...changes };
+        const result = await actor.agent.write('PATCH', path, {
+          expectedVersion: version,
+          ...facts,
+        });
+        expect(result.status, JSON.stringify(result.body)).toBe(200);
+        version++;
+        return String(payload(result).revisionId);
+      }
+      await verify('STALE', '1250', 'RUB');
+      const sameMoney = await revise({ availabilityText: 'NOW' });
+      const unchanged = await verify('STALE', '1250', 'RUB');
+      expect(unchanged).toMatchObject({
+        id: sameMoney,
+        sourceObservedAt: null,
+        expiresAt: null,
+      });
+      expect(unchanged.recordedAt).not.toBe(initialInstant);
+      for (const [asOf, expected] of [
+        ['2024-04-14T01:02:03.123455Z', 'CURRENT'],
+        ['2024-04-14T01:02:03.123456Z', 'STALE'],
+      ]) {
+        expect(
+          await migrationDb!.$queryRaw<{ freshness: string }[]>`
+          SELECT ${offerFreshnessSql({ asOf: asOf!, freshnessDays: 30 })} AS freshness
+          FROM supplier_offer_revision r WHERE r.id=${sameMoney}::uuid
+        `,
+        ).toEqual([{ freshness: expected }]);
+      }
+      const [recent] = await migrationDb!.$queryRaw<{ utc: string }[]>`
+        SELECT to_char((clock_timestamp() - interval '1 minute') AT TIME ZONE 'UTC',
+          'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS utc
+      `;
+      expect(recent).toBeDefined();
+      const newerSource = recent!.utc.replace(/(\.\d{3})000Z$/, '$1Z');
+      await revise({ sourceObservedAt: newerSource });
+      expect(await verify('STALE', '1250', 'RUB')).toMatchObject({
+        sourceObservedAt: newerSource,
+      });
+      const explicitFuture = '9999-12-31T23:59:59.999999Z';
+      await revise({ expiresAt: explicitFuture });
+      expect(await verify('CURRENT', '1250', 'RUB')).toMatchObject({
+        expiresAt: explicitFuture,
+        sourceObservedAt: newerSource,
+      });
+      await revise({ expiresAt: initialInstant });
+      await verify('STALE', '1250', 'RUB');
+      await revise({ expiresAt: null, sourceObservedAt: null });
+      await verify('STALE', '1250', 'RUB');
+      await revise({ purchaseCost: '1250.0000001' });
+      await verify('CURRENT', '1250.0000001', 'RUB');
+      await revise({
+        purchaseCost: '1250.0000002',
+        sourceObservedAt: initialInstant,
+      });
+      await verify('STALE', '1250.0000002', 'RUB');
+      await revise({ sourceObservedAt: null });
+      await verify('STALE', '1250.0000002', 'RUB');
+      await revise({ currency: 'CNY' });
+      await verify('CURRENT', '1250.0000002', 'CNY');
+      await revise({ purchaseCost: null, currency: null });
+      await verify('CURRENT', null, null); // preserved legacy offer-level freshness
+      await revise({ purchaseCost: '1250', currency: 'RUB' });
+      await verify('CURRENT', '1250', 'RUB');
+      const invalid = await actor.agent.write('PATCH', path, {
+        expectedVersion: version,
+        ...facts,
+        currency: null,
+      });
+      expect(invalid.status).toBe(400);
+      expect(
+        await migrationDb!.supplierOfferRevision.count({
+          where: { offerId: id },
+        }),
+      ).toBe(version);
+      delete process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+      await verify('UNKNOWN', '1250', 'RUB');
+      await revise({ expiresAt: explicitFuture });
+      await verify('CURRENT', '1250', 'RUB');
+      expect(
+        await migrationDb!.$queryRaw<{ row: string }[]>`
+        SELECT to_jsonb(r)::text AS row FROM supplier_offer_revision r WHERE id=${initialId}::uuid
+      `,
+      ).toEqual(initial);
+      for (const u of [
+        path,
+        global,
+        `/v1/staff/suppliers/${supplier.id}/offers`,
+      ])
+        expect(
+          (await readerWithoutSupplierRead.agent.request('GET', u)).status,
+        ).toBe(403);
+    } finally {
+      if (oldWindow === undefined)
+        delete process.env.SUPPLIER_OFFER_FRESHNESS_DAYS;
+      else process.env.SUPPLIER_OFFER_FRESHNESS_DAYS = oldWindow;
+    }
+  }, 120_000);
+
+  it('M3-PRICE-BASIS-1: native history is scoped, gap-safe and conservative for invalid basis', async () => {
+    const supplier = await makeSupplier(
+      'TEST isolated basis plan ' + randomUUID(),
+    );
+    const expectedRollback = new Error(
+      'Rollback disposable synthetic plan population',
+    );
+    await expect(
+      migrationDb!.$transaction(
+        async (tx) => {
+          const a = randomUUID(),
+            a1 = randomUUID(),
+            a3 = randomUUID(),
+            a7 = randomUUID(),
+            a9 = randomUUID();
+          const b = randomUUID(),
+            b1 = randomUUID(),
+            b2 = randomUUID();
+          for (const [id, currentRevisionId] of [
+            [a, a9],
+            [b, b2],
+          ] as const) {
+            await tx.supplierOffer.create({
+              data: {
+                id,
+                currentRevisionId,
+                supplierId: supplier.id,
+                state: 'ACTIVE',
+                createdByStaffUserId: actor.id,
+                updatedByStaffUserId: actor.id,
+              },
+            });
+          }
+          await tx.$executeRaw`
+        INSERT INTO supplier_offer_revision (id,offer_id,revision_no,modification_evidence,purchase_cost,currency,origin,recorded_by_staff_user_id,recorded_at,source_observed_at)
+        VALUES
+          (${a1}::uuid,${a}::uuid,1,'CONFIRMED_NONE',1250,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2020-01-01 01:00:00+00',NULL),
+          (${a3}::uuid,${a}::uuid,3,'CONFIRMED_NONE',1500,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2024-01-01 01:00:00+00',NULL),
+          (${a7}::uuid,${a}::uuid,7,'CONFIRMED_NONE',1250.00,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2024-12-01 01:00:00+00',TIMESTAMPTZ '2024-03-15 01:02:03.123456+00'),
+          (${a9}::uuid,${a}::uuid,9,'CONFIRMED_NONE',1250.0,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2024-03-01 01:00:00+00',TIMESTAMPTZ '2026-01-01 01:00:00+00'),
+          (${b1}::uuid,${b}::uuid,1,'CONFIRMED_NONE',1250,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2020-01-01 01:00:00+00','infinity'::timestamptz),
+          (${b2}::uuid,${b}::uuid,2,'CONFIRMED_NONE',1250,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2026-01-01 01:00:00+00',NULL)
+      `;
+          // Real populated histories with identical money in unrelated offers. This
+          // synthetic fixture is rolled back, so other API tests see no extra rows.
+          await tx.$executeRaw`CREATE TEMP TABLE m3_basis_plan_fixture(offer_id uuid, r1 uuid, r2 uuid, r3 uuid) ON COMMIT DROP`;
+          await tx.$executeRaw`INSERT INTO m3_basis_plan_fixture SELECT gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),gen_random_uuid() FROM generate_series(1,128)`;
+          await tx.$executeRaw`
+        INSERT INTO supplier_offer (id,supplier_id,state,current_revision_id,created_by_staff_user_id,updated_by_staff_user_id)
+        SELECT offer_id,${supplier.id}::uuid,'ACTIVE',r3,${actor.id}::uuid,${actor.id}::uuid FROM m3_basis_plan_fixture
+      `;
+          await tx.$executeRaw`
+        INSERT INTO supplier_offer_revision (id,offer_id,revision_no,modification_evidence,purchase_cost,currency,origin,recorded_by_staff_user_id,recorded_at)
+        SELECT v.id,p.offer_id,v.no,'CONFIRMED_NONE',1250,'RUB','MANUAL',${actor.id}::uuid,TIMESTAMPTZ '2020-01-01 01:00:00+00'
+        FROM m3_basis_plan_fixture p CROSS JOIN LATERAL (VALUES(p.r1,1),(p.r2,2),(p.r3,3)) v(id,no)
+      `;
+          await tx.$executeRaw`SET CONSTRAINTS ALL IMMEDIATE`;
+          const asOf = '2024-04-14T01:02:03.123456Z';
+          const predicate = offerFreshnessSql({ asOf, freshnessDays: 30 });
+          const read = async (id: string, asOf: string) => tx.$queryRaw<
+            { freshness: string }[]
+          >`
+        SELECT ${offerFreshnessSql({ asOf, freshnessDays: 30 })} AS freshness FROM supplier_offer_revision r WHERE r.id=${id}::uuid
+      `;
+          expect(await read(a9, '2024-04-14T01:02:03.123455Z')).toEqual([
+            { freshness: 'CURRENT' },
+          ]);
+          expect(await read(a9, asOf)).toEqual([{ freshness: 'STALE' }]);
+          expect(await read(b2, asOf)).toEqual([{ freshness: 'UNKNOWN' }]);
+          const rows = await tx.$queryRaw<{ 'QUERY PLAN': unknown }[]>`
+        EXPLAIN (ANALYZE,BUFFERS,FORMAT JSON)
+        SELECT ${predicate} AS freshness FROM supplier_offer_revision r WHERE r.id=${a9}::uuid
+      `;
+          const planJson = JSON.stringify(rows);
+          const indexed =
+            planJson.match(/"Index Cond":"[^"\n]*offer_id[^"\n]*"/g) ?? [];
+          expect(indexed.length, planJson).toBeGreaterThanOrEqual(2);
+          throw expectedRollback;
+        },
+        { timeout: 20_000 },
+      ),
+    ).rejects.toBe(expectedRollback);
+    expect(
+      await migrationDb!.supplierOffer.count({
+        where: { supplierId: supplier.id },
+      }),
+    ).toBe(0);
+  }, 30_000);
+
   it('supplier freshness read: shared native predicate has exact microsecond expiry and elapsed-window boundaries', async () => {
     const asOf = '2026-12-28T15:00:00.123456Z';
     const check = async (freshnessDays: number | null) => migrationDb!
       .$queryRaw<{ label: string; freshness: string }[]>`
-      SELECT r.label, ${offerFreshnessSql({ asOf, freshnessDays })} AS freshness
+      SELECT r.label, ${offerFreshnessAtReferenceSql({ asOf, freshnessDays }, Prisma.sql`COALESCE(r.source_observed_at,r.recorded_at)`)} AS freshness
       FROM (VALUES
         ('expiry-exact', ${asOf}::timestamptz, NULL::timestamptz, ${asOf}::timestamptz),
         ('expiry-future', '2026-12-28T15:00:00.123457Z'::timestamptz, NULL::timestamptz, ${asOf}::timestamptz),
@@ -3439,6 +3706,54 @@ describe.skipIf(!runtimeEnabled)('R1-007B disposable PostgreSQL + HTTP', () => {
       '/v1/staff/suppliers/' + other.id + '/audit',
     );
     expect(otherPage.data.every((e) => e.entityId === other.id)).toBe(true);
+  });
+
+  it('A10: failed audit pages do not commit a successful read receipt', async () => {
+    const supplier = await makeSupplier('TEST atomic audit ' + randomUUID());
+    const path = '/v1/staff/suppliers/' + supplier.id + '/audit';
+    const successfulReadCount = () =>
+      migrationDb!.auditEvent.count({
+        where: {
+          entityId: supplier.id,
+          action: 'supplier.audit.read',
+          outcome: 'SUCCESS',
+        },
+      });
+    const first = await supplierPage(path);
+    expect(first.data[0]?.action).toBe('supplier.audit.read');
+    expect(first.next).not.toBeNull();
+    const before = await successfulReadCount();
+    // A correctly shaped legacy token with no matching immutable timestamp.
+    const unavailable = legacyInstant(
+      first.next!,
+      'occurredAt',
+      '2000-01-01T00:00:00.000000Z',
+    );
+    const invalid = await actor.agent.request(
+      'GET',
+      path + '?limit=1&cursor=' + unavailable,
+    );
+    expect(invalid.status).toBe(400);
+    expect(invalid.body.code).toBe('VALIDATION_ERROR');
+    expect(await successfulReadCount()).toBe(before);
+    const valid = await supplierPage(path, first.next!);
+    expect(valid.data[0]?.action).toBe('supplier.created');
+    expect(await successfulReadCount()).toBe(before + 1);
+
+    // PostgreSQL admits a historical instant that has no four-digit UTC
+    // wire representation. A projection failure must roll back, too.
+    const req = randomUUID();
+    await migrationDb!.$executeRaw`
+      INSERT INTO audit_event (id,occurred_at,actor_kind,actor_user_id,action,entity_type,entity_id,outcome,reason_code,request_id,changes)
+      VALUES (${randomUUID()}::uuid,'10000-01-01 00:00:00+00'::timestamptz,'STAFF',${actor.id}::uuid,
+        'supplier.audit.read','Supplier',${supplier.id}::uuid,'SUCCESS',NULL,${req}::uuid,
+        ${JSON.stringify({ entityId: supplier.id, actorId: actor.id, requestId: req })}::jsonb)
+    `;
+    const seeded = await successfulReadCount();
+    const unrepresentable = await actor.agent.request('GET', path + '?limit=1');
+    expect(unrepresentable.status).toBe(503);
+    expect(unrepresentable.body.code).toBe('DEPENDENCY_UNAVAILABLE');
+    expect(await successfulReadCount()).toBe(seeded);
   });
 
   it('B04 match proposal queue: one native millisecond can contain multiple proposals including an exact tie', async () => {
