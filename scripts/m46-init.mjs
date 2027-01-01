@@ -47,11 +47,22 @@ try {
     true,
     'only a new empty isolated database may be initialized',
   );
-  execFileSync(process.execPath, ['scripts/prepare-runtime-role.mjs'], {
-    cwd: api,
-    stdio: 'inherit',
-    timeout: 45000,
-  });
+  // The caller supplies only a sealed network or a freshly created native PGDATA.
+  const { prepareNetworkFixtureRole, prepareNativeFixtureRole } = await import(
+    pathToFileURL(resolve(api, 'scripts/fixture-role.mjs'))
+  );
+  if (owner.hostname === 'm46-postgres')
+    await prepareNetworkFixtureRole(
+      owner.href,
+      process.env.STDU_RUNTIME_PASSWORD,
+    );
+  else
+    await prepareNativeFixtureRole(
+      process.env.M46_NATIVE_OWNED_PGDATA,
+      owner.href,
+      process.env.STDU_RUNTIME_PASSWORD,
+    );
+
   execFileSync(
     process.execPath,
     ['node_modules/prisma/build/index.js', 'migrate', 'deploy'],

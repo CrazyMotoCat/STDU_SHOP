@@ -41,6 +41,10 @@ curl --fail --silent --show-error --location --proto '=https' --max-time 180 htt
 )
 # Do not create .env.local: native runner rejects any potentially real env file.
 pnpm install --frozen-lockfile
+# Separately named M1 DB subproof. Reuse ONLY the already pinned PG18.6 build.
+node --test apps/api/scripts/operator-database.node.mjs
+node apps/api/scripts/verify-operator-target.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/m1-operator.log"
+node scripts/ci/m1-operator-native-receipt.mjs "$work/m1-operator.log" "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')"
 pnpm --filter @stdu/api db:generate
 pnpm exec playwright install --with-deps chromium
 NEXT_PUBLIC_API_BASE_URL=/api NEXT_TELEMETRY_DISABLED=1 pnpm --filter @stdu/web build

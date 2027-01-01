@@ -592,6 +592,7 @@ class EvidenceTests(unittest.TestCase):
         ledger = {"run": run, "project": project, "trial": n, "task": m.TASK, "source_commit": "f" * 40, "docker": {"context": "default", "endpoint": "unix:///var/run/docker.sock", "daemon_id": "same"}, "authorization": m.AUTHORIZATION, "observations": m.STAGES, "result": "PASS_REAL_ORDINARY_LIFECYCLE", "cleanup": "CONFIRMED", "uncertain": False, "residual": [], "evidence_saved_before_cleanup": True, "foreign_resources_untouched": True, "ports_released": list(m.PORTS), "checkout_restore": "CONFIRMED", "foreign_before": {}, "foreign_after": {}, "intents": intents, "resources": resources, "shared_images": shared}
         fact = {"tables": 90, "rows": 100, "row_manifest_sha": "d" * 64, "schema": {"objects": 1001, "foreign_keys": 67, "sha": "e" * 64}, "witness": run, "related_witness_count": 2}
         ledger["logical_backup"] = {"profile": "SYNTHETIC_DB_ONLY_NO_OWNER_ACL_NOT_PAIRED", "source_container_id": next(r["id"] for r in resources if r.get("service") == "postgres" and r["cleanup"] == "ABSENT"), "source_system_id": f"123456789012345{n}", "target_system_id": f"987654321098765{n}", "source_data_directory": "/var/lib/postgresql/18/docker", "target_data_directory": "/tmp/stdu-m1-" + run + "/data", "target_socket_directory": "/tmp/stdu-m1-" + run + "/socket", "target_port": 25432, "capture_ms": 125, "restore_ms": 256, "archive_bytes": 10000, "archive_sha": "c" * 64, "source_before": fact, "source_after": copy.deepcopy(fact), "target_after": copy.deepcopy(fact), "target_shutdown": "CONFIRMED", "source_clients_quiescent": True, "target_fk_rejects_orphan": True, "target_postmaster_pid": "123", "source_postmaster_pid": "321", "source_locale": {"provider": "c"}, "target_locale": {"provider": "c"}, "timing_scope": "MONOTONIC_WALL_MS_INCLUDING_DOCKER_EXEC_EXCLUDING_SETUP_AND_VERIFICATION"}
+        ledger["operator_target"] = {"actual_commands_refused": ["role", "deploy"], "same_cluster_other_db": True, "both_snapshots_unchanged": True, "no_secret_output": True, "approved_role": True, "approved_deploy": True, "repeat_noop": True, "stale_receipt_stop_refused": True, "resources_unchanged": True, "original_receipt_restored": True}
         path = directory / run
         path.mkdir()
         file = path / "ledger.json"
@@ -607,6 +608,10 @@ class EvidenceTests(unittest.TestCase):
             m.verify_ledgers(directory, "f" * 40)
             file, original = third
             for mutate in (
+                lambda d: d.pop("operator_target"),
+                lambda d: d["operator_target"].update(repeat_noop=False),
+                lambda d: d["operator_target"].update(original_receipt_restored=False),
+                lambda d: d["operator_target"].update(actual_commands_refused=["role"]),
                 lambda d: d.update(cleanup="BLOCKED"),
                 lambda d: d.update(ports_released=[]),
                 lambda d: d.update(observations=m.STAGES[:-1]),
