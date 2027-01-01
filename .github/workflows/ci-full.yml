@@ -534,10 +534,20 @@ jobs:
             log="$runs/trial-$trial.log"
             FORCE_COLOR=0 pnpm test:r1-002b | tee "$log"
             if grep -q 'SKIP T-25' "$log"; then exit 1; fi
-            counts="$(sed -nE 's/^[[:space:]]*Tests[[:space:]]+([0-9]+) passed \(([0-9]+)\).*$/\1 \2/p' "$log")"
-            read -r passed total <<< "$counts"
-            test -n "$passed"
-            test "$passed" = "$total"
+            node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              import { stripVTControlCharacters } from "node:util";
+              // The isolated worker may emit ANSI even under FORCE_COLOR=0.
+              const summaries = readFileSync(process.argv[1], "utf8")
+                .split(/\r?\n/)
+                .map((line) => stripVTControlCharacters(line))
+                .filter((line) => /^\s*Tests\s+/.test(line));
+              const proof = summaries.length === 1
+                ? /^\s*Tests\s+([1-9]\d*) passed \(([1-9]\d*)\)\s*$/.exec(summaries[0])
+                : null;
+              if (!proof || proof[1] !== proof[2])
+                throw new Error("Expected one complete positive R1-002B test summary");
+            ' "$log"
             test "$(grep -c '^R1_002B_RUN ' "$log")" = 1
             test "$(grep -c '^R1_002B_RESOURCE_REPORT ' "$log")" = 1
             test "$(grep -c '^DOCKER_CLEANUP: CONFIRMED$' "$log")" = 1

@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { checkAddedLines } from './hygiene.mjs';
 const read = (path) =>
   readFileSync(new URL('../../' + path, import.meta.url), 'utf8').replaceAll(
@@ -114,10 +122,20 @@ const r1002bTrials = lines(
   '            log="$runs/trial-$trial.log"',
   '            FORCE_COLOR=0 pnpm test:r1-002b | tee "$log"',
   '            if grep -q \'SKIP T-25\' "$log"; then exit 1; fi',
-  '            counts="$(sed -nE \'s/^[[:space:]]*Tests[[:space:]]+([0-9]+) passed \\(([0-9]+)\\).*$/\\1 \\2/p\' "$log")"',
-  '            read -r passed total <<< "$counts"',
-  '            test -n "$passed"',
-  '            test "$passed" = "$total"',
+  "            node --input-type=module -e '",
+  '              import { readFileSync } from "node:fs";',
+  '              import { stripVTControlCharacters } from "node:util";',
+  '              // The isolated worker may emit ANSI even under FORCE_COLOR=0.',
+  '              const summaries = readFileSync(process.argv[1], "utf8")',
+  '                .split(/\\r?\\n/)',
+  '                .map((line) => stripVTControlCharacters(line))',
+  '                .filter((line) => /^\\s*Tests\\s+/.test(line));',
+  '              const proof = summaries.length === 1',
+  '                ? /^\\s*Tests\\s+([1-9]\\d*) passed \\(([1-9]\\d*)\\)\\s*$/.exec(summaries[0])',
+  '                : null;',
+  '              if (!proof || proof[1] !== proof[2])',
+  '                throw new Error("Expected one complete positive R1-002B test summary");',
+  '            \' "$log"',
   '            test "$(grep -c \'^R1_002B_RUN \' "$log")" = 1',
   '            test "$(grep -c \'^R1_002B_RESOURCE_REPORT \' "$log")" = 1',
   '            test "$(grep -c \'^DOCKER_CLEANUP: CONFIRMED$\' "$log")" = 1',
@@ -2022,6 +2040,9 @@ test('FULL requires three distinct R1-002B Redis and cleanup proofs', () => {
   for (const [before, after] of [
     ['for trial in 1 2 3', 'for trial in 1'],
     ['pnpm test:r1-002b | tee "$log"', 'pnpm test:r1-002b || true'],
+    ['stripVTControlCharacters(line)', 'line'],
+    ['summaries.length === 1', 'summaries.length >= 1'],
+    ['proof[1] !== proof[2]', 'false'],
     ['DOCKER_CLEANUP: CONFIRMED$', 'DOCKER_CLEANUP:'],
     ['for redis_trial in 1 2 3', 'for redis_trial in 1'],
     ['sort -u | wc -l', 'sort | wc -l'],
@@ -2036,6 +2057,44 @@ test('FULL requires three distinct R1-002B Redis and cleanup proofs', () => {
         2,
       ),
     );
+  }
+});
+
+test('R1-002B CI parser accepts ANSI reports and fails closed on missing, incomplete or ambiguous summaries', (t) => {
+  const parser = section(
+    full,
+    '            if grep -q \'SKIP T-25\' "$log"; then exit 1; fi\n',
+    '            test "$(grep -c \'^R1_002B_RUN \' "$log")" = 1\n',
+  );
+  const directory = mkdtempSync(join(tmpdir(), 'stdu-r1-002b-summary-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const log = join(directory, 'trial.log');
+  // The actual colored summary format observed in the hosted CI.
+  const colored =
+    '\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m34 passed\u001b[39m\u001b[22m\u001b[90m (34)\u001b[39m';
+  const plain = '      Tests 34 passed (34)';
+  for (const [label, report, passes] of [
+    ['colored', colored, true],
+    ['plain', plain, true],
+    ['colored CRLF', ' Test Files 1 passed (1)\r\n' + colored + '\r\n', true],
+    ['missing', ' Test Files 1 passed (1)', false],
+    ['skipped', '      Tests 33 passed | 1 skipped (34)', false],
+    ['failed', '      Tests 1 failed | 33 passed (34)', false],
+    ['incomplete', '      Tests 33 passed (34)', false],
+    ['zero', '      Tests 0 passed (0)', false],
+    ['unrelated suffix', plain + ' ignored', false],
+    ['unrelated prefix', 'message: ' + plain, false],
+    ['duplicated', plain + '\n' + colored, false],
+    ['mixed reports', plain + '\n      Tests 1 failed (1)', false],
+  ]) {
+    writeFileSync(log, report + '\n');
+    const result = spawnSync(
+      'bash',
+      ['-euo', 'pipefail', '-c', 'log="$1"\n' + parser, '_', log],
+      { encoding: 'utf8' },
+    );
+    assert.equal(result.error, undefined, label);
+    assert.equal(result.status, passes ? 0 : 1, label + ': ' + result.stderr);
   }
 });
 
