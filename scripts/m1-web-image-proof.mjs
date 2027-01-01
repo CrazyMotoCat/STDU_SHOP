@@ -174,6 +174,7 @@ function cleanup() {
     (ledger.image && inspect('image', ledger.image))
   )
     throw new Error('Final resource absence not confirmed.');
+  sameDaemon();
   checkpoint('CLEANUP_CONFIRMED');
   console.log('M1_WEB_IMAGE_CLEANUP_CONFIRMED');
   // The sanitized receipt remains in RUNNER_TEMP and in the hosted log.

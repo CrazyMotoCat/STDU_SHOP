@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
@@ -69,4 +70,16 @@ test('unconfirmed creation remains blocked even when no resource is currently vi
     unconfirmedCreation({ state: 'CONTAINER_CONFIRMED', ...ledger }),
     false,
   );
+});
+
+test('cleanup cannot prune parent layers or confirm a different daemon', () => {
+  const script = readFileSync(
+    new URL('../m1-web-image-proof.mjs', import.meta.url),
+    'utf8',
+  );
+  assert.match(
+    script,
+    /command\(\['image', 'rm', '--no-prune', ledger\.image\]\)/,
+  );
+  assert.match(script, /sameDaemon\(\);\s*checkpoint\('CLEANUP_CONFIRMED'\)/);
 });

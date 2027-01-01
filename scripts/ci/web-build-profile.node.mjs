@@ -73,6 +73,11 @@ test('the Docker image validates before build and startup, and Compose binds bot
     /NEXT_PUBLIC_API_BASE_URL: \$\{NEXT_PUBLIC_API_BASE_URL:-http:\/\/127\.0\.0\.1:3001\}/,
   );
   assert.match(web, /COOKIE_PROFILE: \$\{COOKIE_PROFILE:/);
+  const runtime = web.slice(web.indexOf('    environment:'));
+  assert.match(
+    runtime,
+    /NEXT_PUBLIC_API_BASE_URL: \$\{NEXT_PUBLIC_API_BASE_URL:-http:\/\/127\.0\.0\.1:3001\}/,
+  );
 });
 
 test('runtime reads the root-owned build receipt, not mutable built-profile env', async (t) => {
