@@ -1,0 +1,487 @@
+.section {
+  --ink: #101e2b;
+  --petrol: #46d3c4;
+  --paper: #edf1f0;
+  --gutter: clamp(1rem, 3.5vw, 3.5rem);
+  --inset: clamp(1.2rem, 2.3vw, 2.2rem);
+  padding: clamp(3.75rem, 7vw, 7rem) var(--gutter);
+  border-block: 1px solid #c6d0ce;
+  color: var(--ink);
+  background: var(--paper);
+}
+
+.inner {
+  max-width: 82rem;
+  margin-inline: auto;
+}
+
+.chapter,
+.index {
+  font-family: var(--font-mono, monospace);
+}
+
+.chapter {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  color: #35534f;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.11em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
+
+.chapter > :first-child {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+}
+
+.chapter > :first-child::before {
+  width: 1.15rem;
+  height: 0.64rem;
+  border-inline: 3px solid currentColor;
+  background: linear-gradient(currentColor, currentColor) no-repeat center / 3px
+    100%;
+  transform: skewX(-17deg);
+  content: '';
+}
+
+.chapterRule {
+  flex: 1;
+  height: 1px;
+  background: #b6c4be;
+}
+
+.heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(15rem, 24rem);
+  align-items: end;
+  gap: clamp(1.15rem, 4vw, 4rem);
+  margin-block: clamp(1.25rem, 2.4vw, 2.4rem) clamp(1.6rem, 3.25vw, 3.25rem);
+}
+
+.heading h2,
+.caption h3,
+.heading p,
+.caption p {
+  margin: 0;
+}
+
+.heading h2 {
+  font-size: clamp(2.25rem, 4.75vw, 4.5rem);
+  font-weight: 650;
+  letter-spacing: -0.058em;
+  line-height: 1;
+  text-wrap: balance;
+}
+
+.heading h2 span {
+  color: #436b6c;
+  white-space: nowrap;
+}
+
+.heading p {
+  max-width: 35ch;
+  padding-bottom: 0.15rem;
+  color: #425750;
+  font-size: clamp(0.98rem, 1.2vw, 1.1rem);
+  line-height: 1.5;
+}
+
+.spread {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: clamp(0.75rem, 1.3vw, 1.25rem);
+}
+
+.plate {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  justify-content: flex-end;
+  color: #f6f8f6;
+  background: var(--ink);
+  text-decoration: none;
+}
+
+.plate:focus-visible {
+  z-index: 1;
+  outline: 3px solid #145d61;
+  outline-offset: 3px;
+}
+
+.index,
+.arrow {
+  position: absolute;
+  z-index: 2;
+  top: var(--inset);
+  display: inline-flex;
+  align-items: center;
+}
+
+.index {
+  left: var(--inset);
+  min-height: 2.35rem;
+  gap: 0.55rem;
+  color: currentColor;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.105em;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+.index b {
+  font-size: 1.28rem;
+  font-weight: 500;
+  letter-spacing: -0.07em;
+}
+
+.index i {
+  width: clamp(1rem, 2.7vw, 2.7rem);
+  height: 1px;
+  background: currentColor;
+  opacity: 0.65;
+}
+
+.arrow {
+  right: var(--inset);
+  justify-content: center;
+  width: 2.7rem;
+  height: 2.35rem;
+  border: 1px solid rgb(232 246 243 / 57%);
+  color: #f7fbf9;
+  background: rgb(16 30 43 / 72%);
+}
+
+.arrow svg {
+  width: 1.45rem;
+  height: 1.12rem;
+}
+
+.plate:is(:hover, :focus-visible) .arrow {
+  border-color: var(--petrol);
+  color: var(--ink);
+  background: var(--petrol);
+}
+
+.caption {
+  position: relative;
+  z-index: 1;
+  padding: var(--inset);
+  padding-bottom: calc(var(--inset) + 2.115rem);
+}
+
+.caption h3 {
+  font-size: clamp(2rem, 3.1vw, 3.2rem);
+  font-weight: 600;
+  letter-spacing: -0.05em;
+  line-height: 1.03;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.caption p {
+  max-width: 45ch;
+  margin-top: 0.7rem;
+  font-size: clamp(0.96rem, 1.18vw, 1.08rem);
+  line-height: 1.45;
+}
+
+/* The catalogue opens on a pale specimen plate, not a crop of a hero image. */
+.equipment {
+  border: 1px solid #bccac4;
+  color: var(--ink);
+  background: #dde5e1;
+}
+
+.equipment .caption {
+  border-top: 1px solid #b5c3bd;
+  background: #e5ebe9;
+}
+
+.equipment .caption p {
+  color: #3b514c;
+}
+
+.partsArt {
+  position: relative;
+  flex: 1;
+  min-height: clamp(15rem, 24vw, 21.75rem);
+  overflow: hidden;
+  background: radial-gradient(
+    ellipse at 38% 36%,
+    #f1f5f2,
+    #dee7e3 51%,
+    #b4c5c0
+  );
+}
+
+.partsArt::before {
+  position: absolute;
+  bottom: var(--inset);
+  left: var(--inset);
+  width: min(13%, 4.65rem);
+  height: 0.45rem;
+  background: repeating-linear-gradient(
+    90deg,
+    #526d66 0 1px,
+    transparent 1px 5px
+  );
+  content: '';
+}
+
+.equipment .index {
+  align-items: flex-start;
+  flex-direction: column;
+  gap: 0.45rem;
+  color: #234744;
+}
+
+.equipment .index b {
+  font-family: var(--font-sans);
+  font-size: clamp(2.55rem, 4.7vw, 4.4rem);
+  font-weight: 500;
+  letter-spacing: -0.07em;
+  line-height: 0.96;
+}
+
+.partsImage {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 75%;
+  overflow: hidden;
+  background: #13262c;
+  clip-path: polygon(11% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.partsImage img {
+  object-fit: cover;
+  object-position: 50% 45%;
+}
+
+.guides {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: #96a9a0;
+}
+
+/* The cabinet fills the second plate; the text sits on a dark photographic burn. */
+.cabinetArt,
+.controlArt {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+
+.cabinetArt img,
+.controlArt img {
+  object-fit: cover;
+}
+
+.cabinetArt img {
+  object-position: 52% 32%;
+}
+
+.cabinetArt::after {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgb(9 22 31 / 74%), transparent 31%),
+    linear-gradient(
+      0deg,
+      #0b1c28 3%,
+      rgb(10 27 38 / 94%) 29%,
+      rgb(10 27 38 / 30%) 59%,
+      transparent 82%
+    );
+  content: '';
+}
+
+.panels .caption {
+  padding-top: 7rem;
+}
+
+.panels .caption h3 {
+  max-width: 14ch;
+}
+
+.panels .caption p,
+.engineering .caption p {
+  color: #e2ece9;
+}
+
+/* A panoramic third plate: the oblique cut separates the drawing from the machine. */
+.engineering {
+  grid-column: 1 / -1;
+  min-height: clamp(15.7rem, 20vw, 18.5rem);
+  background: linear-gradient(113deg, #132c34, #193b3d 56%, #10242e 78%);
+}
+
+.controlArt {
+  left: auto;
+  width: 51.5%;
+  clip-path: polygon(13% 0, 100% 0, 100% 100%, 0 100%);
+}
+
+.controlArt img {
+  object-position: 70% 44%;
+}
+
+.controlArt::after {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, rgb(9 28 35 / 33%), transparent 53%);
+  content: '';
+}
+
+.engineering::before {
+  position: absolute;
+  inset: 0 42% 0 auto;
+  width: 7%;
+  background: repeating-linear-gradient(
+    116deg,
+    transparent 0 6px,
+    rgb(99 170 160 / 22%) 6px 7px
+  );
+  clip-path: polygon(88% 0, 100% 0, 18% 100%, 0 100%);
+  content: '';
+}
+
+.engineering .index {
+  color: #a6e2d7;
+}
+
+.engineering .caption {
+  width: 50%;
+  padding-top: calc(var(--inset) + 3.45rem);
+  padding-right: 0.75rem;
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .arrow,
+  .arrow svg {
+    transition:
+      background-color 200ms ease,
+      color 200ms ease,
+      border-color 200ms ease,
+      transform 240ms ease;
+  }
+
+  .cabinetArt img,
+  .controlArt img,
+  .partsImage img {
+    transition: transform 650ms cubic-bezier(0.18, 0.67, 0.27, 1);
+  }
+
+  .plate:hover .arrow svg {
+    transform: translateX(2px);
+  }
+
+  .plate:hover :is(.cabinetArt, .controlArt, .partsImage) img {
+    transform: scale(1.025);
+  }
+}
+
+@media (max-width: 58rem) {
+  .heading {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 29%);
+  }
+}
+
+@media (max-width: 46.75rem) {
+  .heading,
+  .spread {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .heading p {
+    max-width: 43ch;
+  }
+
+  .partsArt {
+    min-height: clamp(12.25rem, 49vw, 22rem);
+  }
+
+  .engineering .caption h3 {
+    font-size: clamp(1.62rem, 3.8vw, 2rem);
+  }
+
+  .panels {
+    min-height: clamp(22rem, 55vw, 26rem);
+  }
+}
+
+@media (max-width: 39rem) {
+  .chapter {
+    gap: 0.55rem;
+    font-size: 0.65rem;
+    letter-spacing: 0.06em;
+  }
+
+  .heading {
+    gap: 0.9rem;
+  }
+
+  .equipment .index {
+    left: 0.85rem;
+    font-size: 0.6rem;
+    letter-spacing: 0.035em;
+  }
+
+  .engineering {
+    min-height: 0;
+  }
+
+  .controlArt {
+    position: relative;
+    inset: auto;
+    width: 100%;
+    height: clamp(11.25rem, 47vw, 14rem);
+    clip-path: polygon(0 0, 100% 0, 100% 88%, 0 100%);
+  }
+
+  .controlArt::after {
+    background: linear-gradient(180deg, rgb(10 27 38 / 70%), transparent 57%);
+  }
+
+  .engineering .caption {
+    width: 100%;
+    padding: 1rem var(--inset) calc(var(--inset) + 2.115rem);
+  }
+
+  .engineering .caption h3 {
+    font-size: clamp(1.4rem, 6.4vw, 2rem);
+  }
+
+  .engineering .index {
+    color: #f4fcf8;
+  }
+
+  .engineering::before {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .plate,
+  .arrow {
+    border: 1px solid LinkText;
+  }
+
+  .caption,
+  .index,
+  .arrow {
+    background: Canvas;
+  }
+
+  .plate:focus-visible {
+    outline-color: Highlight;
+  }
+}

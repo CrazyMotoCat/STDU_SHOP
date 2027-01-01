@@ -1,0 +1,286 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440"
+     role="img" aria-labelledby="en-title en-description" lang="ru" xml:lang="ru">
+  <title id="en-title">Инжиниринг: от датчика до привода</title>
+  <desc id="en-description">Аксонометрическая иллюстрация: датчик передаёт сигнал в контроллер с тремя модулями ввода-вывода. Справа показан электропривод; ниже проходит линия сети. Это условная иллюстрация, а не схема подключения.</desc>
+  <defs>
+    <radialGradient id="en-atmosphere" cx=".49" cy=".43" r=".72">
+      <stop stop-color="#213e4b"/><stop offset=".54" stop-color="#162c38"/>
+      <stop offset="1" stop-color="#101e2b"/>
+    </radialGradient>
+    <radialGradient id="en-shadow">
+      <stop stop-color="#020b12" stop-opacity=".85"/><stop offset=".6" stop-color="#05121b" stop-opacity=".65"/><stop offset="1" stop-color="#071620" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="en-floor-fade">
+      <stop offset=".46" stop-color="#fff"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="en-floor-mask" maskUnits="userSpaceOnUse" x="0" y="0" width="760" height="440">
+      <ellipse cx="379" cy="273" rx="421" ry="130" fill="url(#en-floor-fade)"/>
+    </mask>
+    <linearGradient id="en-alloy" x2="1" y2=".27">
+      <stop stop-color="#58747e"/><stop offset=".1" stop-color="#b2c4c6"/><stop offset=".24" stop-color="#7e989f"/><stop offset=".64" stop-color="#506b77"/><stop offset="1" stop-color="#2f4757"/>
+    </linearGradient>
+    <linearGradient id="en-sloping-alloy" x1="0" x2=".85" y1="0" y2="1">
+      <stop stop-color="#d0dcd8"/><stop offset=".12" stop-color="#96acb0"/><stop offset=".45" stop-color="#6c8791"/><stop offset="1" stop-color="#475e6c"/>
+    </linearGradient>
+    <linearGradient id="en-shell" x1=".03" y1=".02" x2=".91" y2=".97">
+      <stop stop-color="#546f7a"/><stop offset=".12" stop-color="#3c5664"/><stop offset=".58" stop-color="#283e4c"/><stop offset="1" stop-color="#1b2c38"/>
+    </linearGradient>
+    <linearGradient id="en-side" x2=".9" y2=".13">
+      <stop stop-color="#213644"/><stop offset=".64" stop-color="#38505b"/><stop offset="1" stop-color="#122530"/>
+    </linearGradient>
+    <linearGradient id="en-barrel" x2="0" y2="1">
+      <stop stop-color="#314754"/><stop offset=".14" stop-color="#819ca4"/><stop offset=".32" stop-color="#b6c8c8"/><stop offset=".53" stop-color="#65818b"/><stop offset=".83" stop-color="#364e5b"/><stop offset="1" stop-color="#203440"/>
+    </linearGradient>
+    <linearGradient id="en-glass" x2=".65" y2="1">
+      <stop stop-color="#19484c"/><stop offset=".55" stop-color="#102c35"/><stop offset="1" stop-color="#0b1c28"/>
+    </linearGradient>
+    <radialGradient id="en-meter" cx=".36" cy=".22" r=".82">
+      <stop stop-color="#38636b"/><stop offset=".5" stop-color="#25444f"/><stop offset="1" stop-color="#132c39"/>
+    </radialGradient>
+    <linearGradient id="en-scan-light">
+      <stop stop-color="#80eadd" stop-opacity="0"/><stop offset="1" stop-color="#80eadd" stop-opacity=".34"/>
+    </linearGradient>
+    <pattern id="en-grid" width="28" height="28" patternUnits="userSpaceOnUse">
+      <path d="M28 .5H.5V28" fill="none" stroke="#90b4bb" stroke-opacity=".073"/>
+      <circle cx=".6" cy=".6" r=".8" fill="#b9d1cf" opacity=".19"/>
+    </pattern>
+    <pattern id="en-plane" width="30" height="30" patternUnits="userSpaceOnUse"
+             patternTransform="matrix(1 .19 -.9 .55 18 2)">
+      <path d="M30 .5H.5V30" fill="none" stroke="#8ab6bc" stroke-opacity=".2" stroke-width=".75"/>
+    </pattern>
+    <pattern id="en-ticks" width="12" height="6" patternUnits="userSpaceOnUse">
+      <path d="M.5 0v3" stroke="#a4bdc4" stroke-opacity=".45"/>
+    </pattern>
+    <pattern id="en-port-contacts" width="2.8" height="6" patternUnits="userSpaceOnUse">
+      <rect x=".45" width="1.15" height="6" fill="#ae9a77"/>
+    </pattern>
+    <clipPath id="en-window"><rect x="18" y="34" width="112" height="40" rx="1.5"/></clipPath>
+    <g id="en-screw">
+      <circle r="3" fill="#172a35"/><circle cy="-.45" r="2.35" fill="#92a5a9"/>
+      <path d="m-1.3.8 2.5-2" stroke="#354d58" stroke-width="1"/>
+    </g>
+    <g id="en-jack">
+      <rect width="31" height="23" rx="1.6" fill="url(#en-alloy)" stroke="#a0b2b3" stroke-width=".55"/>
+      <path d="M3 4H28V17H23V20H8V17H3Z" fill="#0b1922" stroke="#344c58"/>
+      <path d="M5 5H26V9H5Z" fill="url(#en-port-contacts)"/>
+      <path d="M4 13v3h4m18-3v3h-3M8 21h15" stroke="#667e87" fill="none" stroke-width=".7"/>
+    </g>
+    <g id="en-contact">
+      <rect width="24" height="11" rx="1.5" fill="#213843" stroke="#698189" stroke-width=".65"/>
+      <path d="M1 1.5h22" stroke="#8aa0a4" stroke-opacity=".65"/>
+      <circle cx="7" cy="5.9" r="3.3" fill="#182831" stroke="#9baaa5" stroke-width=".8"/>
+      <path d="m5.4 7.1 3.1-2.4" stroke="#829b9b" stroke-width=".8"/>
+      <rect x="14" y="3" width="6" height="4.3" rx=".7" fill="#0b1c26"/>
+      <path d="M14.4 7.6h5.3" stroke="#aa9b79" stroke-width=".8"/>
+    </g>
+    <g id="en-io-body">
+      <path d="M37 1l24-24v124l-24 26-3-7Z" fill="url(#en-side)" stroke="#11232b"/>
+      <path d="m0 1 4-5 20-20h35l2 2-23 23Z" fill="url(#en-sloping-alloy)" stroke="#304753" stroke-width=".85"/>
+      <path d="m7-3 15-15m-9 15 15-15m-9 15 15-15m-9 15 15-15m-9 15 15-15"
+            stroke="#3b535d" stroke-width="2.1"/>
+      <path d="M0 1h37v126l-3 5H2l-2-3Z" fill="url(#en-alloy)" stroke="#172e39"/>
+      <path d="M2 3h31v22H2Z" fill="#536e79"/>
+      <path d="M4 4h27M1 28v95" stroke="#d0dbd9" stroke-opacity=".82" stroke-width=".7"/>
+      <path d="M2 25h32v3H2z" fill="#172b35"/>
+      <rect x="4" y="32" width="26" height="75" rx="1.5" fill="#18303c"/>
+      <use href="#en-contact" x="5" y="33"/><use href="#en-contact" x="5" y="47"/>
+      <use href="#en-contact" x="5" y="61"/><use href="#en-contact" x="5" y="75"/><use href="#en-contact" x="5" y="89"/>
+      <path d="M33 35v65m-1 6v14" stroke="#253b46" stroke-width="1.7"/>
+      <path d="M5 111h24m-24 3h24m-24 3h24" stroke="#29424e" stroke-width="1.5"/>
+      <path d="M4 125h26" stroke="#b3c5c6" stroke-width=".7"/>
+      <rect x="9" y="129" width="15" height="3" rx="1" fill="#617782"/>
+    </g>
+    <g id="en-point">
+      <circle r="4" fill="#163038" stroke="#57b6b0" stroke-width=".9"/>
+      <circle r="1.5" fill="#9be3d7"/>
+    </g>
+    <g id="en-cross" stroke="#63828b" fill="none" stroke-width=".8">
+      <path d="M-3.5 0h7M0-3.5v7"/>
+    </g>
+    <path id="en-input-path" d="M139 176H164L194 205H235"/>
+    <path id="en-output-path" d="M500 198h44l22-22h40"/>
+    <path id="en-bus-path" d="M257 267v34l51 51h237l27-27h39"/>
+    <style>
+      .en-label{font:600 12px ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:1.15px;fill:#d7e5df}
+      .en-small{font:500 9px ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:1px;fill:#9db6bb}
+      .en-print{font:600 7px ui-monospace,'DejaVu Sans Mono',monospace;letter-spacing:.65px;fill:#c4d2d0}
+      .en-frame{fill:none;stroke:#668793;stroke-width:.7}
+      .en-trace{fill:none;stroke:#46b5ac;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+      .en-packet{fill:none;stroke:#a8f3da;stroke-width:3;stroke-linecap:round;stroke-dasharray:6 450;stroke-dashoffset:-29}
+      .en-led{fill:#8cddaa}
+      .en-scan{opacity:0}
+      @media screen and (forced-colors:none) and (prefers-reduced-motion:no-preference){
+        .en-packet{animation:en-route 6.4s linear infinite}
+        .en-packet-out{animation-delay:-2.1s}
+        .en-packet-bus{animation-duration:8.6s;animation-delay:-3.8s}
+        .en-scan{animation:en-sweep 5.2s ease-in-out infinite}
+        .en-activity{animation:en-status 5.8s ease-in-out infinite}
+      }
+      @keyframes en-route{from{stroke-dashoffset:7}to{stroke-dashoffset:-449}}
+      @keyframes en-sweep{0%,23%{transform:translateX(0);opacity:0}33%{opacity:.9}72%{opacity:.8}83%,100%{transform:translateX(124px);opacity:0}}
+      @keyframes en-status{0%,35%,72%,100%{opacity:1}50%{opacity:.42}}
+    </style>
+  </defs>
+
+  <rect width="760" height="440" fill="#101e2b"/>
+  <rect width="760" height="440" fill="url(#en-atmosphere)"/>
+  <rect width="760" height="440" fill="url(#en-grid)"/>
+  <path d="M16 285 233 132 742 231v83L543 406 16 314Z" fill="url(#en-plane)" opacity=".67" mask="url(#en-floor-mask)"/>
+  <g class="en-frame" opacity=".77">
+    <path d="M24 50h712M24 385h712"/>
+    <path d="M24 61v-6h8m696 0h8v6M24 374v6h8m696 0h8v-6"/>
+    <path d="M24 112v204m712-204v204" opacity=".35"/>
+  </g>
+  <g aria-hidden="true">
+    <path d="M26 28h3v11h-3zm6 0h2v11h-2zm5 0h1v11h-1z" fill="#64c8bc"/>
+    <text class="en-label" x="48" y="38">КОНТУР УПРАВЛЕНИЯ</text>
+    <text class="en-small" x="734" y="37" text-anchor="end">АКСОНОМЕТРИЯ / 03</text>
+    <use href="#en-cross" x="190" y="79"/><use href="#en-cross" x="554" y="93"/>
+    <use href="#en-cross" x="65" y="330"/><use href="#en-cross" x="706" y="277"/>
+  </g>
+
+  <!-- Ground planes and actual signal routes, kept behind the equipment. -->
+  <ellipse cx="371" cy="291" rx="202" ry="48" transform="rotate(10 371 291)" fill="url(#en-shadow)"/>
+  <ellipse cx="111" cy="275" rx="47" ry="10" fill="url(#en-shadow)"/>
+  <ellipse cx="644" cy="239" rx="59" ry="13" fill="url(#en-shadow)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M137 182h25l31 30h43m-97-23h19l32 30h43M501 204h46l22-22h37m-102 28h46l22-22h33" stroke="#547b86" stroke-width="1.1"/>
+    <path d="M249 267v39l52 52h246l27-27h37M241 266v44l54 54h255l27-27h35" stroke="#436c77" stroke-width="1.1"/>
+    <use href="#en-input-path" stroke="#112c33" stroke-width="7"/><use href="#en-input-path" class="en-trace"/>
+    <use href="#en-output-path" stroke="#112c33" stroke-width="7"/><use href="#en-output-path" class="en-trace"/>
+    <use href="#en-bus-path" stroke="#112c33" stroke-width="7"/><use href="#en-bus-path" class="en-trace"/>
+  </g>
+  <use href="#en-input-path" class="en-packet"/>
+  <use href="#en-output-path" class="en-packet en-packet-out"/>
+  <use href="#en-bus-path" class="en-packet en-packet-bus"/>
+  <path d="m171 192 6 6m14 14 4 4m365-38 4-4M354 359h9m8 0h3" stroke="#7ab5b4" stroke-width="1.1"/>
+
+  <!-- Field transducer: cast body, threaded process connection and dial. -->
+  <g transform="translate(104 173) rotate(-8) scale(1.11)">
+    <path d="M-4 44h12v28l-3 8H-1l-3-7Z" fill="url(#en-alloy)" stroke="#273d47"/>
+    <path d="M-7 45h18v13l-4 3H-4l-3-3Z" fill="url(#en-sloping-alloy)" stroke="#223743"/>
+    <path d="M-6 49l16-2m-16 5 16-2m-16 5 16-2m-16 5 16-2" stroke="#415863" stroke-width="1.3"/>
+    <path d="m-11 34 6-5h12l7 5v9l-5 4H-7l-4-4Z" fill="url(#en-alloy)" stroke="#293e49"/>
+    <path d="m-10 34 6 3H8l5-3m-17 3v9M8 37v9" fill="none" stroke="#d4dbd3" stroke-width=".9"/>
+    <path d="m16-13 12-6 11 5v15l-11 7-11-6Z" fill="url(#en-barrel)" stroke="#334853"/>
+    <path d="m29-17 2 21m3-21 2 18" fill="none" stroke="#344c58" stroke-width="1.6"/>
+    <ellipse cx="5" cy="-3" rx="30" ry="34" fill="url(#en-barrel)" stroke="#324954"/>
+    <path d="M-17-28c14-13 34-10 43 2" fill="none" stroke="#bacbc9" stroke-width="1.4"/>
+    <ellipse rx="29" ry="33" fill="url(#en-sloping-alloy)" stroke="#adc1bf" stroke-width=".85"/>
+    <ellipse rx="24.8" ry="28.4" fill="#112735" stroke="#46616c"/>
+    <ellipse rx="21.4" ry="24.8" fill="url(#en-meter)" stroke="#84a0a5" stroke-width=".8"/>
+    <path d="M-16 8a18 21 0 1 1 32-1" fill="none" stroke="#9eb9b8" stroke-width="1.3"/>
+    <path d="M-16 7a18 21 0 0 1 3-23" fill="none" stroke="#50c5b5" stroke-width="2.5"/>
+    <path d="m-16 1 3 1m-2-10 3 2m4-11 1 4m8-5-.3 4m9-1-2 3m7 4-3 1m4 8-3-.3" fill="none" stroke="#bfd3cc" stroke-width="1.05"/>
+    <path d="m-2 5 13-16-9 18Z" fill="#b9f4d8"/>
+    <circle cy="4" r="3" fill="#182e39" stroke="#abd3c9"/>
+    <rect x="-7" y="13" width="14" height="4" rx="1.3" fill="#172e37"/>
+    <use href="#en-screw" x="-22" y="-13" transform="scale(.97)"/><use href="#en-screw" x="20" y="17" transform="scale(.97)"/>
+  </g>
+
+  <!-- Machined backplane and raised PLC chassis: upright front plane, exposed top and right side. -->
+  <g transform="matrix(1 .17 0 1 207 137)">
+    <path d="m-17 89 30-28h322v14l-11 11v17l-15 14H-13l-4-4Z" fill="url(#en-sloping-alloy)" stroke="#293c46"/>
+    <path d="M-16 91h325v5H-16zM-14 109h323v5H-14z" fill="#c1ccca" stroke="#637d87" stroke-width=".8"/>
+    <path d="M-11 98h322v8H-11z" fill="#536b76"/>
+    <path d="M-14 111h323m-319-7h14m308-10 16-15" stroke="#354c58" fill="none"/>
+    <path d="M8 27 36-1h277v122l-25 24H12l-4-4Z" fill="#1e343e" stroke="#809a9d" stroke-width=".7"/>
+    <path d="M10 133h278l19-20v9l-19 20H10Z" fill="#0c1d27"/>
+
+    <!-- CPU: vent louvres, true recessed display, network ports and activity LEDs. -->
+    <path d="M140 1l24-24v125l-22 26-4-5Z" fill="url(#en-side)" stroke="#172d37"/>
+    <path d="m0 3 6-8 20-20h132l6 3-22 25Z" fill="url(#en-sloping-alloy)" stroke="#344d58"/>
+    <path d="m6-4 20-20h130m-28 25 21-21" fill="none" stroke="#d1dcda" stroke-width=".9"/>
+    <g stroke="#3d5661" stroke-width="2.4" stroke-linecap="round">
+      <path d="m14-3 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14m-7 14 14-14"/>
+    </g>
+    <path d="M0 3h141v123l-5 8H6l-6-5Z" fill="url(#en-shell)" stroke="#132732" stroke-width="1.25"/>
+    <path d="M1.5 5h137M2.5 7v119l4 4" fill="none" stroke="#a3b6b7" stroke-width=".95"/>
+    <path d="M7 8h125v16h-9l-4 4H7Z" fill="#334e5b"/>
+    <text x="15" y="22" font-family="Arial,sans-serif" font-weight="700" font-size="14" letter-spacing="1.2" fill="#e1ebe4">CPU</text>
+    <text class="en-print" x="52" y="20" style="font-size:6px;letter-spacing:1px">КОНТРОЛЛЕР</text>
+    <circle cx="112" cy="16.5" r="2.05" class="en-led en-activity"/><circle cx="120" cy="16.5" r="2.05" fill="#e1af68"/>
+    <path d="M13 30h119v47H13z" fill="#12242d" stroke="#768c93" stroke-width="1"/>
+    <rect x="17" y="33" width="114" height="42" rx="1.6" fill="url(#en-glass)" stroke="#0a1e29" stroke-width="1.4"/>
+    <g clip-path="url(#en-window)">
+      <path d="M18 45h112M18 56h112M18 67h112M32 34v40m17-40v40m17-40v40m17-40v40m17-40v40m17-40v40"
+            fill="none" stroke="#93c8c2" stroke-opacity=".18" stroke-width=".7"/>
+      <path d="M21 63h10l4-4h8l6 3 8-20 6 23 5-11h8l4 4h7l4-7h8l3 3h9l5-10h9"
+            fill="none" stroke="#83e2cc" stroke-width="1.7" stroke-linejoin="round"/>
+      <text x="22" y="41" class="en-print" style="font-size:5px;fill:#87c0b9">I/O</text>
+      <g class="en-scan"><rect x="3" y="34" width="15" height="40" fill="url(#en-scan-light)"/>
+        <path d="M18 34v40" stroke="#acedd9" stroke-width=".8"/></g>
+    </g>
+    <use href="#en-screw" x="6.8" y="13.7"/><use href="#en-screw" x="133" y="125"/>
+    <path d="M14 82h115m-115 40h115" stroke="#82969c" stroke-opacity=".54" stroke-width=".8"/>
+    <text class="en-print" x="17" y="91">X1</text><text class="en-print" x="57" y="91">X2</text>
+    <use href="#en-jack" x="16" y="95"/><use href="#en-jack" x="56" y="95"/>
+    <path d="M98 90h23m-23 5h23m-23 5h23m-23 5h23m-23 5h23m-23 5h23" stroke="#102631" stroke-width="2.2"/>
+    <path d="M98 91.3h23m-23 5h23m-23 5h23m-23 5h23m-23 5h23m-23 5h23" stroke="#6c8289" stroke-width=".55"/>
+    <path d="M11 132h29v4H11zm87 0h25v4H98z" fill="#58727b"/>
+    <path d="M122 1h16v3h-16Z" fill="#54c5b8"/>
+
+    <!-- Three slim, independent terminal cartridges share one moulding. -->
+    <g transform="translate(146)"><use href="#en-io-body"/><text class="en-print" x="6" y="17">DI</text><circle cx="27" cy="13" r="1.8" class="en-led"/></g>
+    <g transform="translate(189)"><use href="#en-io-body"/><text class="en-print" x="6" y="17">AI</text><circle cx="27" cy="13" r="1.8" fill="#6ec8c1"/></g>
+    <g transform="translate(232)"><use href="#en-io-body"/><text class="en-print" x="6" y="17">DO</text><circle cx="27" cy="13" r="1.8" class="en-led en-activity"/></g>
+    <path d="m275 2 6-7 18-18h11l-23 25Z" fill="#9eb3b5" stroke="#364f59" stroke-width=".8"/>
+    <path d="m286 2 24-25v127l-24 26Z" fill="url(#en-side)" stroke="#172c35"/>
+    <path d="M275 2h11v128h-11Z" fill="url(#en-alloy)" stroke="#253c47"/>
+    <path d="m291 16 14-15m-14 22 14-15m-14 22 14-15m-14 22 14-15m-14 22 14-15m-14 22 14-15m-14 22 14-15m-14 22 14-15" stroke="#182d37" stroke-width="2.25"/>
+    <path d="M277 6v117m2 3h4" stroke="#b5c7c7" stroke-width=".75"/>
+  </g>
+
+  <!-- Electric drive: fluted housing, lifting eye, terminal box and visible output shaft. -->
+  <g transform="translate(646 190) rotate(-11) scale(1.12)">
+    <path d="m-30 20-2 11-7 5h18l7-9m20-6 1 10-5 5h18l4-4-6-10" fill="url(#en-sloping-alloy)" stroke="#344a55"/>
+    <path d="M-38 35h18v3h-18zm38 0h17v3H0z" fill="#3c525e"/>
+    <ellipse cx="-31" cy="1" rx="12" ry="23" fill="url(#en-side)" stroke="#779099"/>
+    <path d="M-28-24h40c9 0 16 13 16 25s-6 25-16 25h-40c-8 0-13-11-13-25s5-25 13-25Z"
+          fill="url(#en-barrel)" stroke="#344b55" stroke-width="1.2"/>
+    <path d="M-29-24c-12 5-12 41 1 49m5-48c-9 7-9 37 0 47" fill="none" stroke="#3b525a" stroke-width="1.3"/>
+    <g fill="none" stroke-linecap="round">
+      <path d="M-22-17h39m-42 6h39m-41 6h41m-41 6h40m-39 6h39m-38 6h39m-37 6h38" stroke="#3c5360" stroke-width="3.7"/>
+      <path d="M-22-18h39m-42 6h39m-41 6h41m-41 6h40m-39 6h39m-38 6h39m-37 6h38" stroke="#a2b7b7" stroke-width=".95"/>
+    </g>
+    <path d="m-19-24 1-12 9-5 21 2-2 14-8 6Z" fill="#526e77" stroke="#334953"/>
+    <path d="m-18-36 9-6 22 2-9 6Z" fill="#a0b5b6" stroke="#49616b" stroke-width=".85"/>
+    <path d="m4-34 9-6-1 12-9 6Z" fill="#3e5a67"/>
+    <path d="M-9-39q-2-10 4-10t4 10" fill="none" stroke="#91aaa9" stroke-width="2.3"/>
+    <ellipse cx="14" cy="1" rx="12" ry="25" fill="url(#en-sloping-alloy)" stroke="#96a9a9" stroke-width=".9"/>
+    <ellipse cx="17" cy="1" rx="8.2" ry="18" fill="#395360" stroke="#81999f"/>
+    <ellipse cx="19" cy="1" rx="5" ry="10.5" fill="#243d48" stroke="#9aacaf"/>
+    <path d="M19-4h18c3 0 4 9 0 10H19c-3-1-3-9 0-10Z" fill="url(#en-barrel)" stroke="#536972" stroke-width=".75"/>
+    <ellipse cx="37" cy="1" rx="2.2" ry="5" fill="#a4b8b8"/>
+    <path d="M23-3.8H34" stroke="#d2dfd8" stroke-width="1"/>
+    <ellipse cx="12" cy="-20" rx="1.4" ry="2" fill="#273c45"/><ellipse cx="11" cy="22" rx="1.4" ry="2" fill="#273c45"/>
+  </g>
+
+  <!-- Leaders sit outside the object silhouettes; the grounded bus ends in a small topology glyph. -->
+  <g fill="none" stroke="#77999e" stroke-width=".9">
+    <path d="M51 112h30l16 17"/><circle cx="97" cy="129" r="2" fill="#94bab9"/>
+    <path d="M337 91h-32l-29 26"/><circle cx="276" cy="117" r="2" fill="#9fc5c1"/>
+    <path d="M675 124h-23l-15 13"/><circle cx="637" cy="137" r="2" fill="#a3c4be"/>
+  </g>
+  <g>
+    <text class="en-small" x="50" y="89">01 / ВХОД</text>
+    <text class="en-label" x="50" y="104">ДАТЧИК</text>
+    <text class="en-small" x="341" y="80">02 / ОБРАБОТКА</text>
+    <text class="en-label" x="341" y="95">ПЛК + МОДУЛИ</text>
+    <text class="en-small" x="675" y="101" text-anchor="end">03 / ВЫХОД</text>
+    <text class="en-label" x="675" y="116" text-anchor="end">ПРИВОД</text>
+  </g>
+  <g>
+    <path d="M610 325h18l12-12h25m-37 12 12 12h25" fill="none" stroke="#76a4a8" stroke-width="1.2"/>
+    <use href="#en-point" x="612" y="325"/><use href="#en-point" x="665" y="313"/><use href="#en-point" x="665" y="337"/>
+    <text class="en-small" x="629" y="300">СЕТЬ</text>
+  </g>
+
+  <g aria-hidden="true">
+    <circle cx="29" cy="410" r="2.5" fill="#62cebf"/>
+    <text class="en-small" x="41" y="413">ПЕРЕДАЧА СИГНАЛА</text>
+    <path d="M186 410h34" stroke="#7fb5b5" stroke-width=".8"/>
+    <rect x="242" y="408" width="292" height="6" fill="url(#en-ticks)"/>
+    <text class="en-small" x="734" y="413" text-anchor="end">УСЛОВНАЯ МОДЕЛЬ</text>
+  </g>
+</svg>

@@ -1,0 +1,375 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="440" viewBox="0 0 760 440"
+     lang="ru" role="img" aria-labelledby="eq-title eq-desc">
+  <title id="eq-title">Оборудование на DIN-рейке</title>
+  <desc id="eq-desc">Пространственная иллюстрация четырёх типов модулей: автоматические выключатели, реле с видимой катушкой, блок питания 24 В и модуль ввода-вывода. Условная композиция, не монтажная схема.</desc>
+  <defs>
+    <linearGradient id="eq-field" x1="0" y1="0" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#203447"/><stop offset=".42" stop-color="#142635"/>
+      <stop offset=".78" stop-color="#101e2b"/><stop offset="1" stop-color="#0b1621"/>
+    </linearGradient>
+    <radialGradient id="eq-aura">
+      <stop stop-color="#428f98" stop-opacity=".33"/><stop offset=".55" stop-color="#335b68" stop-opacity=".15"/>
+      <stop offset="1" stop-color="#203b4b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="eq-soft-shadow">
+      <stop stop-color="#060d14" stop-opacity=".93"/><stop offset=".54" stop-color="#08111a" stop-opacity=".69"/>
+      <stop offset="1" stop-color="#08111a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="eq-rail" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#a8bdc7"/><stop offset=".13" stop-color="#5a7383"/><stop offset=".22" stop-color="#364a5c"/>
+      <stop offset=".7" stop-color="#627988"/><stop offset=".86" stop-color="#bdcbd3"/><stop offset="1" stop-color="#526879"/>
+    </linearGradient>
+    <linearGradient id="eq-porcelain" x1="0" y1="0" x2=".95" y2="1">
+      <stop stop-color="#f0f3eb"/><stop offset=".35" stop-color="#d3dddb"/><stop offset=".72" stop-color="#afbec1"/>
+      <stop offset="1" stop-color="#899ba4"/>
+    </linearGradient>
+    <linearGradient id="eq-side" x1="0" y1="0" x2="1" y2=".74">
+      <stop stop-color="#889ba0"/><stop offset=".58" stop-color="#5f747d"/><stop offset="1" stop-color="#394e5c"/>
+    </linearGradient>
+    <linearGradient id="eq-cap" x1="0" y1="0" x2=".8" y2="1">
+      <stop stop-color="#d4e4e3"/><stop offset=".46" stop-color="#bacacc"/><stop offset="1" stop-color="#f1f3eb"/>
+    </linearGradient>
+    <linearGradient id="eq-dark-cap" x1="0" y1="0" x2="1" y2=".75">
+      <stop stop-color="#799299"/><stop offset=".32" stop-color="#556b77"/><stop offset="1" stop-color="#9aaeb4"/>
+    </linearGradient>
+    <linearGradient id="eq-graphite" x1="0" y1="0" x2=".86" y2="1">
+      <stop stop-color="#627882"/><stop offset=".22" stop-color="#485f6c"/><stop offset=".58" stop-color="#3b505e"/>
+      <stop offset=".83" stop-color="#293c4a"/><stop offset="1" stop-color="#3b515d"/>
+    </linearGradient>
+    <linearGradient id="eq-steel" x1="0" y1="0" x2="1" y2=".8">
+      <stop stop-color="#536976"/><stop offset=".3" stop-color="#d9e3da"/>
+      <stop offset=".54" stop-color="#80959d"/><stop offset=".75" stop-color="#b6c4c5"/><stop offset="1" stop-color="#4f6472"/>
+    </linearGradient>
+    <linearGradient id="eq-switch" x1="0" y1="0" x2=".08" y2="1">
+      <stop stop-color="#a5d9d3"/><stop offset=".1" stop-color="#6bafa9"/><stop offset=".19" stop-color="#367977"/>
+      <stop offset=".56" stop-color="#215653"/><stop offset=".85" stop-color="#173d42"/><stop offset="1" stop-color="#42938b"/>
+    </linearGradient>
+    <linearGradient id="eq-turquoise" x1="0" y1="0" x2=".94" y2="1">
+      <stop stop-color="#639591"/><stop offset=".19" stop-color="#427d78"/><stop offset=".7" stop-color="#205450"/>
+      <stop offset="1" stop-color="#163e40"/>
+    </linearGradient>
+    <linearGradient id="eq-copper" x1="0" y1="0" x2=".08" y2="1">
+      <stop stop-color="#654737"/><stop offset=".17" stop-color="#a97a54"/><stop offset=".33" stop-color="#efbd80"/>
+      <stop offset=".58" stop-color="#b68153"/><stop offset=".86" stop-color="#6b4c39"/><stop offset="1" stop-color="#a37b58"/>
+    </linearGradient>
+    <linearGradient id="eq-window" x1="0" y1="0" x2=".83" y2="1">
+      <stop stop-color="#d5efea" stop-opacity=".22"/><stop offset=".31" stop-color="#92cad0" stop-opacity=".05"/>
+      <stop offset=".57" stop-color="#8fbfc8" stop-opacity=".01"/><stop offset="1" stop-color="#c1dfe0" stop-opacity=".23"/>
+    </linearGradient>
+    <radialGradient id="eq-light">
+      <stop stop-color="#a4fff1" stop-opacity=".95"/><stop offset=".22" stop-color="#66deca" stop-opacity=".5"/>
+      <stop offset="1" stop-color="#46d3c4" stop-opacity="0"/>
+    </radialGradient>
+    <pattern id="eq-grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <path d="M24 0H0V24" fill="none" stroke="#92b3bd" stroke-width=".58" opacity=".16"/>
+      <circle cx=".55" cy=".55" r=".65" fill="#9ab4c1" opacity=".31"/>
+    </pattern>
+    <pattern id="eq-rail-slots" width="38" height="18" patternUnits="userSpaceOnUse" x="52" y="215">
+      <rect x="3" y="3" width="21" height="9" rx="4.3" fill="#adbdc5"/>
+      <rect x="3" y="2" width="21" height="9" rx="4.3" fill="#182935"/>
+      <path d="M8 3.8h11" fill="none" stroke="#0a1823" stroke-width="2.4" stroke-linecap="round"/>
+    </pattern>
+    <pattern id="eq-fins" width="14" height="9" patternUnits="userSpaceOnUse" patternTransform="skewX(-28)">
+      <rect x="2" y="1.5" width="10" height="12" rx="2.1" fill="#a2b3b6"/>
+      <rect x="1.8" y=".7" width="10" height="12" rx="2.1" fill="#15232b"/>
+      <path d="M3.3 2v12" fill="none" stroke="#0b171d" stroke-width="1.6"/>
+    </pattern>
+    <pattern id="eq-brushed" width="42" height="7" patternUnits="userSpaceOnUse">
+      <path d="M0 .5h28m5 3h7M12 5h15" stroke="#b3c9cc" opacity=".16" stroke-width=".55"/>
+    </pattern>
+    <pattern id="eq-windings" width="3.1" height="44" patternUnits="userSpaceOnUse">
+      <path d="M1 0Q-.5 20 1.6 44" fill="none" stroke="#523e31" stroke-width="1.15"/>
+      <path d="M2.1 0q-1 20 .7 44" fill="none" stroke="#f0ca8e" stroke-width=".6"/>
+    </pattern>
+    <g id="eq-cross" fill="none" stroke="#83a6b0" stroke-width=".9">
+      <path d="M-5 0H5M0-5V5"/>
+    </g>
+    <g id="eq-screw">
+      <ellipse cx="0" cy="1" rx="5.6" ry="5.3" fill="#20343f"/>
+      <ellipse rx="4.5" ry="4.3" fill="url(#eq-steel)"/>
+      <path d="m-2.5 2 5-4m-3.6.1 2.2 2.6" stroke="#3b5058" stroke-linecap="round" stroke-width="1.35"/>
+      <path d="M-3.4-1.6q.7-1.6 2.4-1.9" fill="none" stroke="#e1e9e3" stroke-width=".65"/>
+    </g>
+    <g id="eq-socket">
+      <path d="M-8 3v-6l3-4H5l3 4v6L5 7H-5Z" fill="#8a9b9d"/>
+      <path d="M-7 2v-5l2.5-3.2h9L7-3v5.3l-2.5 3.1h-9Z" fill="#47595e"/>
+      <use href="#eq-screw" transform="translate(0 -.4) scale(.8)"/>
+    </g>
+    <g id="eq-terminal">
+      <path d="M0 4 3 0H17l3 4v15H0Z" fill="url(#eq-turquoise)" stroke="#274c4b" stroke-width=".85"/>
+      <path d="M1.5 5.3h17M2 17.4h16" fill="none" stroke="#97c7b9" stroke-width=".85" opacity=".75"/>
+      <rect x="4" y="7" width="12" height="6.8" rx="1" fill="#1e3638"/>
+      <path d="M6 9h8" stroke="#84968e" stroke-width="1.25"/>
+    </g>
+    <g id="eq-groove" fill="none" stroke-linecap="round">
+      <path d="m0 1 11-7.5" stroke="#9eb0af" stroke-width="2.8" opacity=".5"/>
+      <path d="m0 0 11-7.5" stroke="#304753" stroke-width="2"/>
+    </g>
+    <g id="eq-pole">
+      <path d="M1 5 5 1h34l4 4v73l-4 5H5l-4-5Z" stroke="#94a7a9" stroke-width="1.2" fill="url(#eq-porcelain)"/>
+      <path d="M3 46V7l3-4h31" fill="none" stroke="#f0f4e9" stroke-width="1.1"/>
+      <rect x="13" y="8" width="17" height="5.8" rx="1.8" fill="#425354"/>
+      <path d="M15.2 10h8" stroke="#73b4a1" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M8 29q0-6 6-7l16-1q6 0 6 6v32q0 6-7 7H15q-7 0-7-6Z" fill="#6a7d80"/>
+      <path d="M10 31q0-6 5-6l15-1q5 0 5 5v27q0 6-5 7H15q-5 0-5-5Z" fill="#273c41"/>
+      <path d="M15 38q-.5-9 5-9h9q4 0 4 6l-4 16h-9Z" fill="#16292c"/>
+      <path d="m14 34 3.5-4H30l2 3-3.5 14-13 1Z" fill="url(#eq-switch)" stroke="#274a48" stroke-width=".85"/>
+      <path d="m5 44 3-4h25l4 3-1 9-4 3H8l-3-3Z" fill="url(#eq-switch)" stroke="#274a48"/>
+      <path d="M8 42h24M8 45h23M8 47.8h23" stroke="#92c4b7" opacity=".68" stroke-width="1.05" stroke-linecap="round"/>
+      <path d="M11 68.5h22M13 72h17" stroke="#7e9193" stroke-width="1"/>
+    </g>
+    <g id="eq-led">
+      <circle r="3.6" fill="#233a3d" stroke="#809b95" stroke-width=".7"/>
+      <circle r="2" fill="#8ae5ca"/><circle cx="-.3" cy="-.5" r=".85" fill="#d0ffec"/>
+    </g>
+    <path id="eq-trace" d="M22 283h28q8 0 15-6l19-16q5-4 12-4h47M163 333h33q12 0 24-9l44-33q8-6 22-6h94q17 0 29-8l40-25q9-6 23-6h63M575 168h31q10 0 19-8l22-20q8-7 18-7h25q9 0 16-6l15-13h21"/>
+    <style>
+      .eq-type{font-family:Arial,"Liberation Sans",sans-serif}
+      .eq-mono{font-family:"DejaVu Sans Mono","Liberation Mono",monospace}
+      .eq-flow{stroke-dasharray:3 79;stroke-dashoffset:11;opacity:.76}
+      @keyframes eq-walk{to{stroke-dashoffset:-153}}
+      @keyframes eq-breathe{0%,100%{opacity:.42}55%{opacity:.85}}
+      @media screen and (forced-colors:none) and (prefers-reduced-motion:no-preference){
+        .eq-flow{animation:eq-walk 7s linear infinite}
+        .eq-led-halo{animation:eq-breathe 5.8s ease-in-out infinite}
+      }
+      @media (prefers-reduced-motion:reduce){
+        .eq-flow,.eq-led-halo{animation:none}
+        .eq-flow{opacity:.38}.eq-led-halo{opacity:.56}
+      }
+    </style>
+  </defs>
+
+  <!-- Drafting field and quiet registration marks. -->
+  <rect width="760" height="440" fill="url(#eq-field)"/>
+  <ellipse cx="436" cy="180" rx="370" ry="207" fill="url(#eq-aura)"/>
+  <rect width="760" height="440" fill="url(#eq-grid)"/>
+  <g fill="none" stroke="#6c909d" stroke-width=".8" opacity=".46">
+    <path d="M23 66h714M23 412h714M23 365h714" stroke-dasharray="2 6" opacity=".6"/>
+    <path d="M23 51V23h28m658 0h28v28M23 389v23h28m658 0h28v-23"/>
+    <path d="M41 126h22m-25 43h10m-9 147h13m660-213h13m-11 184h10"/>
+  </g>
+  <g opacity=".56">
+    <use href="#eq-cross" x="62" y="96"/><use href="#eq-cross" x="334" y="78"/>
+    <use href="#eq-cross" x="685" y="319"/><use href="#eq-cross" x="226" y="343"/>
+  </g>
+  <g class="eq-mono">
+    <path d="M33 35h5v12h-5Z" fill="#46d3c4"/>
+    <text x="50" y="46" fill="#d2e7e6" font-size="12" font-weight="bold" letter-spacing="1.45">01 / КОМПОНЕНТЫ</text>
+    <path d="M216 41h28m4 0h4m4 0h4" stroke="#5b7f89" stroke-width="1.5"/>
+    <text x="722" y="45" text-anchor="end" fill="#99b7be" font-size="10" letter-spacing="1.15">DIN / ПРОЕКЦИЯ</text>
+  </g>
+
+  <!-- An abstract trace runs on the drawing field, separate from the terminals. -->
+  <use href="#eq-trace" fill="none" stroke="#3b9e99" stroke-width="1.25" opacity=".65"/>
+  <use href="#eq-trace" class="eq-flow" fill="none" stroke="#93f3db" stroke-width="2.25" stroke-linecap="round"/>
+  <g fill="#23474d" stroke="#6fc8ba" stroke-width="1">
+    <circle cx="23" cy="283" r="2.5"/><circle cx="741" cy="114" r="2.5"/>
+  </g>
+
+  <!-- The fronts share one oblique projection; depth faces recede to the right. -->
+  <g transform="matrix(1 -.105 0 1 0 40)" stroke-linejoin="round">
+    <ellipse cx="388" cy="302" rx="323" ry="47" fill="url(#eq-soft-shadow)" opacity=".8"/>
+    <!-- Loom sections disappear behind housings; this is not a connection diagram. -->
+    <g fill="none" stroke-linecap="round">
+      <g stroke="#0c1921" stroke-width="5.5">
+        <path d="M49 253c18 0 28-5 40-17l35-33M176 300c8 17 20 26 36 26h31q19 0 29-16l17-28"/>
+        <path d="M185 292q12 26 32 26h23q16 0 24-14l15-27"/>
+        <path d="M325 208q16-10 27-32l11-23q9-18 25-18h37"/>
+        <path d="M470 121q5-32 31-32h33q20 0 30 17l26 44"/>
+        <path d="M481 122q4-26 23-26h27q18 0 26 14l22 41"/>
+        <path d="M602 277q8 23 32 23h21q16 0 28-13l18-20"/>
+      </g>
+      <g stroke-width="2.65">
+        <path d="M49 252c18 0 28-5 40-17l35-33" stroke="#67818b"/>
+        <path d="M176 299c8 17 20 26 36 26h31q19 0 29-16l17-28" stroke="#6c8c97"/>
+        <path d="M185 291q12 26 32 26h23q16 0 24-14l15-27" stroke="#397e7d"/>
+        <path d="M325 207q16-10 27-32l11-23q9-18 25-18h37" stroke="#4b767e"/>
+        <path d="M470 120q5-32 31-32h33q20 0 30 17l26 44" stroke="#5f828c"/>
+        <path d="M481 121q4-26 23-26h27q18 0 26 14l22 41" stroke="#478983"/>
+        <path d="M602 276q8 23 32 23h21q16 0 28-13l18-20" stroke="#74929b"/>
+      </g>
+    </g>
+    <!-- Formed metal rail, perforations and rolled lips. -->
+    <path d="M37 213 49 203h670v43l-11 11H37Z" fill="#0c1922" opacity=".74" transform="translate(2 5)"/>
+    <path d="m35 207 11-8h675l-11 8Z" fill="#adc1c5" stroke="#c0cfd1" stroke-width=".7"/>
+    <path d="M35 207h675v6l-5 3v23l5 2v7H35v-7l5-3v-22l-5-3Z" fill="url(#eq-rail)" stroke="#344b5a"/>
+    <path d="m710 207 11-8v6l-8 7v24l8-6v8l-11 10v-7l-5-2v-23l5-3Z" fill="#405764"/>
+    <path d="M40 215h665m-665 24h665" stroke="#304958" stroke-width="2"/>
+    <path d="M36 208h672m-672 34h672" stroke="#d0dcde" stroke-width="1" opacity=".87"/>
+    <rect x="43" y="216" width="660" height="15" fill="url(#eq-rail-slots)"/>
+    <path d="M38 246H706" stroke="#5e7888" stroke-width="1.7"/>
+    <use href="#eq-screw" x="60" y="228"/><use href="#eq-screw" x="689" y="228"/>
+
+    <!-- Twin breaker shells with moulded shoulders, wells, levers and separate poles. -->
+    <g transform="translate(87 111)">
+      <path d="M0 7 19-7h93l5 4v177l-18 15H4l-3-4v-21l-5-6V49l5-7Z" fill="#07151e" opacity=".53" transform="translate(5 8)"/>
+      <path d="M0 7 18-8h92l8 5-18 15Z" fill="url(#eq-cap)" stroke="#c6d6d5"/>
+      <path d="M99 10 118-4v176l-18 16-5-5Z" fill="url(#eq-side)" stroke="#627986"/>
+      <path d="m102 45 14-11m-14 123 14-11" stroke="#b0bdbe" stroke-width="1.1"/>
+      <g>
+        <use href="#eq-groove" x="103" y="64"/><use href="#eq-groove" x="103" y="71"/>
+        <use href="#eq-groove" x="103" y="78"/><use href="#eq-groove" x="103" y="85"/>
+        <use href="#eq-groove" x="103" y="92"/><use href="#eq-groove" x="103" y="99"/>
+        <use href="#eq-groove" x="103" y="106"/><use href="#eq-groove" x="103" y="113"/>
+      </g>
+      <path d="M4 5h91l5 4v34l-4 5v105l4 5v24l-5 6H5l-5-5v-26l4-6V49l-4-5V10Z" fill="url(#eq-porcelain)" stroke="#acbec1" stroke-width="1.1"/>
+      <path d="M4 40V10l2-2h87m-90 152h93" fill="none" stroke="#f3f5e9" stroke-width="1.2"/>
+      <path d="M51 5v36m0 117v30" stroke="#8a9d9f" stroke-width="1.3"/>
+      <path d="m51 5 18-13M7 1l8-6h34m10 5 7-5h32" fill="none" stroke="#9caeb2" stroke-width=".9"/>
+      <g fill="#42575d" stroke="#e9eee2" stroke-width=".8">
+        <path d="m20 .7 4.5-3.4h14l-4.5 3.4Z"/><path d="m50.5 0 4.5-3h4.5L55 0Z"/>
+        <path d="m72 .7 4.5-3.4h14l-4.5 3.4Z"/>
+      </g>
+      <g>
+        <use href="#eq-socket" x="25" y="23"/><use href="#eq-socket" x="75" y="23"/>
+        <use href="#eq-socket" x="25" y="170"/><use href="#eq-socket" x="75" y="170"/>
+      </g>
+      <path d="m-5 52 8-11h94l5 5-6 9Z" fill="url(#eq-cap)" stroke="#aabdbf"/>
+      <path d="M-5 53 0 49h91l6 5v89l-6 8H0l-5-5Z" fill="#c6d3d0" stroke="#91a5a9"/>
+      <path d="m97 54 7-9v93l-7 9Z" fill="#879ca0"/>
+      <use href="#eq-pole" x="-2" y="57"/><use href="#eq-pole" x="47" y="57"/>
+      <path d="M1 152h91m-43-99v94m3-90v89" fill="none" stroke="#8fa3a5" stroke-width="1"/>
+      <path d="M7 185h34m14 0h35" stroke="#84999d" stroke-width="1"/>
+    </g>
+
+    <!-- Clear industrial relay: contacts, armature and a visible wound copper coil. -->
+    <g transform="translate(240 145)">
+      <path d="M0 75 13 61h91l4 4v85l-13 15H0Z" fill="#07151d" opacity=".52" transform="translate(6 7)"/>
+      <path d="m-1 75 17-13h85l6 5-16 13Z" fill="url(#eq-dark-cap)" stroke="#93a8ab"/>
+      <path d="m89 78 19-13v82l-17 16-6-4Z" fill="#354a55" stroke="#576d78"/>
+      <path d="M1 75h85l6 5v76l-6 6H3l-5-6V80Z" fill="url(#eq-graphite)" stroke="#869ba3"/>
+      <path d="M0 83h89m-89 46h90m-89 26h84" stroke="#93a8ab" opacity=".65"/>
+      <path d="M3 85h78l3 3v35l-3 3H3Z" fill="#273c46"/>
+      <path d="M19 93h41l4 4v9H16V97Z" fill="#526b74" stroke="#758f96"/>
+      <path d="M14 107h52v5H14Z" fill="url(#eq-steel)"/>
+      <path d="M19 115h45v4H19Z" fill="#17323a"/>
+      <g fill="#172b35" stroke="#687e85" stroke-width="1">
+        <path d="M4 132h17v18H4Z"/><path d="M25 132h17v18H25Z"/>
+        <path d="M46 132h17v18H46Z"/><path d="M67 132h17v18H67Z"/>
+      </g>
+      <g><use href="#eq-screw" x="12.5" y="141"/><use href="#eq-screw" x="33.5" y="141"/>
+        <use href="#eq-screw" x="54.5" y="141"/><use href="#eq-screw" x="75.5" y="141"/></g>
+      <path d="M9 10 24-2h58l8 5v73l-12 9H8Z" fill="#26424a" stroke="#86a4a8"/>
+      <path d="M11 13 24 2h54l8 4-11 9Z" fill="#72939a" opacity=".64"/>
+      <path d="M74 15 88 4v66l-14 11Z" fill="#425d65"/>
+      <path d="M11 18h61v59H11Z" fill="#263e45"/>
+      <path d="M16 73h56v4H16Zm3-47h4v33h-4Zm45-12h5v54h-5Z" fill="url(#eq-steel)"/>
+      <path d="m24 52 8-19 20-6 4-8h7" fill="none" stroke="#adbdb7" stroke-width="3.6" stroke-linejoin="round"/>
+      <path d="M19 29h7l4 5m24-18h10" stroke="#d6b982" stroke-width="2" fill="none"/>
+      <path d="m33 25 3-3 3 3 3-4 3 3 3-4 3 3 3-3" stroke="#d8cba8" fill="none" stroke-width="1.2"/>
+      <path d="M18 45h49v24H18Z" fill="#805d43"/>
+      <rect x="23" y="40" width="37" height="31" rx="4" fill="url(#eq-copper)"/>
+      <rect x="24" y="40" width="35" height="31" rx="3" fill="url(#eq-windings)"/>
+      <path d="M20 39h5v34h-5Zm39-.5h5v35h-5Z" fill="#53646a" stroke="#a8af9d"/>
+      <path d="M18 53h3v7h-3Zm47-.3h4v7h-4Z" fill="url(#eq-steel)"/>
+      <path d="M7 12 23-1h58l6 4-11 12Z" fill="url(#eq-window)" stroke="#c6dedb" stroke-width="1.15"/>
+      <path d="m76 14 12-10v67l-12 11Z" fill="url(#eq-window)" stroke="#8eb2b6" stroke-width="1.15"/>
+      <path d="M8 12h64l5 4v62l-4 5H11l-5-4V17Z" fill="url(#eq-window)" stroke="#c2dedc" stroke-width="1.65"/>
+      <path d="M11 78V18l2-2h33m24 63h-7" fill="none" stroke="#effaf0" stroke-width="1" opacity=".82"/>
+      <path d="m11 37 19-19h9L11 46Zm42 43 20-21v5L57 80Z" fill="#d5eeea" opacity=".14"/>
+      <path d="M4 82h77v4H4Z" fill="#66848c" stroke="#9eb5b6" stroke-width=".8"/>
+    </g>
+
+    <!-- Stamped and folded metal PSU, louvres, terminal blocks and an engraved face. -->
+    <g transform="translate(378 111)">
+      <path d="m0 8 20-17h115l3 5v183l-18 16H2Z" fill="#07151c" opacity=".62" transform="translate(7 10)"/>
+      <path d="m1 6 18-16h111l6 5-17 16Z" fill="url(#eq-dark-cap)" stroke="#b0c2c3" stroke-width="1.05"/>
+      <path d="m118 9 18-16v182l-17 17-6-6Z" fill="url(#eq-side)" stroke="#596f7d" stroke-width="1.15"/>
+      <path d="m121 23 11-10v142l-11 10Z" fill="#4a606b" stroke="#83989d"/>
+      <g>
+        <use href="#eq-groove" x="122" y="38"/><use href="#eq-groove" x="122" y="45"/>
+        <use href="#eq-groove" x="122" y="52"/><use href="#eq-groove" x="122" y="59"/>
+        <use href="#eq-groove" x="122" y="66"/><use href="#eq-groove" x="122" y="73"/>
+        <use href="#eq-groove" x="122" y="80"/><use href="#eq-groove" x="122" y="87"/>
+        <use href="#eq-groove" x="122" y="94"/><use href="#eq-groove" x="122" y="101"/>
+        <use href="#eq-groove" x="122" y="108"/><use href="#eq-groove" x="122" y="115"/>
+        <use href="#eq-groove" x="122" y="122"/><use href="#eq-groove" x="122" y="129"/>
+        <use href="#eq-groove" x="122" y="136"/><use href="#eq-groove" x="122" y="143"/>
+      </g>
+      <path d="M4 5h108l7 6v171l-7 7H5l-5-5V10Z" fill="url(#eq-graphite)" stroke="#a2b7bd" stroke-width="1.15"/>
+      <path d="M4 5h108l7 6v171l-7 7H5l-5-5V10Z" fill="url(#eq-brushed)"/>
+      <path d="M3 152V11l4-4h20m62 0h22l5 4v21" fill="none" stroke="#bed0cf" stroke-width=".95"/>
+      <path d="m13-2 7-5h61l-7 5Z" fill="#283e47" stroke="#789097" stroke-width=".8"/>
+      <g fill="#425863" stroke="#b1c2c3" stroke-width=".5">
+        <path d="m88-2 5-4h5l-5 4Zm10 0 5-4h5l-5 4Zm10 0 5-4h5l-5 4Z"/>
+      </g>
+      <path d="M9 9h78l3 4v18H7V14Z" fill="#1b303a" stroke="#67848b"/>
+      <use href="#eq-terminal" x="10" y="9"/><use href="#eq-terminal" x="29" y="9"/>
+      <use href="#eq-terminal" x="48" y="9"/><use href="#eq-terminal" x="67" y="9"/>
+      <path d="M9 42h98l3 4v42l-4 6H8l-3-4V48Z" fill="#526975" stroke="#7a929a" stroke-width=".85"/>
+      <path d="M16 48h85l-19 37H10Z" fill="url(#eq-fins)"/>
+      <path d="M10 91h93m-95 7h99" stroke="#263b47" fill="none"/>
+      <text x="9" y="130" class="eq-type" font-size="29" letter-spacing="-.9" font-weight="bold" fill="#e1e9e2">24 V</text>
+      <text x="78" y="129" class="eq-mono" font-size="11" font-weight="bold" letter-spacing=".7" fill="#9db9bb">DC</text>
+      <path d="M10 136h97" stroke="#81979a" stroke-width=".85"/>
+      <use href="#eq-led" x="16" y="147"/>
+      <circle class="eq-led-halo" cx="16" cy="147" r="9" fill="url(#eq-light)"/>
+      <path d="M25 146h11m-11 3h6" stroke="#b9c9c4" stroke-width=".9"/>
+      <use href="#eq-screw" x="99" y="146" transform="translate(20 29) scale(.8)"/>
+      <path d="M12 160h88l5 5v14H8v-15Z" fill="#1b2c36" stroke="#6f848b"/>
+      <use href="#eq-terminal" x="17" y="160"/><use href="#eq-terminal" x="36" y="160"/>
+      <use href="#eq-terminal" x="55" y="160"/><use href="#eq-terminal" x="74" y="160"/>
+      <path d="M4 185h106l6-6" fill="none" stroke="#7b9199"/>
+    </g>
+
+    <!-- Stepped I/O housing and two detachable connector banks. -->
+    <g transform="translate(549 132)">
+      <path d="m0 0 18-12h88l5 5v154l-16 13H0Z" fill="#08161e" opacity=".56" transform="translate(6 7)"/>
+      <path d="m1 2 17-14h83l8 6-17 14Z" fill="url(#eq-cap)" stroke="#c4d2d1"/>
+      <path d="m92 6 18-13v150l-16 16-4-4Z" fill="url(#eq-side)" stroke="#738791"/>
+      <path d="m95 27 13-10m-12 96 12-9m-12 16 12-9" stroke="#abc0bf" stroke-width="1"/>
+      <g>
+        <use href="#eq-groove" x="95" y="47"/><use href="#eq-groove" x="95" y="54"/>
+        <use href="#eq-groove" x="95" y="61"/><use href="#eq-groove" x="95" y="68"/>
+        <use href="#eq-groove" x="95" y="75"/><use href="#eq-groove" x="95" y="82"/>
+      </g>
+      <path d="M4 0h83l7 6v20l-4 5v89l4 5v25l-5 7H4l-5-5v-25l4-5V31l-4-5V6Z" fill="url(#eq-porcelain)" stroke="#b2c5c6" stroke-width="1"/>
+      <path d="M4 4h78m-81 120h89" fill="none" stroke="#eff3ea" stroke-width="1.3"/>
+      <g fill="#4d6469" stroke="#e6eee3" stroke-width=".85">
+        <path d="m11-2 6-4h10l-6 4Zm17 0 6-4h10l-6 4Zm17 0 6-4h10l-6 4Zm17 0 6-4h10l-6 4Z"/>
+      </g>
+      <g transform="translate(4 5)">
+        <use href="#eq-terminal"/><use href="#eq-terminal" x="20"/><use href="#eq-terminal" x="40"/><use href="#eq-terminal" x="60"/>
+      </g>
+      <path d="m-4 34 9-8h78l8 4-5 9Z" fill="#cedbd6" stroke="#9fb4b6"/>
+      <path d="M1 32h79l6 6v72l-6 7H2l-5-5V38Z" fill="url(#eq-graphite)" stroke="#8da4a7"/>
+      <path d="M4 37h73l5 4v63l-5 7H3Z" fill="url(#eq-turquoise)" stroke="#84ada8" stroke-width=".85"/>
+      <path d="M7 83V42l3-2h54" stroke="#a7cbc1" opacity=".59" fill="none"/>
+      <text class="eq-type" x="12" y="65" font-weight="bold" font-size="20" letter-spacing="-.4" fill="#e1eee6">I/O</text>
+      <g fill="none" stroke="#9bbeb5" stroke-width="1.2">
+        <path d="M51 55h6l3-4v9l3-5h8"/>
+      </g>
+      <path d="M11 72h62" stroke="#91b8ad" opacity=".77"/>
+      <g>
+        <use href="#eq-led" x="16" y="83"/><use href="#eq-led" x="31" y="83"/>
+        <circle cx="46" cy="83" r="2.8" fill="#214846" stroke="#689087"/>
+        <use href="#eq-led" x="61" y="83"/>
+      </g>
+      <g fill="#b9cbc0"><path d="M13 90h6v1h-6Zm15 0h6v1h-6Zm15 0h6v1h-6Zm15 0h6v1h-6Z"/></g>
+      <path d="M12 99h32m3 0h5" stroke="#7caaa0" stroke-width="1.2"/>
+      <path d="M5 118h69m2 0h11" stroke="#8a9fa1"/>
+      <g transform="translate(4 128)">
+        <use href="#eq-terminal"/><use href="#eq-terminal" x="20"/><use href="#eq-terminal" x="40"/><use href="#eq-terminal" x="60"/>
+      </g>
+      <path d="M11 151h12m39 0h12" stroke="#bd915b" stroke-width="2.4"/>
+    </g>
+  </g>
+
+  <!-- Each index is attached to one object only, rather than implied wiring. -->
+  <g fill="none" stroke="#729b9f" stroke-width=".85" opacity=".85">
+    <path d="M135 330v12l-12 12H76l-8 8v9M289 330v16l-12 11h-45l-13 12v2"/>
+    <path d="M435 313v19l-15 13v26M594 284v34l-16 16v37"/>
+  </g>
+  <g fill="#173039" stroke="#89c8bd" stroke-width="1">
+    <circle cx="135" cy="330" r="2.6"/><circle cx="289" cy="330" r="2.6"/>
+    <circle cx="435" cy="313" r="2.6"/><circle cx="594" cy="284" r="2.6"/>
+  </g>
+  <g class="eq-mono" fill="#72d4c6" font-size="12" font-weight="bold" letter-spacing=".65">
+    <text x="44" y="398">QF</text><text x="210" y="398">K</text><text x="393" y="398">PS</text><text x="553" y="398">I/O</text>
+  </g>
+  <g class="eq-type" fill="#d2e1df" font-size="13">
+    <text x="69" y="398">Выключатели</text><text x="229" y="398">Реле</text>
+    <text x="419" y="398">Питание</text><text x="587" y="398">Ввод / вывод</text>
+  </g>
+</svg>

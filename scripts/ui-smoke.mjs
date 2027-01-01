@@ -545,7 +545,17 @@ async function assertDisabledFutureActions(page) {
     assert.equal(await form.getAttribute('method'), 'get');
     assert.equal(await search.getAttribute('name'), 'q');
   }
-  assert.equal(await hero.locator('button:not([type="submit"])').count(), 0);
+  const motion = hero.getByRole('button', { name: 'Пауза анимации' });
+  assert.equal(await hero.locator('button:not([type="submit"])').count(), 1);
+  assert.equal(await motion.getAttribute('aria-pressed'), 'false');
+  await motion.click();
+  assert.equal(await motion.getAttribute('aria-pressed'), 'true');
+  assert.equal(
+    await page.locator('.home-page').getAttribute('data-motion'),
+    'paused',
+  );
+  await motion.click();
+  assert.equal(await motion.getAttribute('aria-pressed'), 'false');
   assert.equal(await quote.isDisabled(), true);
   assert.match(
     await page.locator('#unavailable-actions').innerText(),
@@ -582,6 +592,68 @@ async function assertServerRenderedShowcase(baseUrl) {
   assert.match(html, /aria-label="Этапы инженерной схемы"/);
   assert.match(html, /aria-pressed="true"/);
   assert.match(html, /Схема инженерного решения/);
+}
+
+// The illustrations are external SVGs in a picture, not inline CSS elements.
+// Verify the resource actually selected for each preference and each stage.
+async function assertShowcaseMotionPreferences(page) {
+  const section = page.locator('.engineering-showcase');
+  const buttons = section
+    .getByRole('group', {
+      name: 'Этапы инженерной схемы',
+    })
+    .getByRole('button');
+  const image = section.locator('figure picture img');
+  assert.equal(await image.count(), 1);
+  assert.equal(await section.locator('video').count(), 0);
+
+  async function selectedFile(file) {
+    await page.waitForFunction(
+      ({ selector, file }) => {
+        const image = document.querySelector(selector);
+        return (
+          image instanceof HTMLImageElement &&
+          image.complete &&
+          image.naturalWidth > 0 &&
+          new URL(image.currentSrc).pathname.endsWith('/' + file)
+        );
+      },
+      { selector: '.engineering-showcase figure picture img', file },
+    );
+  }
+
+  const stages = ['equipment', 'panel', 'engineering'];
+  for (const [index, stage] of stages.entries()) {
+    await buttons.nth(index).click();
+    await selectedFile(stage + '-still.svg');
+  }
+
+  await page.emulateMedia({
+    reducedMotion: 'no-preference',
+    forcedColors: 'active',
+  });
+  for (const [index, stage] of stages.entries()) {
+    await buttons.nth(index).click();
+    await selectedFile(stage + '-still.svg');
+  }
+
+  await page.emulateMedia({
+    reducedMotion: 'no-preference',
+    forcedColors: 'none',
+  });
+  for (const [index, stage] of stages.entries()) {
+    await buttons.nth(index).click();
+    await selectedFile(stage + '.svg');
+  }
+
+  const pause = page.getByRole('button', { name: 'Пауза анимации' });
+  await pause.click();
+  for (const [index, stage] of stages.entries()) {
+    await buttons.nth(index).click();
+    await selectedFile(stage + '-still.svg');
+  }
+  await pause.click();
+  await selectedFile('engineering.svg');
 }
 
 async function assertEngineeringShowcase(page) {
@@ -909,17 +981,7 @@ async function main() {
         }));
         assert.equal(reducedMotion.scroll, 'auto');
         assert.ok(parseFloat(reducedMotion.spinner) <= 0.001);
-        const reducedShowcaseMotion = await page.evaluate(() => ({
-          transition: getComputedStyle(
-            document.querySelector('.engineering-showcase__stage'),
-          ).transitionDuration,
-          pulse: getComputedStyle(
-            document.querySelector('.switchgear-art__pulse'),
-          ).animationDuration,
-        }));
-        assert.ok(parseFloat(reducedShowcaseMotion.transition) <= 0.001);
-        assert.ok(parseFloat(reducedShowcaseMotion.pulse) <= 0.001);
-        await page.emulateMedia({ reducedMotion: 'no-preference' });
+        await assertShowcaseMotionPreferences(page);
 
         await assertEngineeringShowcase(page);
 
