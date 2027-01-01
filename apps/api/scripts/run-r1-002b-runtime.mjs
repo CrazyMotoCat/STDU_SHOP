@@ -1,7 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
-import { readFile } from 'node:fs/promises';
+import { readFile, rm } from 'node:fs/promises';
+import { verifyR1002bCases } from './r1-002b-case-proof.mjs';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import process from 'node:process';
@@ -921,18 +922,36 @@ async function runWorkload({ ports: [pgPort, redisPort], storage, dir }) {
       'SKIP T-25 loopback browser test: required 127.0.0.1 ports 3000/3001 are occupied; existing processes are left untouched.',
     );
   }
-  await run(
-    process.execPath,
-    [
-      vitestCli,
-      'run',
-      '--config',
-      configs.vitest,
-      'apps/api/test/r1-002b.runtime.test.ts',
-      ...(process.env.R1_TEST_NAME ? ['-t', process.env.R1_TEST_NAME] : []),
-    ],
-    { env: testEnv },
-  );
+  // The report lives only in the verified, one-time owned resource ledger.
+  // Focused developer runs remain available, but cannot emit a full proof.
+  const reportPath = resolve(dir, 'r1-002b-vitest.json');
+  const focused = Boolean(process.env.R1_TEST_NAME);
+  try {
+    await run(
+      process.execPath,
+      [
+        vitestCli,
+        'run',
+        '--config',
+        configs.vitest,
+        'apps/api/test/r1-002b.runtime.test.ts',
+        ...(focused
+          ? ['-t', process.env.R1_TEST_NAME]
+          : [
+              '--reporter=default',
+              '--reporter=json',
+              '--outputFile.json=' + reportPath,
+            ]),
+      ],
+      { env: testEnv },
+    );
+    if (!focused) {
+      const report = JSON.parse(await readFile(reportPath, 'utf8'));
+      console.log(verifyR1002bCases(report));
+    }
+  } finally {
+    await rm(reportPath, { force: true });
+  }
   const afterTests = new Client({ connectionString: migrationUrl });
   await afterTests.connect();
   const sentinel = await afterTests.query(

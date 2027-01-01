@@ -1,3 +1,13 @@
+# M1: полировка после RC-аудита
+
+- TASK: M1-POLISH-01, исправление обнаруженных пробелов конфигурации, входа и доказательных проверок.
+- BASE: bdeaa1ae7d3d0749106fd4323da76c92e44339a3 (аудит исходно 10925a8); BRANCH: codex/m1-foundation-polish-20270101.
+- STATUS: локальные проверки пройдены; визуальная приёмка /staff и точный hosted CI ожидаются. Результат фиксируется в PR.
+- SCOPE: M1 только. Права, API, схема, M2–M5, production и реальные данные не меняются.
+- EVIDENCE: [отчёт](../../../docs/plans/M1_POLISH_ACCEPTANCE.md); [матрица](../../../docs/plans/M0_M1_ACCEPTANCE_MATRIX.md).
+
+---
+
 # M0/M1 FOUNDATION FINALIZATION
 
 - TASK: финальное техническое ревью M0/M1 после #125/#137.

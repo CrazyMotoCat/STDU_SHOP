@@ -820,7 +820,7 @@ export default function CatalogImportsWorkspace() {
   if (!permissions)
     return (
       <main className={styles.shell}>
-        <CatalogNavigation current="imports" dirty={false} />
+        <CatalogNavigation current="imports" dirty={false} session={null} />
         {error.startsWith('HTTP 403.') ? (
           <p role="alert">У вашей роли нет доступа к импорту. {error}</p>
         ) : (
@@ -895,6 +895,7 @@ export default function CatalogImportsWorkspace() {
       <CatalogNavigation
         current="imports"
         dirty={mappingDirty || Boolean(file) || uploadOutcomePending}
+        session={{ permissions, passwordChangeRequired: false }}
       />
       {error && (
         <p role="alert" className={styles.error}>

@@ -371,7 +371,11 @@ export default function CatalogProductsWorkspace() {
           )}
         </div>
       </header>
-      <CatalogNavigation current="products" dirty={hasLocalChanges} />
+      <CatalogNavigation
+        current="products"
+        dirty={hasLocalChanges}
+        session={session}
+      />
       {error && (
         <p id="catalog-product-error" className={styles.error} role="alert">
           {error} {session && <SessionHelp message={error} />}

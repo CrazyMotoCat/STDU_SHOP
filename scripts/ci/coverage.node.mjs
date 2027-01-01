@@ -137,6 +137,7 @@ const r1002bTrials = lines(
   '                throw new Error("Expected one complete positive R1-002B test summary");',
   '            \' "$log"',
   '            test "$(grep -c \'^R1_002B_RUN \' "$log")" = 1',
+  '            test "$(grep -c \'^R1_002B_CASES_VERIFIED 34/34 sha256=633a56da6fbce750bde59b4b043d8e7827e62ffc8e43d2775f7240a4346e5cde$\' "$log")" = 1',
   '            test "$(grep -c \'^R1_002B_RESOURCE_REPORT \' "$log")" = 1',
   '            test "$(grep -c \'^DOCKER_CLEANUP: CONFIRMED$\' "$log")" = 1',
   '            for redis_trial in 1 2 3; do',
@@ -1940,7 +1941,7 @@ const m1OrdinaryTrial = lines(
   '    needs: plan',
   "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
   '    runs-on: ubuntu-24.04',
-  '    timeout-minutes: 85',
+  '    timeout-minutes: 120',
   '    steps:',
   '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
   '        with:',
@@ -1965,6 +1966,19 @@ const m1OrdinaryTrial = lines(
   '          task_temp="$(mktemp -d "$RUNNER_TEMP/m1-ordinary-XXXXXXXX")"',
   '          python3 -B scripts/m1-ordinary-lifecycle.py --directory "$task_temp" --commit "$GITHUB_SHA"',
   '          python3 -B scripts/m1-ordinary-lifecycle.py --verify --directory "$task_temp" --commit "$GITHUB_SHA"',
+  '      - name: Web image resource identity negative tests',
+  '        run: node --test scripts/ci/m1-web-resource-identity.node.mjs',
+  '      - name: Install Chromium for built HTTPS web image acceptance',
+  '        run: pnpm exec playwright install --with-deps chromium',
+  '      - name: Built HTTPS web image and verified cleanup',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          test "$RUNNER_ENVIRONMENT" = github-hosted',
+  '          log="$(mktemp "$RUNNER_TEMP/m1-web-https-XXXXXXXX")"',
+  '          node scripts/m1-web-image-proof.mjs | tee "$log"',
+  '          test "$(grep -c \'^M1_WEB_HTTPS_PROOF PASS \' "$log")" = 1',
+  '          test "$(grep -c \'^M1_WEB_IMAGE_CLEANUP_CONFIRMED$\' "$log")" = 1',
 ).trimEnd();
 function assertM1OrdinaryCoverage(source) {
   assert.equal(
@@ -2136,6 +2150,8 @@ const m1WindowsTrial = lines(
   '          $PSNativeCommandUseErrorActionPreference = $true',
   '          node --test scripts/ci/r1-002b-owned-containers.node.mjs',
   '          pnpm exec vitest run scripts/process-lifecycle.test.mjs scripts/ops.test.mjs apps/api/test/startup-diagnostics.test.ts apps/api/test/http-boundary-diagnostics.test.ts',
+  '          uv run --project services/ingestion --locked python -B -m unittest discover -s scripts -p test_m1_windows_ingestion_proof.py',
+  '          uv run --project services/ingestion --locked python -B scripts/m1_windows_ingestion_proof.py',
 ).trimEnd();
 
 function assertM1WindowsCoverage(source) {
