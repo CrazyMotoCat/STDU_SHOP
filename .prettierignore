@@ -26,3 +26,7 @@ packages/catalog-client/src/document-schema.d.ts
 # Generated additive isolated R1-013 OpenAPI snapshot
 docs/contracts/R1-011-013-specifications-isolated-v1.1.openapi.json
 packages/staff-client/src/pdf-technical-schema.d.ts
+
+# Frozen owner-approved source, exact Git blob a1d7800470e4619f5733d5abb598cb48e77e07fb.
+# The separate approved contract is formatted; do not rewrite the reviewed draft.
+docs/contracts/proposals/R1-011-XLSX-LITERAL-DB-DRY-draft.1.md
