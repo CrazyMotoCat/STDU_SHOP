@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { parseEnv } from 'node:util';
-import { spawn, spawnSync } from 'node:child_process';
+import { execFile, spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 import { createServer } from 'node:net';
@@ -53,7 +53,7 @@ export function uvCommand() {
 export function run(
   command,
   args,
-  { capture = false, cwd = root, ...options } = {},
+  { capture = false, captureLimitBytes, cwd = root, ...options } = {},
 ) {
   let executable = command;
   let actualArgs = args;
@@ -66,6 +66,52 @@ export function run(
     const uv = uvCommand();
     executable = uv.command;
     actualArgs = [...uv.prefix, ...args];
+  }
+  // Opt-in bounded capture for operator diagnostics. Limit each pipe while the
+  // command is running, and never expose child output in a thrown error.
+  if (captureLimitBytes !== undefined) {
+    if (
+      !capture ||
+      !Number.isSafeInteger(captureLimitBytes) ||
+      captureLimitBytes <= 0
+    )
+      throw new Error('Invalid bounded capture limit.');
+    return new Promise((accept, reject) => {
+      const { signal, ...childOptions } = options;
+      const unavailable = () => new Error('Bounded command unavailable.');
+      if (signal?.aborted) {
+        reject(unavailable());
+        return;
+      }
+      let aborted = false,
+        child;
+      const stop = () => {
+        aborted = true;
+        child.kill('SIGKILL');
+        // A helper inheriting pipes cannot keep a timed-out observation open.
+        child.stdout?.destroy();
+        child.stderr?.destroy();
+      };
+      child = execFile(
+        executable,
+        actualArgs,
+        {
+          cwd,
+          windowsHide: true,
+          ...childOptions,
+          encoding: 'utf8',
+          maxBuffer: captureLimitBytes,
+          killSignal: 'SIGKILL',
+        },
+        (error, stdout) => {
+          signal?.removeEventListener('abort', stop);
+          if (error || aborted) reject(unavailable());
+          else accept(stdout.trim());
+        },
+      );
+      signal?.addEventListener('abort', stop, { once: true });
+      if (signal?.aborted) stop();
+    });
   }
   return new Promise((accept, reject) => {
     const child = spawn(executable, actualArgs, {
@@ -133,8 +179,12 @@ export function compose(args, options = {}, host = false) {
   return run('docker', [...composeArgs(host), ...args], options);
 }
 
-export async function requireLocalDocker() {
-  const options = { capture: true, signal: AbortSignal.timeout(10000) };
+export async function requireLocalDocker({
+  signal = AbortSignal.timeout(10000),
+  captureLimitBytes,
+  strictLocalEndpoint = false,
+} = {}) {
+  const options = { capture: true, signal, captureLimitBytes };
   const context = await run('docker', ['context', 'show'], options);
   const hostOverride = process.env.DOCKER_CONTEXT
     ? undefined
@@ -150,6 +200,17 @@ export async function requireLocalDocker() {
     throw new Error(
       'This command requires a local Docker context (named pipe or Unix socket).',
     );
+  }
+  // Named pipes may also name a remote Windows computer. The local-only
+  // doctor must reject non-local authorities before the daemon info query.
+  if (
+    strictLocalEndpoint &&
+    !(
+      /^unix:\/\/\/[^/]/.test(endpoint) ||
+      /^npipe:\/\/\/\/\.\/pipe\/[A-Za-z0-9._-]+$/.test(endpoint)
+    )
+  ) {
+    throw new Error('Unconfirmed local Docker endpoint.');
   }
   if (process.env.APP_ENV !== 'development')
     throw new Error('This command requires APP_ENV=development.');

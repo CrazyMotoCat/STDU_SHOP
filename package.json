@@ -20,6 +20,7 @@
     "compose:up": "node scripts/ops.mjs compose-up",
     "compose:stop": "node scripts/ops.mjs compose-stop",
     "compose:status": "node scripts/ops.mjs status",
+    "compose:doctor": "node scripts/ops.mjs doctor",
     "lint": "node scripts/tasks.mjs lint",
     "format:check": "node scripts/tasks.mjs format-check",
     "format": "node scripts/tasks.mjs format",
