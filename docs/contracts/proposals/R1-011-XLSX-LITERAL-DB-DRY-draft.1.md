@@ -296,11 +296,15 @@ credentials in runtime adapters, no ambient PG* routing or proxy configuration.
    Independent process-local timers are derived from that DB deadline,
    not renewed per process or stream. Monitor, snapshots, roles, DB
    arguments and observed clocks are checked under locks and again after
-   lock waits and every relevant insert. Runtime SQL uses trusted
+   lock waits and every relevant insert. The new XLSX dry wrapper calls use
+   trusted
    autocommit, one wrapper call per transaction; enforce bounded server
    and client settings (lock timeout <=1.5 s, statement timeout <=3.5 s,
    transaction timeout <=5 s, idle-in-transaction timeout <=1 s, client
    socket/query/connect timeouts bounded by the remaining deadline).
+   The unchanged legacy private HTTP lease reader retains its existing
+   5 s statement and 7.5 s transaction limits; its complete read remains
+   inside the same absolute job deadline. Do not change the legacy reader.
    Reserve the time needed for commit and independent committed readback;
    refusal/timeout/cancel or ambiguous completion never meets the genuine
    evidence gate. A last locked clock check is not a guarantee of
