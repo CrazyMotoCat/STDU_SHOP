@@ -1764,6 +1764,9 @@ const xlsxDbTrial = (mode, name, minutes, step) =>
     '        with:',
     '          ref: ${{ github.sha }}',
     '          persist-credentials: false',
+    '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+    '        with:',
+    '          node-version-file: .node-version',
     `      - name: ${step}`,
     '        shell: bash',
     '        run: |',
@@ -1818,6 +1821,19 @@ test('both sealed XLSX DB dry jobs require distinct fresh actual execution and e
       [checker, 'echo skipped'],
       ['set -euo pipefail', 'set +e'],
       ['persist-credentials: false', 'persist-credentials: true'],
+      [
+        'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+        'actions/setup-node@main',
+      ],
+      ['node-version-file: .node-version', 'node-version: 22'],
+      [
+        lines(
+          '      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6',
+          '        with:',
+          '          node-version-file: .node-version',
+        ).trimEnd(),
+        '      - run: echo skip pinned Node',
+      ],
       ['ref: $' + '{{ github.sha }}', 'ref: main'],
       ['needs: plan', 'needs: []'],
       [

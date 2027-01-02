@@ -337,6 +337,74 @@ def _read_output(proc, stop, limit, marker=None):
                 return bytes(seen)
 
 
+HTTP_STAGES = {
+    "upload": {"setup", "guest-create", "guest-intent", "guest-content"},
+    "deny": {
+        "setup",
+        "staff-login",
+        "staff-identity",
+        "staff-detail",
+        "staff-manager",
+        "staff-transition",
+        "staff-engineer",
+        "staff-documents",
+        "staff-extract",
+        "staff-extractions",
+        "staff-download",
+        "guest-download",
+        "staff-logout",
+    },
+}
+HTTP_CAUSES = {"STATUS_MISMATCH", "ASSERTION", "TIMEOUT", "MALFORMED", "TYPE_ERROR", "ERROR"}
+HTTP_CODES = {
+    "NO_CODE",
+    "VALIDATION_ERROR",
+    "AUTH_REQUIRED",
+    "INVALID_CREDENTIALS",
+    "FORBIDDEN",
+    "PASSWORD_CHANGE_REQUIRED",
+    "CSRF_INVALID",
+    "ORIGIN_FORBIDDEN",
+    "NOT_FOUND",
+    "FILE_NOT_ACCESSIBLE",
+    "VERSION_CONFLICT",
+    "INVALID_STATE_TRANSITION",
+    "ALREADY_AUTHENTICATED",
+    "RATE_LIMITED",
+    "UNSUPPORTED_MEDIA_TYPE",
+    "FILE_TOO_LARGE",
+    "FILE_REJECTED",
+    "IDEMPOTENCY_KEY_REUSED",
+    "AUDIT_UNAVAILABLE",
+    "DEPENDENCY_UNAVAILABLE",
+    "INTERNAL_ERROR",
+}
+
+
+def http_failure(mode, out):
+    # ONLY a failed fixed HTTP helper may emit this diagnostic to stdout.
+    # The whole bounded response must consist of one recognized line; never
+    # print arbitrary output (including Docker errors or unknown API codes).
+    fallback = f"XLSX HTTP {mode} refused: no recognized diagnostic"
+    if mode not in HTTP_STAGES or type(out) is not bytes or len(out) > 160:
+        return fallback
+    match = re.fullmatch(rb"XLSX_HTTP_STAGE:([a-z-]+):([A-Z_]+):(0|[1-5][0-9]{2}):([A-Z_]+)\n", out)
+    if not match:
+        return fallback
+    stage, cause, status, code = (v.decode("ascii") for v in match.groups())
+    if stage not in HTTP_STAGES[mode] or cause not in HTTP_CAUSES or code not in HTTP_CODES:
+        return fallback
+    return f"XLSX HTTP {mode} refused: {stage}:{cause}:{status}:{code}"
+
+
+def exact_http_denial(value):
+    return (
+        type(value) is dict
+        and all(type(v) is int for v in value.values())
+        and value == {"staffDenied": 404, "guestDenied": 401, "extractionDenied": 404}
+    )
+
+
 def attest_scanner_attachment(
     scanner, network, *, container_id, network_id, project, run, require_running=False
 ):
@@ -1209,7 +1277,16 @@ class XlsxTrial(base.Trial):
             "independent owner seed readback: exact 3 originals, 20 members, 96 occurrences and unchanged bootstrap corpus"
         )
 
-    def bounded(self, args, *, data=None, limit=96 * 1024, deadline=None, compose_config=False):
+    def bounded(
+        self,
+        args,
+        *,
+        data=None,
+        limit=96 * 1024,
+        deadline=None,
+        compose_config=False,
+        http_mode=None,
+    ):
         # Evidence only. Read raw bytes before decoding; stderr is never retained.
         # A local Docker exec client can die before its process inside the owned
         # service; full trial failure still removes the exact owned container.
@@ -1218,6 +1295,23 @@ class XlsxTrial(base.Trial):
         # candidate configuration inspection. All other bounded evidence/worker
         # invocations retain the existing clean client without any extra env.
         environment = self.client
+        if http_mode is not None:
+            check(
+                http_mode in HTTP_STAGES
+                and not compose_config
+                and args
+                == [
+                    "exec",
+                    "-i",
+                    self.service("m46-api"),
+                    "node",
+                    "/app/m46-xlsx-db-http.mjs",
+                    http_mode,
+                ]
+                and type(data) is bytes
+                and limit == 8192,
+                "unexpected bounded HTTP invocation",
+            )
         if compose_config:
             check(
                 args == self.compose[1:] + ["config", "--format", "json"]
@@ -1247,7 +1341,10 @@ class XlsxTrial(base.Trial):
             ) as proc:
                 try:
                     out = _read_output(proc, stop, limit)
-                    check(proc.wait(timeout=_remaining(stop)) == 0, "bounded operation refused")
+                    code = proc.wait(timeout=_remaining(stop))
+                    if code != 0 and http_mode is not None:
+                        raise Error(http_failure(http_mode, out))
+                    check(code == 0, "bounded operation refused")
                     return out.decode("utf-8").strip()
                 finally:
                     if proc.poll() is None:
@@ -1288,6 +1385,7 @@ class XlsxTrial(base.Trial):
             data=canonical(body),
             limit=8192,
             deadline=time.monotonic() + 75,
+            http_mode=mode,
         )
 
     def upload(self, fixture):
@@ -1793,8 +1891,7 @@ class XlsxTrial(base.Trial):
                 self.http("deny", {k: identity[k] for k in ("documentId", "inquiryId")}), 8192
             )
             check(
-                set(denial) == {"staffDenied", "guestDenied", "extractionDenied"}
-                and all(type(v) is int and v in (401, 403, 404) for v in denial.values()),
+                exact_http_denial(denial),
                 "actual staff/guest download or processing denial missing",
             )
             readback.update(no_positive=self.no_positive(), staff_denied=True, guest_denied=True)

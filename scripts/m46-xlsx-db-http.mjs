@@ -24,9 +24,43 @@ const cases = {
 };
 const mime =
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
-let stage = 'setup';
+// Closed diagnostic vocabulary. Never print an exception, request, response body,
+// credential, URL or unrecognized server code, even when a check fails.
+const knownCodes = new Set([
+  'VALIDATION_ERROR',
+  'AUTH_REQUIRED',
+  'INVALID_CREDENTIALS',
+  'FORBIDDEN',
+  'PASSWORD_CHANGE_REQUIRED',
+  'CSRF_INVALID',
+  'ORIGIN_FORBIDDEN',
+  'NOT_FOUND',
+  'FILE_NOT_ACCESSIBLE',
+  'VERSION_CONFLICT',
+  'INVALID_STATE_TRANSITION',
+  'ALREADY_AUTHENTICATED',
+  'RATE_LIMITED',
+  'UNSUPPORTED_MEDIA_TYPE',
+  'FILE_TOO_LARGE',
+  'FILE_REJECTED',
+  'IDEMPOTENCY_KEY_REUSED',
+  'AUDIT_UNAVAILABLE',
+  'DEPENDENCY_UNAVAILABLE',
+  'INTERNAL_ERROR',
+]);
+let stage = 'setup',
+  lastStatus = 0,
+  lastCode = 'NO_CODE';
+function enter(next) {
+  stage = next;
+  lastStatus = 0;
+  lastCode = 'NO_CODE';
+}
+
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 async function request(method, path, { body, headers = {}, jar } = {}) {
+  lastStatus = 0;
+  lastCode = 'NO_CODE';
   const h = { Origin: origin, Accept: 'application/json', ...headers };
   if (jar?.size) h.Cookie = [...jar].map(([k, v]) => k + '=' + v).join('; ');
   if (body !== undefined && !Buffer.isBuffer(body))
@@ -40,6 +74,7 @@ async function request(method, path, { body, headers = {}, jar } = {}) {
       ? {}
       : { body: Buffer.isBuffer(body) ? body : JSON.stringify(body) }),
   });
+  lastStatus = r.status;
   if (jar)
     for (const cookie of r.headers.getSetCookie()) {
       const pair = cookie.split(';', 1)[0],
@@ -64,22 +99,19 @@ async function request(method, path, { body, headers = {}, jar } = {}) {
   let json = null;
   if (contentType.startsWith('application/json')) {
     json = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    if (knownCodes.has(json?.code)) lastCode = json.code;
   }
   return {
     status: r.status,
     json,
     etag: r.headers.get('etag'),
+    disposition: r.headers.get('content-disposition'),
     length,
     contentType,
   };
 }
 function ok(r, status) {
-  if (r.status !== status) {
-    const code = /^[A-Z_]{1,64}$/.test(r.json?.code) ? r.json.code : 'NO_CODE';
-    throw new Error(
-      'XLSX_HTTP_' + r.status + '_EXPECTED_' + status + '_' + code,
-    );
-  }
+  if (r.status !== status) throw new Error('HTTP_STATUS_MISMATCH');
   return r.json?.data;
 }
 async function writeStaff(jar, method, path, body, more = {}) {
@@ -98,7 +130,7 @@ async function upload(input) {
   assert.equal(bytes.length, size);
   assert.equal(digest(bytes), sha);
   assert.equal(bytes.toString('base64'), input.source_b64);
-  stage = 'guest-create';
+  enter('guest-create');
   const capability = randomBytes(32).toString('base64url');
   const inquiry = ok(
     await request('POST', '/v1/public/inquiries', {
@@ -122,7 +154,7 @@ async function upload(input) {
     201,
   );
   assert.match(inquiry.publicReference, /^inq-[a-f0-9]{24}$/);
-  stage = 'guest-intent';
+  enter('guest-intent');
   const auth = { 'X-Inquiry-Upload-Capability': capability };
   const intent = ok(
     await request('POST', '/v1/public/inquiry-attachments/upload-intents', {
@@ -137,7 +169,7 @@ async function upload(input) {
     201,
   );
   assert.match(intent.intentId, uuid);
-  stage = 'guest-content';
+  enter('guest-content');
   const receipt = ok(
     await request(
       'PUT',
@@ -169,6 +201,28 @@ async function upload(input) {
     }),
   );
 }
+// Match the exact public-safe StaffError messages from identity/errors.ts.
+const denyMessages = {
+  FILE_NOT_ACCESSIBLE: 'The file metadata is not accessible.',
+  AUTH_REQUIRED: 'Authentication is required.',
+  NOT_FOUND: 'The requested resource was not found.',
+};
+function assertDenied(denied, status, code) {
+  ok(denied, status);
+  // The closed JSON error shape is not a private source stream or byte body.
+  assert.ok(denied.contentType.startsWith('application/json'));
+  assert.ok(denied.length <= 2048);
+  assert.equal(denied.disposition, null);
+  assert.equal(denied.json?.code, code);
+  assert.deepEqual(Object.keys(denied.json).sort(), [
+    'code',
+    'message',
+    'requestId',
+  ]);
+  assert.equal(denied.json.message, denyMessages[code]);
+  assert.match(denied.json.requestId, uuid);
+  assert.equal(denied.json?.data, undefined);
+}
 async function deny(input) {
   assert.deepEqual(Object.keys(input).sort(), ['documentId', 'inquiryId']);
   for (const value of Object.values(input)) assert.match(value, uuid);
@@ -177,7 +231,7 @@ async function deny(input) {
   const extraction = '/v1/staff/specifications/inquiries/' + inquiryId;
   const download = staff + '/documents/' + documentId + '/download';
   const jar = new Map();
-  stage = 'staff-login';
+  enter('staff-login');
   const password = process.env.M46_ENGINEER_PASSWORD;
   assert.match(password ?? '', /^[A-Za-z0-9_-]{40,64}$/);
   ok(
@@ -187,11 +241,14 @@ async function deny(input) {
     }),
     200,
   );
+  enter('staff-identity');
   const me = ok(await request('GET', '/v1/staff/auth/me', { jar }), 200);
   assert.equal(me.id, '46000000-0000-4000-8000-000000000022');
-  let version = (await request('GET', staff, { jar })).etag;
+  enter('staff-detail');
+  const detail = await request('GET', staff, { jar });
+  ok(detail, 200);
+  let version = detail.etag;
   assert.match(version, /^"[0-9]+"$/);
-  stage = 'staff-assignment';
   for (const [method, suffix, body] of [
     ['PATCH', 'manager', { staffUserId: me.id }],
     [
@@ -201,6 +258,7 @@ async function deny(input) {
     ],
     ['PATCH', 'engineer', { staffUserId: me.id }],
   ]) {
+    enter('staff-' + suffix);
     const r = await writeStaff(jar, method, staff + '/' + suffix, body, {
       'Idempotency-Key': randomUUID(),
       'If-Match': version,
@@ -210,12 +268,13 @@ async function deny(input) {
     assert.notEqual(r.etag, version);
     version = r.etag;
   }
-  stage = 'negative-admission';
+  enter('staff-documents');
   const docs = ok(await request('GET', staff + '/documents', { jar }), 200);
   const doc = docs.find((x) => x.id === documentId);
   assert.ok(doc);
   assert.equal(doc.securityState, 'SCAN_ERROR');
   assert.equal(doc.detectedMimeType, mime);
+  enter('staff-extract');
   const blocked = await writeStaff(
     jar,
     'POST',
@@ -223,8 +282,8 @@ async function deny(input) {
     {},
     { 'Idempotency-Key': randomUUID(), 'If-Match': version },
   );
-  ok(blocked, 404);
-  assert.equal(blocked.json.code, 'NOT_FOUND');
+  assertDenied(blocked, 404, 'NOT_FOUND');
+  enter('staff-extractions');
   assert.deepEqual(
     ok(
       await request('GET', extraction + '/extractions?limit=20', { jar }),
@@ -232,19 +291,15 @@ async function deny(input) {
     ),
     [],
   );
+  enter('staff-download');
   const staffDenied = await request('GET', download, { jar });
+  // The actual assigned engineer reaches downloadDocument, which refuses
+  // release with FILE_NOT_ACCESSIBLE (404), while a guest is unauthenticated.
+  assertDenied(staffDenied, 404, 'FILE_NOT_ACCESSIBLE');
+  enter('guest-download');
   const guestDenied = await request('GET', download);
-  for (const denied of [staffDenied, guestDenied]) {
-    assert.ok([401, 403, 404].includes(denied.status));
-    // The closed JSON error shape is not a private source stream or byte body.
-    assert.ok(denied.contentType.startsWith('application/json'));
-    assert.ok(denied.length <= 2048);
-    assert.ok(
-      ['AUTH_REQUIRED', 'FORBIDDEN', 'NOT_FOUND'].includes(denied.json?.code),
-    );
-    assert.notEqual(denied.json?.data, 'COMPLETE');
-    assert.equal(denied.json?.data, undefined);
-  }
+  assertDenied(guestDenied, 401, 'AUTH_REQUIRED');
+  enter('staff-logout');
   ok(await writeStaff(jar, 'POST', '/v1/staff/auth/logout'), 200);
   console.log(
     JSON.stringify({
@@ -279,9 +334,22 @@ try {
   else if (process.argv[2] === 'deny') await deny(input);
   else throw new Error('INVALID_MODE');
 } catch (e) {
-  const code = /^XLSX_HTTP_[A-Z0-9_]+$/.test(e?.message ?? '')
-    ? e.message
-    : (e?.name ?? 'ERROR');
-  console.error('XLSX_HTTP_STAGE:' + stage + ':' + code);
+  const cause =
+    e?.message === 'HTTP_STATUS_MISMATCH'
+      ? 'STATUS_MISMATCH'
+      : e?.code === 'ERR_ASSERTION'
+        ? 'ASSERTION'
+        : e?.name === 'TimeoutError' || e?.name === 'AbortError'
+          ? 'TIMEOUT'
+          : e?.name === 'SyntaxError'
+            ? 'MALFORMED'
+            : e?.name === 'TypeError'
+              ? 'TYPE_ERROR'
+              : 'ERROR';
+  const status =
+    Number.isInteger(lastStatus) && lastStatus >= 100 && lastStatus <= 599
+      ? lastStatus
+      : 0;
+  console.log(`XLSX_HTTP_STAGE:${stage}:${cause}:${status}:${lastCode}`);
   process.exitCode = 1;
 }

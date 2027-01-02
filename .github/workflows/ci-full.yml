@@ -243,6 +243,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
       - name: Require real sealed source, mapped literal observations and committed negative DB closure
         shell: bash
         run: |
@@ -264,6 +267,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
       - name: Require distinct fresh PostgreSQL controlled negative contract and verified cleanup
         shell: bash
         run: |
