@@ -555,6 +555,15 @@ const nativeM1OperatorProof = lines(
   'node apps/api/scripts/verify-operator-target.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/m1-operator.log"',
   'node scripts/ci/m1-operator-native-receipt.mjs "$work/m1-operator.log" "$GITHUB_SHA" "$(git rev-parse \'HEAD^{tree}\')"',
 );
+const rc09NativeCommands = [
+  'node --test scripts/rc09/guards.test.mjs',
+  'node scripts/rc09/rehearse.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/rc09-recovery.json"',
+  'node scripts/rc09/receipt.mjs "$work/rc09-recovery.json" "$GITHUB_SHA" "$(git rev-parse \'HEAD^{tree}\')"',
+];
+const rc09NativeProof = lines(
+  '# M6 only: reuse the pinned binaries, never a DB/volume/key or backup artifact.',
+  ...rc09NativeCommands,
+);
 function assertNativeM1OperatorCoverage(source) {
   assert.equal(
     section(
@@ -562,12 +571,13 @@ function assertNativeM1OperatorCoverage(source) {
       'pnpm install --frozen-lockfile\n',
       'pnpm --filter @stdu/api db:generate',
     ),
-    nativeM1OperatorProof.trimEnd(),
+    (nativeM1OperatorProof + rc09NativeProof).trimEnd(),
   );
   for (const command of [
     'node --test apps/api/scripts/operator-database.node.mjs',
     'node apps/api/scripts/verify-operator-target.mjs',
     'node scripts/ci/m1-operator-native-receipt.mjs',
+    ...rc09NativeCommands,
     'python3 -B scripts/ci/r1-018-native-receipt.py',
   ])
     assert.equal(source.split(command).length, 2);
@@ -603,6 +613,47 @@ test('Pinned native runner requires independent M1 DB negative evidence and exis
   ])
     assert.throws(() =>
       assertNativeM1OperatorCoverage(replaceOnce(script, before, after)),
+    );
+});
+test('Mandatory native RC-09 guards, genuine PG execution and exact commit/tree receipt cannot be silently removed or weakened', () => {
+  const script = read('scripts/ci/r1-018-native-hosted.sh');
+  assertNativeM1OperatorCoverage(script);
+  for (const command of rc09NativeCommands) {
+    for (const replacement of [
+      '',
+      '# ' + command,
+      command + ' || true',
+      command + '\n' + command,
+    ]) {
+      assert.throws(() =>
+        assertNativeM1OperatorCoverage(
+          replaceOnce(script, command, replacement),
+        ),
+      );
+    }
+  }
+  for (const [command, replacement] of [
+    [rc09NativeProof, ''],
+    [
+      nativeM1OperatorProof + rc09NativeProof,
+      rc09NativeProof + nativeM1OperatorProof,
+    ],
+    [
+      rc09NativeCommands[1],
+      rc09NativeCommands[1].replace('| tee', '|| true | tee'),
+    ],
+    [
+      rc09NativeCommands[1],
+      rc09NativeCommands[1].replace('$GITHUB_SHA', 'main'),
+    ],
+    [
+      rc09NativeCommands[2],
+      rc09NativeCommands[2].replace('HEAD^{tree}', 'main^{tree}'),
+    ],
+    [rc09NativeCommands[2], 'echo RC09_SYNTHETIC_RESTORE_CONFIRMED'],
+  ])
+    assert.throws(() =>
+      assertNativeM1OperatorCoverage(replaceOnce(script, command, replacement)),
     );
 });
 const m46Needs = lines(
