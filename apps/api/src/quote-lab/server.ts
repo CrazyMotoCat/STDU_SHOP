@@ -33,6 +33,17 @@ import {
 } from './domain.js';
 import { createLabFixture } from './fixture.js';
 import {
+  claimNotification,
+  completeNotification,
+  enqueueIssuedNotifications,
+  notificationViews,
+} from './notification-outbox.js';
+import {
+  LabNotificationReceiver,
+  LabNotificationReceiverError,
+  notificationPayloadDigest,
+} from './notification-receiver.js';
+import {
   approveSelectedDraft,
   issueSelectedAccess,
   procurementStaffView,
@@ -173,6 +184,7 @@ type Options = {
   engineerKey: string;
   managerKey: string;
   clock?: () => Date;
+  mockNotificationReceiver?: LabNotificationReceiver;
 };
 class Runtime {
   readonly fixture: LabFixture = createLabFixture();
@@ -180,6 +192,7 @@ class Runtime {
   readonly keyHashes: Record<LabRole, string>;
   readonly clock: () => Date;
   pdfJobs = 0;
+  readonly mockNotificationReceiver?: LabNotificationReceiver;
   constructor(options: Options) {
     if (
       !KEY_PATTERN.test(options.engineerKey) ||
@@ -192,6 +205,13 @@ class Runtime {
       MANAGER: hash(options.managerKey),
     };
     this.clock = options.clock ?? (() => new Date());
+    if (
+      options.mockNotificationReceiver !== undefined &&
+      !(options.mockNotificationReceiver instanceof LabNotificationReceiver)
+    )
+      throw new Error('LAB_RECEIVER_INVALID');
+    if (options.mockNotificationReceiver)
+      this.mockNotificationReceiver = options.mockNotificationReceiver;
     this.store = new QuoteLabStore(options.dbPath, createEmptyState);
   }
   now(): string {
@@ -443,11 +463,74 @@ class QuoteLabController {
         this.runtime.now(),
       );
       this.runtime.store.putPdfOnce(revisionId, content);
+      enqueueIssuedNotifications(state, result, actor);
       return result;
     });
     res
       .status(201)
       .json({ accessId: access.id, token, path: '/quote/' + token });
+  }
+  @Get('api/staff/notifications')
+  notifications(@Req() req: Request, @Res() res: Response) {
+    const actor = this.runtime.actor(req, 'MANAGER');
+    res.json({
+      events: notificationViews(
+        this.runtime.store.read(),
+        actor,
+        this.runtime.now(),
+      ),
+    });
+  }
+  @Post('api/staff/notifications/:id/attempt')
+  attemptNotification(
+    @Req() req: Request,
+    @Param('id') rawId: string,
+    @Body() body: unknown,
+    @Res() res: Response,
+  ) {
+    const actor = this.runtime.actor(req, 'MANAGER'),
+      eventId = id(rawId);
+    object(body, []);
+    const receiver = this.runtime.mockNotificationReceiver;
+    if (!receiver) fail(503, 'NOTIFICATION_RECEIVER_DISABLED');
+    const claim = this.runtime.store.change((state) =>
+      claimNotification(state, eventId, actor, this.runtime.now()),
+    );
+    if (claim.kind === 'DELIVERED') {
+      res.status(200).json(claim.view);
+      return;
+    }
+    if (claim.kind === 'EXHAUSTED') fail(409, 'CONFLICT');
+    // No receiver call is ever part of an issuance transaction. First persist
+    // the lease, then commit independently to the explicitly injected local mock.
+    let result: Parameters<typeof completeNotification>[5];
+    try {
+      const ack = receiver.receive(claim.event);
+      result =
+        ack.eventId === eventId &&
+        ack.payloadDigest === notificationPayloadDigest(claim.event)
+          ? { outcome: 'ACCEPTED', ack }
+          : { outcome: 'ACK_UNKNOWN' };
+    } catch (error) {
+      result =
+        error instanceof LabNotificationReceiverError &&
+        error.code === 'UNAVAILABLE'
+          ? { outcome: 'UNAVAILABLE' }
+          : { outcome: 'ACK_UNKNOWN' };
+    }
+    const delivered = this.runtime.store.change((state) =>
+      completeNotification(
+        state,
+        eventId,
+        claim.attemptNumber,
+        actor,
+        this.runtime.now(),
+        result,
+      ),
+    );
+    if (result.outcome === 'UNAVAILABLE') fail(503, 'NOTIFICATION_UNAVAILABLE');
+    if (result.outcome === 'ACK_UNKNOWN') fail(503, 'NOTIFICATION_ACK_UNKNOWN');
+    res.status(200).json(delivered);
   }
   @Post('api/staff/revisions/:id/replace')
   replace(

@@ -1,4 +1,5 @@
 import type { LabProcurementSelection } from './procurement.js';
+import type { LabNotificationEvent } from './notification-receiver.js';
 
 /** Isolated, synthetic-only contract. Never imported by the production application. */
 export type LabRole = 'ENGINEER' | 'MANAGER';
@@ -154,8 +155,39 @@ export type LabAudit = {
   actorId: string;
   at: string;
 };
+export type LabNotificationOutcome =
+  'IN_FLIGHT' | 'UNAVAILABLE' | 'ACK_UNKNOWN' | 'ACCEPTED' | 'LEASE_EXPIRED';
+export type LabNotificationAttempt = {
+  number: number;
+  startedAt: string;
+  leaseExpiresAt: string;
+  actorId: string;
+  finishedAt: string | null;
+  outcome: LabNotificationOutcome;
+  ackDigest: string | null;
+};
+export type LabNotificationRow = {
+  event: LabNotificationEvent;
+  attempts: LabNotificationAttempt[];
+};
+export type LabNotificationOutbox = {
+  /** Exact prefix of accesses that predated the outbox. Never backfill those. */
+  legacyIssuedRevisionIds: string[];
+  events: LabNotificationRow[];
+};
+export type LabNotificationView = LabNotificationRow & {
+  status:
+    | 'PENDING'
+    | 'IN_FLIGHT'
+    | 'RETRY_WAIT'
+    | 'READY'
+    | 'DELIVERED'
+    | 'EXHAUSTED';
+  nextAttemptAt: string | null;
+};
 export type LabState = {
-  schemaVersion: 1 | 2;
+  schemaVersion: 1 | 2 | 3;
+  notificationOutbox?: LabNotificationOutbox;
   // The envelope becomes v2 only on first persisted choice. Historical revision bytes stay unchanged.
   procurementSelections?: LabProcurementRow[];
   technicalApproval: {
