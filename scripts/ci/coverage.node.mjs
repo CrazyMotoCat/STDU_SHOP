@@ -627,6 +627,7 @@ const m46Needs = lines(
   '        m46-pdf-technical-controlled,',
   '        m46-pdf-restore,',
   '        m46-xlsx-dry,',
+  '        m46-xlsx-literal,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -782,6 +783,10 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}',
   '        run: test "$M46_XLSX_DRY_RESULT" = success',
+  '      - name: Require actual mapped XLSX literal detection without admission',
+  '        env:',
+  '          M46_XLSX_LITERAL_RESULT: ${{ needs.m46-xlsx-literal.result }}',
+  '        run: test "$M46_XLSX_LITERAL_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -1575,7 +1580,7 @@ const xlsxDryTrial = lines(
 
 function assertXlsxDryCoverage(source) {
   assert.equal(
-    section(source, '\n  m46-xlsx-dry:\n', '\n  m46-pdf-restore:'),
+    section(source, '\n  m46-xlsx-dry:\n', '\n  m46-xlsx-literal:'),
     xlsxDryTrial,
   );
   assertPdfRestoreCoverage(source);
@@ -1620,6 +1625,99 @@ test('standalone XLSX dry evidence is mandatory and cannot replace any prior exa
   ]) {
     assert.throws(() =>
       assertXlsxDryCoverage(
+        replaceOnce(
+          full,
+          fullMergeGate,
+          replaceOnce(fullMergeGate, before, after),
+        ),
+      ),
+    );
+  }
+  for (const state of [
+    'success',
+    'failure',
+    'cancelled',
+    'skipped',
+    'neutral',
+    '',
+    undefined,
+  ]) {
+    const env = state === undefined ? {} : { [variable]: state };
+    const result = spawnSync('sh', ['-ec', gate], { env, encoding: 'utf8' });
+    assert.equal(result.error, undefined);
+    assert.equal(result.status, state === 'success' ? 0 : 1);
+  }
+});
+
+const xlsxLiteralTrial = lines(
+  '    name: M4.6 sealed XLSX literal observations (no admission)',
+  '    needs: plan',
+  "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 60',
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - name: Require networkless controls and genuine mapped literal detection',
+  '        shell: bash',
+  '        run: |',
+  '          set -euo pipefail',
+  '          python3 -I -B scripts/ci/test_m46_xlsx_literal_ledger.py',
+  '          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-literal-XXXXXXXX")"',
+  '          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/literal_run.py',
+  '          python3 -I -B scripts/m46-xlsx-literal-ledger-check.py "$task_temp" "$GITHUB_SHA"',
+).trimEnd();
+
+function assertXlsxLiteralCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-xlsx-literal:\n', '\n  m46-pdf-restore:'),
+    xlsxLiteralTrial,
+  );
+  assertXlsxDryCoverage(source);
+}
+
+test('sealed XLSX literal mapped detection is mandatory in addition to the prior dry gap', () => {
+  assertXlsxLiteralCoverage(full);
+  const runner =
+    'RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/literal_run.py';
+  const check =
+    'python3 -I -B scripts/m46-xlsx-literal-ledger-check.py "$task_temp" "$GITHUB_SHA"';
+  for (const [before, after] of [
+    ['python3 -I -B scripts/ci/test_m46_xlsx_literal_ledger.py', 'true'],
+    [runner, 'echo skipped'],
+    [runner, runner + ' || true'],
+    [check, 'echo skipped'],
+    [check, check.replace('"$GITHUB_SHA"', 'main')],
+    [check, check + ' || true'],
+    ['set -euo pipefail', 'set +e'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['needs: plan', 'needs: []'],
+    ['timeout-minutes: 60', 'timeout-minutes: 60\n    continue-on-error: true'],
+  ]) {
+    assert.throws(() =>
+      assertXlsxLiteralCoverage(
+        replaceOnce(
+          full,
+          xlsxLiteralTrial,
+          replaceOnce(xlsxLiteralTrial, before, after),
+        ),
+      ),
+    );
+  }
+  const variable = 'M46_XLSX_LITERAL_RESULT';
+  const binding = variable + ': $' + '{{ needs.m46-xlsx-literal.result }}';
+  const gate = `test "$${variable}" = success`;
+  for (const [before, after] of [
+    [m46Needs, m46Needs.replace('        m46-xlsx-literal,\n', '')],
+    [binding, variable + ': success'],
+    ['run: ' + gate, 'run: true'],
+    ['run: ' + gate, 'if: false\n        run: ' + gate],
+  ]) {
+    assert.throws(() =>
+      assertXlsxLiteralCoverage(
         replaceOnce(
           full,
           fullMergeGate,
