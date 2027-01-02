@@ -7,11 +7,12 @@ import io
 import json
 import importlib.util
 import os
+import sys
 import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 spec = importlib.util.spec_from_file_location("m1_ordinary", Path(__file__).with_name("m1-ordinary-lifecycle.py"))
 m = importlib.util.module_from_spec(spec)
@@ -425,6 +426,175 @@ class OwnershipTests(unittest.TestCase):
             m.sanitize_identity("image", raw, name, PROJECT, LABELS, STAMP)
 
 
+def doctor_fixture(stage):
+    services = ("postgres", "redis", "api", "web", "ingestion")
+    if stage == "infra-ready":
+        status, code = "INCOMPLETE", 1
+        states = [("running", "healthy", "HEALTHY")] * 2 + [("absent", "none", "INCOMPLETE")] * 3
+    elif stage == "compose-ready":
+        status, code = "HEALTHY", 0
+        states = [("running", "healthy", "HEALTHY")] * 5
+    else:
+        status, code = "DEGRADED", 1
+        states = [("exited", health, "DEGRADED") for health in ("none", "healthy", "unhealthy", "starting", "healthy")]
+    return {"stage": stage, "exit_code": code, "report": {"status": status, "services": [
+        {"service": service, "state": state, "health": health, "status": verdict}
+        for service, (state, health, verdict) in zip(services, states)
+    ]}}
+
+
+class DoctorEvidenceTests(unittest.TestCase):
+    def test_strict_stage_exit_health_and_identity_matrix(self):
+        for stage in ("infra-ready", "compose-ready", "project-stopped"):
+            expected = doctor_fixture(stage)
+            valid = expected["report"]
+            code = expected["exit_code"]
+            stdout = json.dumps(valid, separators=(",", ":")) + "\n"
+            with self.subTest(stage=stage):
+                self.assertEqual(m.doctor_receipt(stage, code, stdout, ""), expected)
+                for bad_code, bad_out, bad_err in (
+                    (2, stdout, ""), (True, stdout, ""), (0 if code else 1, stdout, ""),
+                    (code, stdout, "SYNTHETIC_SECRET"), (code, stdout, " "),
+                    (code, stdout + "\n[ELIFECYCLE]", ""), (code, stdout[:-1], ""),
+                    (code, " " + stdout, ""), (code, stdout[:-1] + " \n", ""),
+                    (code, stdout + "\n", ""), (code, stdout + " " * 4097, ""),
+                    (code, "", ""), (code, "{" + "x" * 4097, ""),
+                    (code, "SYNTHETIC_SECRET", ""),
+                    (code, '{"status":"HEALTHY",' + stdout[1:], ""),
+                    (code, stdout.replace('"service":"postgres"', '"service":"postgres","service":"postgres"'), ""),
+                ):
+                    with self.assertRaises(m.Error) as caught:
+                        m.doctor_receipt(stage, bad_code, bad_out, bad_err)
+                    self.assertNotIn("SYNTHETIC_SECRET", str(caught.exception))
+                for mutate in (
+                    lambda d: d.update(status="UNKNOWN"),
+                    lambda d: d.update(unexpected="SYNTHETIC_SECRET"),
+                    lambda d: d.update(services=[]),
+                    lambda d: d["services"].append(copy.deepcopy(d["services"][0])),
+                    lambda d: d["services"].reverse(),
+                    lambda d: d["services"][0].update(service="redis"),
+                    lambda d: d["services"][0].update(state="unknown"),
+                    lambda d: d["services"][0].update(status="UNKNOWN"),
+                    lambda d: d["services"][0].update(health="SYNTHETIC_SECRET"),
+                    lambda d: d["services"][0].update(extra="SYNTHETIC_SECRET"),
+                ):
+                    changed = copy.deepcopy(valid)
+                    mutate(changed)
+                    with self.assertRaises(m.Error) as caught:
+                        m.doctor_receipt(stage, code, json.dumps(changed) + "\n", "")
+                    self.assertNotIn("SYNTHETIC_SECRET", str(caught.exception))
+
+    def test_real_bounded_child_exact_byte_boundary_and_expected_exit_codes(self):
+        for stage in ("infra-ready", "compose-ready", "project-stopped"):
+            expected = doctor_fixture(stage)
+            output = json.dumps(expected["report"], separators=(",", ":")) + "\n"
+            padded = "{" + " " * (m.DOCTOR_OUTPUT_LIMIT - len(output.encode("utf-8"))) + output[1:]
+            self.assertEqual(len(padded.encode("utf-8")), m.DOCTOR_OUTPUT_LIMIT)
+            with self.subTest(stage=stage):
+                self.assertEqual(m.run_doctor_command([sys.executable, "-c", "import sys; sys.stdout.write(sys.argv[1]); sys.exit(int(sys.argv[2]))", padded, str(expected["exit_code"])], os.environ.copy(), 5, stage), expected)
+
+    def test_real_bounded_pipe_rejects_overflow_padding_stderr_and_malformed_bytes(self):
+        expected = doctor_fixture("compose-ready")
+        valid = json.dumps(expected["report"], separators=(",", ":")).encode() + b"\n"
+        for name, stdout, stderr, message in (
+            ("too-large", b"x" * (m.DOCTOR_OUTPUT_LIMIT + 1), b"", "stdout byte limit"),
+            ("whitespace-overflow", valid + b" " * m.DOCTOR_OUTPUT_LIMIT, b"", "stdout byte limit"),
+            ("whitespace-padding", b" " + valid, b"", "unpadded JSON"),
+            ("stderr-space", valid, b" ", "emitted stderr"),
+            ("stderr-secret", valid, b"SYNTHETIC_SECRET", "emitted stderr"),
+            ("invalid-utf8", b"\xff", b"", "observation unavailable"),
+            ("second-line", valid + b"{}\n", b"", "unpadded JSON"),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as work:
+                pidfile = Path(work) / "child"
+                code = "import os, pathlib, sys; pathlib.Path(sys.argv[1]).write_text(str(os.getpid())); sys.stdout.buffer.write(bytes.fromhex(sys.argv[2])); sys.stdout.flush(); sys.stderr.buffer.write(bytes.fromhex(sys.argv[3])); sys.stderr.flush()"
+                with self.assertRaisesRegex(m.Error, message) as caught:
+                    m.run_doctor_command([sys.executable, "-c", code, str(pidfile), stdout.hex(), stderr.hex()], os.environ.copy(), 5, "compose-ready")
+                self.assertNotIn("SYNTHETIC_SECRET", str(caught.exception))
+                self.assertTrue(pidfile.is_file())
+                with self.assertRaises(ProcessLookupError):
+                    os.kill(int(pidfile.read_text()), 0)
+
+    def test_real_hung_process_group_stops_at_absolute_deadline_and_reaps_leader(self):
+        # Finite, synthetic children; no Docker, no network or other service.
+        # The descendant inherits pipes and would otherwise keep them open.
+        with tempfile.TemporaryDirectory() as work:
+            pidfile = Path(work) / "children"
+            code = """
+import os, pathlib, signal, subprocess, sys, time
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(8)"])
+pathlib.Path(sys.argv[1]).write_text(f"{os.getpid()} {child.pid}")
+time.sleep(8)
+"""
+            started = time.monotonic()
+            with self.assertRaisesRegex(m.Error, "observation deadline"):
+                m.run_doctor_command([sys.executable, "-c", code, str(pidfile)], os.environ.copy(), 1.5, "compose-ready")
+            self.assertLess(time.monotonic() - started, 5)
+            self.assertTrue(pidfile.is_file())
+            leader, descendant = map(int, pidfile.read_text().split())
+            with self.assertRaises(ProcessLookupError):
+                os.kill(leader, 0)
+            stat = Path(f"/proc/{descendant}/stat")
+            # An orphan can transiently be a zombie until the host adopts it;
+            # it must no longer be executing or retaining either pipe.
+            until = time.monotonic() + 1
+            while time.monotonic() < until:
+                try:
+                    state = stat.read_text().rsplit(")", 1)[1].split()[0]
+                except FileNotFoundError:
+                    break
+                if state == "Z":
+                    break
+                time.sleep(0.01)
+            else:
+                self.fail("doctor-owned descendant survived the deadline")
+
+    def test_actual_diagnostic_command_plan_is_read_only_scoped_and_ledgered_in_order(self):
+        t = m.Trial.__new__(m.Trial)
+        t.env = {"STDU_COMPOSE_PROJECT": PROJECT}
+        t.ledger = {}
+        t.assert_target = Mock()
+        t.allowance = Mock(return_value=20)
+        t.save = Mock()
+        stages = ("infra-ready", "compose-ready", "project-stopped")
+        receipts = [doctor_fixture(stage) for stage in stages]
+        with patch.object(m, "run_doctor_command", side_effect=receipts) as command, contextlib.redirect_stdout(io.StringIO()) as output:
+            for stage in stages:
+                t.doctor(stage)
+            self.assertEqual(t.ledger["compose_doctor"], receipts)
+            m.verify_doctor_receipts(receipts)
+            self.assertEqual(t.assert_target.call_count, 6)
+            self.assertEqual(t.allowance.call_args_list, [unittest.mock.call(m.DOCTOR_TIMEOUT)] * 3)
+            self.assertEqual(command.call_args_list, [unittest.mock.call(["pnpm", "--silent", "run", "compose:doctor"], t.env, 20, stage) for stage in stages])
+            self.assertEqual(t.save.call_count, 3)
+            self.assertEqual([json.loads(line.split(":", 1)[1]) for line in output.getvalue().splitlines()], receipts)
+            with self.assertRaises(m.Error):
+                t.doctor("project-stopped")
+            self.assertEqual(command.call_count, 3)
+
+    def test_failed_phase_or_replaced_daemon_never_records_diagnostic(self):
+        for cause in ("code", "daemon", "timeout"):
+            t = m.Trial.__new__(m.Trial)
+            t.env = {"STDU_COMPOSE_PROJECT": PROJECT}
+            t.ledger = {}
+            t.assert_target = Mock(side_effect=[None, m.Error("daemon changed")] if cause == "daemon" else None)
+            t.allowance = Mock(return_value=20)
+            t.save = Mock()
+            result = doctor_fixture("infra-ready")
+            if cause == "code":
+                result["exit_code"] = 2
+            with patch.object(m, "run_doctor_command", return_value=result, side_effect=m.Error("bounded timeout") if cause == "timeout" else None) as command, contextlib.redirect_stdout(io.StringIO()) as output:
+                with self.assertRaises(m.Error):
+                    t.doctor("compose-ready")  # cannot skip the first phase
+                command.assert_not_called()
+                with self.assertRaises(m.Error):
+                    t.doctor("infra-ready")
+                self.assertEqual(t.ledger["compose_doctor"], [])
+                t.save.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+
+
 class EvidenceTests(unittest.TestCase):
     def test_exact_outage_readiness_and_no_extra_field(self):
         live = [(200, {"status": "ok"})] * 3
@@ -591,6 +761,7 @@ class EvidenceTests(unittest.TestCase):
         make("network", project + "_backend", phase=0)
         ledger = {"run": run, "project": project, "trial": n, "task": m.TASK, "source_commit": "f" * 40, "docker": {"context": "default", "endpoint": "unix:///var/run/docker.sock", "daemon_id": "same"}, "authorization": m.AUTHORIZATION, "observations": m.STAGES, "result": "PASS_REAL_ORDINARY_LIFECYCLE", "cleanup": "CONFIRMED", "uncertain": False, "residual": [], "evidence_saved_before_cleanup": True, "foreign_resources_untouched": True, "ports_released": list(m.PORTS), "checkout_restore": "CONFIRMED", "foreign_before": {}, "foreign_after": {}, "intents": intents, "resources": resources, "shared_images": shared}
         fact = {"tables": 90, "rows": 100, "row_manifest_sha": "d" * 64, "schema": {"objects": 1001, "foreign_keys": 67, "sha": "e" * 64}, "witness": run, "related_witness_count": 2}
+        ledger["compose_doctor"] = [doctor_fixture(stage) for stage in ("infra-ready", "compose-ready", "project-stopped")]
         ledger["logical_backup"] = {"profile": "SYNTHETIC_DB_ONLY_NO_OWNER_ACL_NOT_PAIRED", "source_container_id": next(r["id"] for r in resources if r.get("service") == "postgres" and r["cleanup"] == "ABSENT"), "source_system_id": f"123456789012345{n}", "target_system_id": f"987654321098765{n}", "source_data_directory": "/var/lib/postgresql/18/docker", "target_data_directory": "/tmp/stdu-m1-" + run + "/data", "target_socket_directory": "/tmp/stdu-m1-" + run + "/socket", "target_port": 25432, "capture_ms": 125, "restore_ms": 256, "archive_bytes": 10000, "archive_sha": "c" * 64, "source_before": fact, "source_after": copy.deepcopy(fact), "target_after": copy.deepcopy(fact), "target_shutdown": "CONFIRMED", "source_clients_quiescent": True, "target_fk_rejects_orphan": True, "target_postmaster_pid": "123", "source_postmaster_pid": "321", "source_locale": {"provider": "c"}, "target_locale": {"provider": "c"}, "timing_scope": "MONOTONIC_WALL_MS_INCLUDING_DOCKER_EXEC_EXCLUDING_SETUP_AND_VERIFICATION"}
         ledger["operator_target"] = {"actual_commands_refused": ["role", "deploy"], "same_cluster_other_db": True, "both_snapshots_unchanged": True, "no_secret_output": True, "approved_role": True, "approved_deploy": True, "repeat_noop": True, "stale_receipt_stop_refused": True, "resources_unchanged": True, "original_receipt_restored": True}
         path = directory / run
@@ -608,6 +779,14 @@ class EvidenceTests(unittest.TestCase):
             m.verify_ledgers(directory, "f" * 40)
             file, original = third
             for mutate in (
+                lambda d: d.pop("compose_doctor"),
+                lambda d: d["compose_doctor"].pop(),
+                lambda d: d["compose_doctor"].reverse(),
+                lambda d: d["compose_doctor"][2].update(exit_code=0),
+                lambda d: d["compose_doctor"][1]["report"].update(status="INCOMPLETE"),
+                lambda d: d["compose_doctor"][0]["report"]["services"][2].update(state="running"),
+                lambda d: d["compose_doctor"][2]["report"]["services"][4].update(state="paused"),
+                lambda d: d["compose_doctor"][1]["report"]["services"][0].update(secret="SYNTHETIC_SECRET"),
                 lambda d: d.pop("operator_target"),
                 lambda d: d["operator_target"].update(repeat_noop=False),
                 lambda d: d["operator_target"].update(original_receipt_restored=False),
