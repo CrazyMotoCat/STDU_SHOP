@@ -80,6 +80,7 @@ export type FilterError = {
 export function buildFilters(
   rows: FilterRow[],
   definitions: FilterDefinition[] = [],
+  allowMultipleEquals = false,
 ): { filters: string[] } | { error: FilterError } {
   const filters: string[] = [];
   const seen = new Set<string>();
@@ -150,14 +151,18 @@ export function buildFilters(
       entries.push([row.operator, value]);
     }
     for (const [operator, value] of entries) {
-      const key = code + ':' + operator;
+      const prefix = code + ':' + operator;
+      const key =
+        allowMultipleEquals && operator === 'eq'
+          ? prefix + ':' + value
+          : prefix;
       if (seen.has(key))
         return fail(
           'code',
           'Это условие уже задано для того же кода. Измените или удалите повтор.',
         );
       seen.add(key);
-      const filter = key + ':' + value;
+      const filter = prefix + ':' + value;
       if (filter.length > 240)
         return fail(
           'value',

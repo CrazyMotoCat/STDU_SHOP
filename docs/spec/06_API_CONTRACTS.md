@@ -11,12 +11,17 @@
 | GET | `/v1/public/catalog/categories` | дерево публичных категорий |
 | GET | `/v1/public/catalog/products` | фильтры, поиск, пагинация, режим отображения на фронтенде |
 | GET | `/v1/public/catalog/products/{slug}` | свойства, медиа, допустимая цена или «По запросу», документы |
+| GET | `/v1/public/catalog/selection/products` | подбор опубликованных товаров по точной категории или ветке |
+| GET | `/v1/public/catalog/selection/facets` | текущий итог и счётчики вариантов |
+| GET | `/v1/public/catalog/selection/attributes` | доступные в области подбора характеристики |
 | GET | `/v1/public/content/{slug}` | шаблонные страницы и SEO |
 | POST | `/v1/public/inquiries` | анонимная заявка, rate-limit/anti-spam |
 | POST | `/v1/public/inquiries/{id}/attachments` | ограниченная загрузка после привязки к защищённому upload-intent |
 | GET | `/v1/public/quotes/{accessToken}` | минимальный клиентский DTO утверждённой версии |
 | POST | `/v1/public/quotes/{accessToken}/feedback` | `interest` или `revision_requested` только на действительном КП |
 | GET | `/v1/public/quotes/{accessToken}/pdf` | авторизованная по токену выдача именно этой редакции PDF |
+
+Семантика новых операций подбора описана в [дополнении каталога 1.2.0](../contracts/R1-004-catalog-selection-amendment.md).
 
 Маршрут с токеном может не быть лучшим вариантом логирования; на ADR выбрать безопасную схему, минимизирующую попадание секрета в аналитические логи и Referer. Без идентификатора `accessToken` нельзя получить приватные данные.
 

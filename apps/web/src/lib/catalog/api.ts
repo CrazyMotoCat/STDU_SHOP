@@ -1,3 +1,4 @@
+import type { components as selection } from '@stdu/catalog-client/selection-schema';
 import { catalogTestSiteEnabled } from './test-site-config';
 import {
   testSiteBrands,
@@ -7,6 +8,7 @@ import {
 } from './test-site';
 import type { components, operations } from '@stdu/catalog-client/schema';
 import {
+  brandContextFromQuery,
   brandDirectoryParams,
   filterDirectoryParams,
   parseBrandPage,
@@ -144,6 +146,142 @@ export function searchPublicProducts(query: PublicProductQuery) {
     params.set('pageSize', String(query.pageSize));
   if (query.sort) params.set('sort', query.sort);
   return readJson<ProductList>('/v1/public/catalog/products', params);
+}
+
+function selectionParams(query: BrandContext, brandSlug?: string) {
+  const params = brandDirectoryParams(query);
+  params.delete('pageSize');
+  params.delete('includeDescendants');
+  params.set('scope', query.includeDescendants === false ? 'exact' : 'subtree');
+  if (brandSlug) params.set('brandSlug', brandSlug);
+  return params;
+}
+
+export function searchSelectionProducts(query: PublicProductQuery) {
+  const params = selectionParams(brandContextFromQuery(query), query.brandSlug);
+  if (query.page !== undefined) params.set('page', String(query.page));
+  if (query.pageSize !== undefined)
+    params.set('pageSize', String(query.pageSize));
+  if (query.sort) params.set('sort', query.sort);
+  return readJson<ProductList>('/v1/public/catalog/selection/products', params);
+}
+
+export async function listSelectionAttributes(
+  categorySlug: string,
+  cursor?: string,
+  includeDescendants = true,
+): Promise<ApiResult<DirectoryPage<FilterDefinition>>> {
+  if (
+    !validDirectorySlug(categorySlug) ||
+    !validDirectoryCursor(cursor) ||
+    typeof includeDescendants !== 'boolean'
+  )
+    return { ok: false, kind: 'validation' };
+  const params = filterDirectoryParams(cursor);
+  params.set('categorySlug', categorySlug);
+  params.set('scope', includeDescendants ? 'subtree' : 'exact');
+  const result = await readJson<unknown>(
+    '/v1/public/catalog/selection/attributes',
+    params,
+  );
+  if (!result.ok) return result;
+  const parsed = parseFilterPage(result.data);
+  return parsed
+    ? { ok: true, data: parsed }
+    : { ok: false, kind: 'invalid-response' };
+}
+
+type SelectionResponse = selection['schemas']['CatalogSelectionFacetsResponse'];
+type Choice = { value: string; count: number };
+export type SelectionCounts = {
+  total: number;
+  brands: SelectionResponse['data']['brands'];
+  facets: Record<string, Choice[] | null>;
+};
+
+export async function countSelectionFacets(
+  context: unknown,
+  brandSlug: unknown,
+  codes: unknown,
+): Promise<SelectionCounts | null> {
+  if (
+    !validBrandContext(context) ||
+    (brandSlug !== undefined && !validDirectorySlug(brandSlug)) ||
+    !Array.isArray(codes) ||
+    codes.length > 24 ||
+    new Set(codes).size !== codes.length ||
+    !codes.every(
+      (code) => typeof code === 'string' && /^[a-z][a-z0-9_]{1,79}$/.test(code),
+    )
+  )
+    return null;
+  const params = selectionParams(context, brandSlug);
+  for (const code of codes as string[]) params.append('facet', code);
+  if (params.toString().length > 6144) return null;
+  const result = await readJson<{ data: unknown }>(
+    '/v1/public/catalog/selection/facets',
+    params,
+  );
+  const data = result.ok ? result.data.data : null;
+  const count = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  const brand = (
+    value: unknown,
+  ): value is SelectionResponse['data']['brands']['values'][number] =>
+    isRecord(value) &&
+    validDirectorySlug(value.slug) &&
+    typeof value.name === 'string' &&
+    count(value.count);
+  const choices = (value: unknown): value is Choice[] =>
+    Array.isArray(value) &&
+    value.length <= 200 &&
+    value.every(
+      (choice) =>
+        isRecord(choice) &&
+        typeof choice.value === 'string' &&
+        count(choice.count) &&
+        choice.count > 0,
+    );
+  if (
+    !isRecord(data) ||
+    !count(data.total) ||
+    !isRecord(data.brands) ||
+    (data.brands.status !== 'complete' && data.brands.status !== 'limited') ||
+    !Array.isArray(data.brands.values) ||
+    data.brands.values.length > 200 ||
+    !data.brands.values.every(brand) ||
+    (data.brands.selected !== null && !brand(data.brands.selected)) ||
+    !Array.isArray(data.facets) ||
+    data.facets.length !== codes.length
+  )
+    return null;
+  const facets: SelectionCounts['facets'] = {};
+  for (const facet of data.facets) {
+    if (
+      !isRecord(facet) ||
+      typeof facet.code !== 'string' ||
+      !codes.includes(facet.code) ||
+      Object.hasOwn(facets, facet.code) ||
+      !choices(facet.values)
+    )
+      return null;
+    if (facet.status === 'complete') facets[facet.code] = facet.values;
+    else if (
+      (facet.status === 'limit_exceeded' || facet.status === 'unsupported') &&
+      !facet.values.length
+    )
+      facets[facet.code] = null;
+    else return null;
+  }
+  return {
+    total: data.total,
+    brands: {
+      status: data.brands.status,
+      values: data.brands.values,
+      selected: data.brands.selected,
+    },
+    facets,
+  };
 }
 
 export function getPublicProduct(slug: string) {

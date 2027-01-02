@@ -66,7 +66,11 @@ export function categoryHref(slugs: string[]) {
 }
 
 // A new category has its own attribute definitions, ancestry and cursors.
-export function browseCategoryHref(slugs: string[], params: PageSearchParams) {
+export function browseCategoryHref(
+  slugs: string[],
+  params: PageSearchParams,
+  carryTechnicalFilters = false,
+) {
   const path = categoryHref(slugs);
   const query = new URLSearchParams();
   for (const key of ['q', 'brandSlug', 'view', 'sort', 'pageSize']) {
@@ -76,6 +80,11 @@ export function browseCategoryHref(slugs: string[], params: PageSearchParams) {
   // Preserve an independently selected scope, not the old technical filter's
   // forced exact-category scope. Category path/cursor/page must still reset.
   const include = firstValue(params, 'includeDescendants');
+  const filters = valuesFor(params, 'filter');
+  if (carryTechnicalFilters && slugs.length > 1 && filters.length) {
+    query.set('carryFilters', include === 'false' ? 'exact' : 'tree');
+    for (const filter of filters) query.append('filter', filter);
+  }
   if (
     slugs.length &&
     !valuesFor(params, 'filter').length &&

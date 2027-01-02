@@ -41,7 +41,7 @@
 
 - **Unit:** расчёт НДС по настройке юридического лица, margin-vs-markup, разнотипные единицы измерения, цена «по запросу», неизменность approved revision, несанкционированный переход состояния.
 - **Integration:** Postgres migrations, RBAC, запись/чтение версий файлов, staging import, связка CSV/XLSX/PDF extractor + audit, транзакционная запись утверждения.
-- **Contract:** `catalog / inquiry / spec / quote / public quote portal`, default deny, генерация TS клиента из OpenAPI.
+- **Contract:** `catalog / inquiry / spec / quote / public quote portal`, default deny, генерация TS клиента из OpenAPI. Публичный подбор проверяется по [дополнению 1.2.0](../contracts/R1-004-catalog-selection-amendment.md) с отдельной регрессией 1.1.0.
 - **E2E:** сценарии E2E-01…20 на фиксированных данных. Реальные закрытые сайты не используются как тестовый oracle.
 - **Security:** token entropy/hashing, safe cookies, rate limits, небезопасные CSV/HTML/PDF, ACL файлов, MIME mismatch, SSRF, поиск утечек PII/секретов в логах.
 

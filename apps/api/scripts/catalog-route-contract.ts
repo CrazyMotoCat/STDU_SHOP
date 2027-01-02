@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { GUARDS_METADATA } from '@nestjs/common/constants.js';
+import { CatalogSelectionController } from '../src/catalog/catalog-selection.controller.js';
 import { createCatalogRuntimeOpenApi } from '../src/openapi/export.js';
 import {
   STAFF_POLICY,
@@ -25,6 +26,7 @@ type OpenApiParameter = {
 };
 type Operation = {
   operationId?: string;
+  security?: unknown[];
   parameters?: OpenApiParameter[];
   requestBody?: unknown;
   responses?: Record<string, unknown>;
@@ -53,6 +55,15 @@ const repositoryRoot = resolve(
 const contract = JSON.parse(
   await readFile(
     resolve(repositoryRoot, 'docs/contracts/R1-004-catalog.openapi.json'),
+    'utf8',
+  ),
+) as Document;
+const selection = JSON.parse(
+  await readFile(
+    resolve(
+      repositoryRoot,
+      'docs/contracts/R1-004-catalog-selection.openapi.json',
+    ),
     'utf8',
   ),
 ) as Document;
@@ -117,13 +128,22 @@ function responseStatuses(operation: Operation) {
 }
 
 const expected = new Map<string, Operation>();
-for (const [path, pathItem] of Object.entries(contract.paths))
+for (const path of Object.keys(selection.paths)) {
+  if (Object.hasOwn(contract.paths, path))
+    fail(`Selection contract replaced a frozen path ${path}.`);
+}
+const allPaths = { ...contract.paths, ...selection.paths };
+for (const [path, pathItem] of Object.entries(allPaths))
   for (const [method, operation] of Object.entries(pathItem))
     if (methodNames.has(method) && operation.operationId)
       expected.set(`${method.toUpperCase()} ${path}`, operation);
 
 const actualRoutes = new Set<string>();
-for (const controller of [CatalogStaffController, CatalogPublicController]) {
+for (const controller of [
+  CatalogStaffController,
+  CatalogPublicController,
+  CatalogSelectionController,
+]) {
   const isStaff = controller === CatalogStaffController;
   const classGuards =
     (Reflect.getMetadata(GUARDS_METADATA, controller) as
@@ -188,7 +208,12 @@ for (const controller of [CatalogStaffController, CatalogPublicController]) {
       );
     }
 
-    const expectedPathItem = contract.paths[path];
+    if (
+      controller === CatalogSelectionController &&
+      JSON.stringify(actualOperation.security) !== '[]'
+    )
+      fail(`${routeKey} must explicitly allow anonymous access in OpenAPI.`);
+    const expectedPathItem = allPaths[path];
     const expectedParameters = contractParameters({
       parameters: [
         ...(expectedPathItem.parameters ?? []),
@@ -231,9 +256,9 @@ for (const controller of [CatalogStaffController, CatalogPublicController]) {
   }
 }
 
-if (actualRoutes.size !== 33 || expected.size !== 33)
+if (actualRoutes.size !== 36 || expected.size !== 36)
   fail(
-    `Expected 33 catalog routes (28 staff, 5 public); found runtime ${actualRoutes.size}, contract ${expected.size}.`,
+    `Expected 36 catalog routes (28 staff, 8 public); found runtime ${actualRoutes.size}, contract ${expected.size}.`,
   );
 if ([...expected.keys()].some((route) => !actualRoutes.has(route)))
   fail('A frozen catalog route is missing from the Nest controllers.');
@@ -243,5 +268,5 @@ const errorCodes =
 if (!Array.isArray(errorCodes))
   fail('CatalogError has no frozen error code enum.');
 console.log(
-  'PASS live Nest catalog route inventory: 33 operations (28 staff, 5 public), guards, permissions, CSRF, audit, parameters, bodies, and response statuses match FROZEN OpenAPI.',
+  'PASS live Nest catalog route inventory: 36 operations (28 staff, 8 public), FROZEN 1.1.0 and approved selection 1.2.0.',
 );

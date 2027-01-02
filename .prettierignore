@@ -15,6 +15,7 @@ packages/staff-client/src/inquiry-schema.d.ts
 packages/staff-client/src/specification-schema.d.ts
 packages/staff-client/src/pdf-specification-schema.d.ts
 packages/catalog-client/src/schema.d.ts
+packages/catalog-client/src/selection-schema.d.ts
 packages/content-client/src/schema.d.ts
 packages/catalog-client/src/document-schema.d.ts
 **/dist/
