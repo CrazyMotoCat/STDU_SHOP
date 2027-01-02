@@ -1,3 +1,17 @@
+# STDU SHOP M4.6 | XLSX-TEXT-1-LITERAL-1 isolated component
+
+UPDATED_AT: 2027-01-02. BASE_MAIN: `dd5edf7a457533042619d0c931d35d002ce4b74b`. DELIVERY_MODE: AUTO_MERGE through exact protected PR, independent security/DB review, FAST/FULL + exact gate and post-main FULL. No direct main, production or grants.
+
+OWNER_DECISION: 2027-01-02 02:53 UTC «Утвердить изолированное испытание» for the exact [LITERAL-1 proposal](../../../docs/contracts/proposals/R1-011-XLSX-TEXT-1-LITERAL-1.md). Three sealed generated books only, local ClamAV, no external scanner, real documents, access or positive admission.
+
+CURRENT_SLICE: separate standalone literal component. Two independently bounded source models plus independent sealed-generator oracle bind all 96 ordered physical occurrences; scan original, every member and each literal in one fresh, numbered local session per book, with exact epoch, deadline and cleanup evidence. Require detection at Panel B!E20, not a bare calibration. The old whole-member negative result remains NOT_QUALIFIED. No DB/API/RBAC or production changes.
+
+LOCAL_VERIFICATION: pinned Python 3.12.16/Expat 2.9.0/zlib 1.2.13/libdeflate; 20/20 model/boundary/observer tests passed including real OS sandbox. Ledger and CI coverage tests and exact hosted evidence are tracked with the PR. No local genuine ClamAV or Docker claim.
+
+NEXT_ACTION: exact PR FULL and post-main FULL must prove genuine local scanner observations and cleanup; read the actual job ledger before claiming component success. If control is missed, retain NOT_QUALIFIED. Even a component pass does not authorize DB-bound dry or positive processing; separate gates remain. See [M4.6 matrix](../../../docs/plans/M4_6_ACCEPTANCE.md).
+
+---
+
 # STDU SHOP M4.6 | hosted XLSX-TEXT-1 dry characterization (NOT_QUALIFIED)
 
 UPDATED_AT: 2026-12-30. BASE_MAIN: `a320d159d10121cb58068231c357ce727a8c6827`, [#133](https://github.com/CrazyMotoCat/STDU_SHOP/pull/133) MERGED. Exact main tree `1dfe1c5135a3a1c7407990e3f7e643b84485eeed` equals the integrated candidate tree after independent security and QA review. Previous verified scope: independent CSV and sealed PDF paired recoveries already accepted at `f81f1508926b48a34ee1a3a35a0e0590f50cc6b6`, [#132](https://github.com/CrazyMotoCat/STDU_SHOP/pull/132), [post-main FULL 52561684260](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/52561684260) including [exact push gate 162640955136](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/52561684260/job/162640955136) SUCCESS. R1-010/011, SPEC-01/02; AUTO_MERGE under independent review, no direct main updates.
