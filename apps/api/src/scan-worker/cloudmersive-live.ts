@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import {
   requestAdvanced,
   validateStructure,
+  type IndeterminateReason,
   type Outcome,
 } from './cloudmersive.js';
 
@@ -73,7 +74,10 @@ export async function runSyntheticCampaign(
   }
 }
 
-export async function scanLiveSynthetic(fixture: string): Promise<Outcome> {
+export async function scanLiveSynthetic(
+  fixture: string,
+  report?: (reason: IndeterminateReason) => void,
+): Promise<Outcome> {
   const apiKey = process.env.CLOUDMERSIVE_TEST_API_KEY ?? '';
   if (
     process.env.APP_ENV !== 'development' ||
@@ -108,6 +112,8 @@ export async function scanLiveSynthetic(fixture: string): Promise<Outcome> {
           apiKey,
           bytes,
           'csv',
+          undefined,
+          report,
         ),
     );
   } finally {

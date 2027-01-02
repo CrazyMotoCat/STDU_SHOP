@@ -16,3 +16,9 @@ The adapter uses the fixed Advanced endpoint on `api.cloudmersive.com:443`, dire
 4. Clear the process environment and retain the ignored `.local/sec-api-03-ledger` and redacted result for review. Any interruption leaving an active lock requires investigation. Keep reservations and halt markers intact. The cap is two attempts within this one worktree ledger, with no retries and one in-flight request. This local ledger cannot enforce provider-account limits across other worktrees or clients.
 
 A coherent provider response is candidate evidence only. The standalone command performs no database finalization, and its result grants no download access. No live request was needed for the local verification.
+
+## Diagnosing an indeterminate response
+
+The optional `--diagnose` argument emits one fixed reason code to stderr when the verdict is `SCAN_INDETERMINATE`. The normalized verdict stays on stdout. The code identifies request size, response content type, invalid JSON, response or findings schema, a restricted format, a policy flag, conflicting verdict fields, missing format confirmation or format mismatch. It does not emit provider fields, response bodies, headers, filenames or secrets.
+
+Diagnostic mode shares the ordinary ledger and stop conditions. It cannot reopen a halted campaign. Use it when starting an approved, separate diagnostic campaign, retaining the original reservation and the halted ledger as evidence.

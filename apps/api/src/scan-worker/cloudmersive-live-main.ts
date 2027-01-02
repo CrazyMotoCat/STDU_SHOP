@@ -1,6 +1,11 @@
 import { scanLiveSynthetic } from './cloudmersive-live.js';
 
-void scanLiveSynthetic(process.argv[2] ?? '')
+const reportReason =
+  process.argv[3] === '--diagnose'
+    ? (reason: string) => process.stderr.write(reason + '\n')
+    : undefined;
+
+void scanLiveSynthetic(process.argv[2] ?? '', reportReason)
   .then((outcome) => {
     process.stdout.write(outcome + '\n');
     if (outcome !== 'CLEAN_VERIFIED') process.exitCode = 1;
