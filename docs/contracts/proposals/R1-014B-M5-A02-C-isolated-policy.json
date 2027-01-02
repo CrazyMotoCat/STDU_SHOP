@@ -1,0 +1,82 @@
+{
+  "profile": "a02-c-v1",
+  "scope": "A02-C1/C2_SYNTHETIC_DEVELOPMENT_ONLY",
+  "sourcePermissions": [
+    "suppliers.read",
+    "suppliers.offers.read",
+    "catalog.products.read",
+    "catalog.references.read",
+    "sellers.read"
+  ],
+  "readScope": "native inquiries.read_all OR inquiries.read_assigned + actual current assigned manager/engineer",
+  "writeScope": "actual assigned manager only including read_all",
+  "guards": [
+    "StaffSessionGuard",
+    "CsrfGuard",
+    "PermissionGuard",
+    "assertCurrentActor inside actual transaction",
+    "exact owned A02-C marker inside each transaction"
+  ],
+  "registry": [
+    "pricing.costings.read",
+    "pricing.costings.write",
+    "pricing.procurement.select",
+    "pricing.costings.calculate"
+  ],
+  "productionRegistryChanges": false,
+  "operations": {
+    "list/detail/breakdown/calculation": {
+      "permission": "pricing.costings.read",
+      "csrf": "NONE",
+      "privateProjection": "all sourcePermissions; reduced avoids private read"
+    },
+    "candidates": {
+      "permission": "pricing.costings.read",
+      "additional": "all sourcePermissions; procurement or sealed composition candidates",
+      "csrf": "NONE"
+    },
+    "create/successor": {
+      "permission": "pricing.costings.write",
+      "additional": "pricing.costings.read + sellers.read; source choices require pricing.procurement.select + all sourcePermissions; SELECT_PLAN requires all sourcePermissions and explicit exact slot confirmations",
+      "csrf": "STAFF_BOUND"
+    },
+    "calculate": {
+      "permission": "pricing.costings.calculate",
+      "additional": "pricing.costings.read + all sourcePermissions",
+      "csrf": "STAFF_BOUND"
+    }
+  },
+  "audit": {
+    "create": "m5.costing.created",
+    "successor": "m5.costing.draft.saved",
+    "calculate": {
+      "action": "m5.costing.composition.calculated",
+      "successReason": "COST_COMPOSITION_CALCULATED",
+      "successChanges": [
+        "inquiryId",
+        "draftVersionId",
+        "calculationVersionId",
+        "version",
+        "procurementOccurrenceCount",
+        "costOccurrenceCount",
+        "allocatedRecipientCount",
+        "coveragePortionCount",
+        "coverageState",
+        "state"
+      ],
+      "states": ["CALCULATED", "INCOMPLETE"],
+      "coverageStates": ["VALIDATED", "UNKNOWN"]
+    },
+    "denial": "finite native safe reason, no entity, empty changes",
+    "rawMoneyOrReasonAllowed": false
+  },
+  "blocked": [
+    "B_REAL_M3",
+    "D_WHOLE_INQUIRY_M4",
+    "E_REAL_CONFIG_DATA_PRODUCTION",
+    "A02_L",
+    "A03_MARGIN",
+    "QUOTE_APPROVAL_ISSUE",
+    "READINESS"
+  ]
+}

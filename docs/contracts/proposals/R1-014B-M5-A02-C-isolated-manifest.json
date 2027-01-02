@@ -1,0 +1,15 @@
+{
+  "scope": "A02-C1/C2 local synthetic only, A02-L/A03/B/D/E blocked",
+  "ownerApprovedDraftSha256": "de8b3660ba80df5cdede4c08dfd391a69ab32632e1fba8612820d72c50994ca6",
+  "predecessorA02P": "8419b8d6a5307da45832cd47cfb3e3631c1f3dc0",
+  "pureC1Reviewed": "bd90f8c0dca6bafd5ab1a0ece77313f0439dbed7",
+  "pureC2Reviewed": "38de23e9b4527877adfde7669f0b12a97a119959",
+  "contractSha256": {
+    "R1-014B-M5-A02-C-isolated-data-model.md": "42c16e767dd6e06dcff4242d295c0fb4c820aa97a1a05222293c414e4cede6e0",
+    "R1-014B-M5-A02-C-isolated-policy.json": "94d550069f322c5f650eb8921dea333247726e860d72488075183f96e421854c",
+    "R1-014B-M5-A02-C-isolated.openapi.json": "efc77878fbf0b3ad135c835e57e467c2bc76c5c8977c7734eb985b401d269ba3"
+  },
+  "integrationGate": "A01 and A02-P exact accepted; separate 04 local native, independent review, required hosted and post-main before claims.",
+  "ownerApprovedDraftArchiveSha256": "2d4c79a280646cec9432ac302c284069598fd0877d49e8eff90e58becb0658de",
+  "ownerApprovalRecordSha256": "cd79b43648bfa98a3ecd7a0ec0ba0f70594fb988e26ef0403d2947ec3e77c801"
+}
