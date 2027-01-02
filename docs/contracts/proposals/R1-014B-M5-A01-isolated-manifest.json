@@ -1,0 +1,22 @@
+{
+  "profile": "A01_SYNTHETIC_DEVELOPMENT",
+  "ownerApprovedDraftSha256": "de8b3660ba80df5cdede4c08dfd391a69ab32632e1fba8612820d72c50994ca6",
+  "approvedDomainDraftSha256": "97c2f99179e148aaa1b90f4985deee8a7acf960a5dd078793a4e279c92dc8b2c",
+  "preparationMain": "825d181998bc983f35b71bc4d23cf04bc3452789",
+  "contractSha256": {
+    "R1-014B-M5-A01-isolated-data-model.md": "977317c4297caff5e9e6934d4921090b68150a2f7403658151482bee69d0a6c8",
+    "R1-014B-M5-A01-isolated.openapi.json": "5ed9e0d1b9bf9522f80bd9732be3558826befb8507f2fa928575b200273ab0e0",
+    "R1-014B-M5-A01-isolated-policy.json": "41e41e7c3b039c6acc9290bb185da39385ab83cb4fd8e22137e89e188b61d6ce"
+  },
+  "scope": "A01 isolated test module; no production/shared registry or live B/D/E",
+  "integrationGate": "#151 and Recovery exact post-main green; then exact A01 review/test/CI",
+  "ownerApprovedDraftArtifact": {
+    "path": "docs/contracts/proposals/R1-014B-015-016-working-data-api-rbac-draft1.md.gz",
+    "encoding": "gzip",
+    "uncompressedBytes": 101023,
+    "archiveSha256": "2d4c79a280646cec9432ac302c284069598fd0877d49e8eff90e58becb0658de",
+    "archiveBytes": 32986
+  },
+  "ownerApprovalRecord": "docs/contracts/R1-014B-015-016-AC-development-approval.md",
+  "ownerApprovalRecordSha256": "cd79b43648bfa98a3ecd7a0ec0ba0f70594fb988e26ef0403d2947ec3e77c801"
+}
