@@ -1,0 +1,15 @@
+{
+  "scope": "A03 isolated synthetic margin control; no quote readiness, real policy, B/D/E or commercial release",
+  "ownerApprovedDraftSha256": "de8b3660ba80df5cdede4c08dfd391a69ab32632e1fba8612820d72c50994ca6",
+  "predecessorA02L": "37b0f05a927f88cbf643fed31438b46a539e0974",
+  "pureMReviewed": "2c0fb444a9bbe91be55391a69c8b94737c208175",
+  "independentOracle": "679f2cb2ff3c4e2a4ffff5b99993080b5c9dc615",
+  "contractSha256": {
+    "R1-014B-M5-A03-isolated-data-model.md": "5684b301061d9fbceb6c243c8caf43a0dfda5f2ba29144974a5ab34dabe349ff",
+    "R1-014B-M5-A03-isolated-policy.json": "74ec4cd031aa78e5ae5e2179424b89f3eaa1c3b687c4dbc721f5c5ef57435417",
+    "R1-014B-M5-A03-isolated.openapi.json": "c7d31c375ae371ebcbe4e24d16dbf804cad130a7933f768c19df0de79e7f9778"
+  },
+  "integrationGate": "Exact A01/P/C/L accepted, independent local native 06 + pure oracle + source review; exact hosted and post-main before integrated acceptance; no deployment.",
+  "ownerApprovedDraftArchiveSha256": "2d4c79a280646cec9432ac302c284069598fd0877d49e8eff90e58becb0658de",
+  "ownerApprovalRecordSha256": "cd79b43648bfa98a3ecd7a0ec0ba0f70594fb988e26ef0403d2947ec3e77c801"
+}
