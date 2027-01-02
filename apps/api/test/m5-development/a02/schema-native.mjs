@@ -1,0 +1,424 @@
+/** Native owned A01→actual procurement schema proof. PG only, never starts an app or Redis. */
+import assert from 'node:assert/strict';
+import { randomBytes, randomUUID } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import {
+  existsSync,
+  lstatSync,
+  mkdtempSync,
+  realpathSync,
+  readFileSync,
+  readlinkSync,
+  writeFileSync,
+  appendFileSync,
+  openSync,
+  closeSync,
+} from 'node:fs';
+import { once } from 'node:events';
+import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { prepareNativeFixtureRole } from '../../../scripts/fixture-role.mjs';
+import { prepareToolConfigs } from '../../../scripts/r1-002b-owned-containers.mjs';
+import { assertM5DevOwnerTarget } from '../install/ownership.ts';
+import { runM5DevSchemaProof } from '../install/schema-proof.ts';
+import {
+  A01_A02_PREIMAGE,
+  A01_A02_OBJECTS,
+  inspectA01PreimageForA02,
+  A02_PROFILE,
+} from './install/ownership.ts';
+
+assert.equal(process.argv.length, 2);
+assert.equal(process.platform, 'linux');
+const root = fileURLToPath(new URL('../../../../../', import.meta.url));
+const require = createRequire(
+  new URL('../../../package.json', import.meta.url),
+);
+const { Client } = require('pg');
+const pgBin = realpathSync(process.env.M5_A02_PROCUREMENT_PG_BIN ?? '');
+const cleanEnv = {
+  ...Object.fromEntries(
+    Object.entries(process.env).filter(([k]) =>
+      [
+        'PATH',
+        'HOME',
+        'LD_LIBRARY_PATH',
+        'LANG',
+        'LC_ALL',
+        'SSL_CERT_FILE',
+        'SSL_CERT_DIR',
+        'NODE_EXTRA_CA_CERTS',
+      ].includes(k),
+    ),
+  ),
+  LC_ALL: 'C',
+};
+for (const key of Object.keys(process.env))
+  if (
+    /^PG[A-Z0-9_]+$/.test(key) ||
+    [
+      'MIGRATION_DATABASE_URL',
+      'STAFF_DATABASE_URL',
+      'DATABASE_URL',
+      'REDIS_URL',
+    ].includes(key)
+  )
+    delete process.env[key];
+assert(
+  !Object.keys(process.env).some((k) =>
+    /^(?:M46_|M4_ISOLATED|SEC_API_)/.test(k),
+  ),
+);
+const pg = (name, args, seconds = 60) =>
+  spawnSync(join(pgBin, name), args, {
+    env: cleanEnv,
+    encoding: 'utf8',
+    timeout: seconds * 1000,
+    maxBuffer: 64000,
+  });
+function checked(result, phase) {
+  if (result.status !== 0) throw Error(phase + ' failed');
+  return result.stdout;
+}
+assert.match(
+  checked(pg('postgres', ['--version']), 'postgres version'),
+  /^postgres \(PostgreSQL\) 18\.6\s*$/,
+);
+const runRoot = mkdtempSync(join(tmpdir(), 'stdu-m5-a02-procurement-'));
+const pgData = join(runRoot, 'pgdata'),
+  log = join(runRoot, 'postgres.log');
+const runId = randomUUID();
+const password = () => randomBytes(32).toString('base64url');
+const ownerPass = password(),
+  runtimePass = password(),
+  fixturePass = password();
+const db = 'stdu_m5_a01_test';
+const live = new Set();
+let pgPort,
+  pgPid,
+  startIntent = false,
+  completed = false,
+  phase = 'fresh-cluster',
+  cleanup = false,
+  interrupted = false;
+process.once('SIGINT', () => {
+  interrupted = true;
+});
+process.once('SIGTERM', () => {
+  interrupted = true;
+});
+function checkSignal() {
+  if (interrupted) throw Error('Interrupted; owned cleanup required');
+}
+const ownership = {
+  kind: 'M5_A02_PROCUREMENT_OWNED_NATIVE',
+  runId,
+  pgData,
+  startIntent: false,
+  cleanup: false,
+};
+function record() {
+  writeFileSync(
+    join(runRoot, 'ownership.json'),
+    JSON.stringify(ownership, null, 2) + '\n',
+    { mode: 0o600 },
+  );
+}
+record();
+function privateFile(path, data) {
+  writeFileSync(path, data, { mode: 0o600, flag: 'wx' });
+}
+async function freePort() {
+  for (let i = 0; i < 20; i++) {
+    const server = createServer();
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const addr = server.address();
+    assert(addr && typeof addr !== 'string');
+    const p = addr.port;
+    await new Promise((ok, no) => server.close((e) => (e ? no(e) : ok())));
+    if (p > 1024 && p !== 5432) return p;
+  }
+  throw Error('Own loopback unavailable');
+}
+function pgProof() {
+  const pidfile = readFileSync(join(pgData, 'postmaster.pid'), 'utf8').split(
+    /\r?\n/,
+  );
+  const pid = Number(pidfile[0]);
+  assert(Number.isSafeInteger(pid) && pid > 1);
+  assert.equal(realpathSync(pgData), pgData);
+  assert(!lstatSync(pgData).isSymbolicLink());
+  assert.equal(pidfile[1], pgData);
+  assert.equal(Number(pidfile[3]), pgPort);
+  assert.equal(pidfile[7]?.trim(), 'ready');
+  assert.equal(readlinkSync('/proc/' + pid + '/cwd'), pgData);
+  return pid;
+}
+const uri = (role, pwd, name) =>
+  'postgresql://' +
+  role +
+  ':' +
+  encodeURIComponent(pwd) +
+  '@127.0.0.1:' +
+  pgPort +
+  '/' +
+  name;
+async function connect(u) {
+  const c = new Client({
+    connectionString: u,
+    ssl: false,
+    application_name: 'm5-a02-procurement-owned',
+    connectionTimeoutMillis: 3000,
+    query_timeout: 10000,
+    statement_timeout: 9000,
+  });
+  c.on('error', () => {});
+  await c.connect();
+  live.add(c);
+  return c;
+}
+async function close(c) {
+  try {
+    await c.end();
+  } finally {
+    live.delete(c);
+  }
+}
+async function one(c, text, values = []) {
+  const x = await c.query(text, values);
+  assert.equal(x.rows.length, 1);
+  return x.rows[0];
+}
+async function provePg(c, name) {
+  const x = await one(
+    c,
+    `SELECT current_database() db,current_user::text role,session_user::text session_role,host(inet_server_addr()) host,inet_server_port() port,current_setting('data_directory') dir,
+ (SELECT system_identifier::text FROM pg_control_system()) system,to_char(pg_postmaster_start_time() AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') boot,
+ (SELECT oid::text FROM pg_database WHERE datname=current_database()) oid`,
+  );
+  assert.equal(x.db, name);
+  assert.equal(x.role, 'postgres');
+  assert.equal(x.session_role, 'postgres');
+  assert.equal(x.host, '127.0.0.1');
+  assert.equal(x.port, pgPort);
+  assert.equal(x.dir, pgData);
+  assert.match(x.system, /^[0-9]+$/);
+  assert.match(x.oid, /^[0-9]+$/);
+  assert.equal(pgProof(), pgPid);
+  return x;
+}
+function deploy(ownerUri) {
+  const configs = prepareToolConfigs(
+    runRoot,
+    root,
+    require.resolve('prisma/config'),
+  );
+  const fd = openSync(join(runRoot, 'prisma-deploy.log'), 'wx', 0o600);
+  let x;
+  try {
+    x = spawnSync(
+      process.execPath,
+      [
+        require.resolve('prisma/build/index.js'),
+        'migrate',
+        'deploy',
+        '--config',
+        configs.prisma,
+      ],
+      {
+        cwd: root,
+        env: {
+          ...cleanEnv,
+          APP_ENV: 'development',
+          NODE_ENV: 'test',
+          MIGRATION_DATABASE_URL: ownerUri,
+          CHECKPOINT_DISABLE: '1',
+        },
+        stdio: ['ignore', fd, fd],
+        timeout: 180000,
+        killSignal: 'SIGTERM',
+      },
+    );
+  } finally {
+    closeSync(fd);
+  }
+  if (x.status !== 0) throw Error('Owned prisma deploy failed');
+}
+try {
+  pgPort = await freePort();
+  ownership.pgPort = pgPort;
+  record();
+  const pw = join(runRoot, 'init-password');
+  privateFile(pw, ownerPass + '\n');
+  checked(
+    pg('initdb', [
+      '-D',
+      pgData,
+      '-U',
+      'postgres',
+      '--auth-local=scram-sha-256',
+      '--auth-host=scram-sha-256',
+      '--pwfile=' + pw,
+      '--no-locale',
+      '--encoding=UTF8',
+    ]),
+    'owned initdb',
+  );
+  appendFileSync(
+    join(pgData, 'postgresql.conf'),
+    `\nlisten_addresses = '127.0.0.1'\nport = ${pgPort}\nunix_socket_directories = ''\nlog_connections = off\nlog_disconnections = off\n`,
+  );
+  startIntent = true;
+  ownership.startIntent = true;
+  record();
+  checked(
+    pg('pg_ctl', ['-D', pgData, '-l', log, '-w', 'start']),
+    'owned pg start',
+  );
+  pgPid = pgProof();
+  ownership.pgPid = pgPid;
+  record();
+  const admin = await connect(uri('postgres', ownerPass, 'postgres'));
+  const clean = await provePg(admin, 'postgres');
+  assert.deepEqual(
+    await one(
+      admin,
+      `SELECT (SELECT count(*)::int FROM pg_tables WHERE schemaname='public') tables,(SELECT count(*)::int FROM pg_roles WHERE rolname IN ('stdu_runtime','m5dev_fixture')) roles,(SELECT count(*)::int FROM pg_database WHERE NOT datistemplate) databases`,
+    ),
+    { tables: 0, roles: 0, databases: 1 },
+  );
+  await admin.query('CREATE DATABASE stdu_m5_a01_test');
+  await admin.query('BEGIN');
+  try {
+    await provePg(admin, 'postgres');
+    await admin.query(
+      "SELECT set_config('stdu.m5dev_fixture_password',$1,true)",
+      [fixturePass],
+    );
+    await admin.query(
+      `DO $f$ BEGIN EXECUTE format('CREATE ROLE m5dev_fixture LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD %L',current_setting('stdu.m5dev_fixture_password')); END $f$`,
+    );
+    await admin.query('COMMIT');
+  } catch (e) {
+    await admin.query('ROLLBACK');
+    throw e;
+  }
+  await close(admin);
+  const ownerUri = uri('postgres', ownerPass, db),
+    runtimeUri = uri('stdu_runtime', runtimePass, db),
+    fixtureUri = uri('m5dev_fixture', fixturePass, db);
+  const owner = await connect(ownerUri);
+  const actual = await provePg(owner, db);
+  assert.equal(clean.system, actual.system);
+  await prepareNativeFixtureRole(pgData, ownerUri, runtimePass);
+  await provePg(owner, db);
+  await owner.query(
+    'REVOKE CREATE,TEMPORARY ON DATABASE stdu_m5_a01_test FROM PUBLIC,stdu_runtime,m5dev_fixture; REVOKE CREATE ON SCHEMA public FROM PUBLIC,stdu_runtime,m5dev_fixture; REVOKE EXECUTE ON FUNCTION pg_catalog.pg_control_system() FROM PUBLIC,stdu_runtime,m5dev_fixture;',
+  );
+  const receipt = {
+    runId,
+    systemIdentifier: actual.system,
+    databaseOid: actual.oid,
+    databaseName: db,
+    ownerRole: 'postgres',
+    runtimeRole: 'stdu_runtime',
+    fixtureRole: 'm5dev_fixture',
+    host: '127.0.0.1',
+    port: pgPort,
+    postmasterStartedAt: actual.boot,
+    markerNonce: randomBytes(32).toString('hex'),
+  };
+  Object.assign(process.env, {
+    APP_ENV: 'development',
+    NODE_ENV: 'test',
+    M5_DEVELOPMENT_ISOLATED: 'a01-v1',
+    INQUIRY_PUBLIC_ENABLED: 'false',
+  });
+  checkSignal();
+  phase = 'owned-prisma';
+  await assertM5DevOwnerTarget(owner, receipt);
+  deploy(ownerUri);
+  checkSignal();
+  phase = 'genuine-a01';
+  const runtime = await connect(runtimeUri),
+    fixture = await connect(fixtureUri);
+  const a01 = await runM5DevSchemaProof(owner, runtime, fixture, receipt);
+  console.log('A01_PREDECESSOR_PROOF ' + JSON.stringify(a01));
+  phase = 'a01-catalog-preimage';
+  await owner.query('SET search_path=pg_catalog,public');
+  const preimage = await inspectA01PreimageForA02(owner);
+  console.log('A01_A02_CATALOG_PREIMAGE ' + JSON.stringify(preimage));
+  assert.deepEqual(preimage, {
+    fingerprint: A01_A02_PREIMAGE,
+    objects: A01_A02_OBJECTS,
+  });
+  checkSignal();
+  phase = 'procurement-profile';
+  process.env.M5_DEVELOPMENT_ISOLATED = A02_PROFILE;
+  const a02 = {
+    a01: receipt,
+    a02Nonce: randomBytes(32).toString('hex'),
+  };
+  const { runA02SchemaProof } = await import('./install/schema-proof.ts');
+  const proof = await runA02SchemaProof(
+    owner,
+    runtime,
+    fixture,
+    a02,
+    () => connect(runtimeUri),
+    () => connect(fixtureUri),
+    close,
+  );
+  checkSignal();
+  console.log('A02_PROCUREMENT_NATIVE_PROOF ' + JSON.stringify(proof));
+  completed = true;
+} catch (error) {
+  try {
+    privateFile(
+      join(runRoot, 'last-error.private.txt'),
+      String(error?.stack ?? error) +
+        '\n' +
+        String(error?.cause?.stack ?? error?.cause ?? ''),
+    );
+  } catch {
+    /* private best effort */
+  }
+  console.error('A02_PROCUREMENT_NATIVE_FAILED phase=' + phase);
+  process.exitCode = 1;
+} finally {
+  for (const c of [...live]) await close(c).catch(() => {});
+  if (pgPid) {
+    try {
+      assert.equal(pgProof(), pgPid);
+      checked(
+        pg('pg_ctl', ['-D', pgData, '-m', 'fast', '-w', 'stop'], 30),
+        'owned pg stop',
+      );
+      assert(!existsSync(join(pgData, 'postmaster.pid')));
+      cleanup = true;
+    } catch {
+      process.exitCode = 1;
+    }
+  } else if (startIntent && existsSync(join(pgData, 'postmaster.pid')))
+    process.exitCode = 1;
+  ownership.cleanup = cleanup;
+  ownership.completed = completed;
+  ownership.phase = phase;
+  record();
+  if (!cleanup || !completed) process.exitCode = 1;
+  console.log(
+    JSON.stringify({
+      profile: A02_PROFILE,
+      completed,
+      phase,
+      cleanup: { postgres: cleanup },
+      redis: 'NOT_USED',
+      docker: 'NOT_USED',
+      application: 'NOT_MOUNTED',
+    }),
+  );
+}
