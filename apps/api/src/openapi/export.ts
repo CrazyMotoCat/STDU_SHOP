@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { readFile } from 'node:fs/promises';
 import { RequestMethod } from '@nestjs/common';
 import {
   GUARDS_METADATA,
@@ -396,7 +397,24 @@ export async function createStaffOpenApi() {
 }
 
 export async function createCatalogRuntimeOpenApi() {
-  return createNestOpenApiDocument();
+  const document = await createNestOpenApiDocument();
+  const contract = JSON.parse(
+    await readFile(
+      new URL(
+        '../../../../docs/contracts/R1-004-catalog-selection.openapi.json',
+        import.meta.url,
+      ),
+      'utf8',
+    ),
+  ) as {
+    components: Pick<NonNullable<OpenAPIObject['components']>, 'schemas'>;
+  };
+  document.components ??= {};
+  Object.assign(
+    (document.components.schemas ??= {}),
+    contract.components.schemas,
+  );
+  return document;
 }
 
 export async function createIngestionOpenApi() {

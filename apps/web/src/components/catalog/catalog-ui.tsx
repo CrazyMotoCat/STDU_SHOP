@@ -128,6 +128,7 @@ export function CategoryCollection({
   searchParams,
   total,
   heading = 'Категории оборудования',
+  carryTechnicalFilters = false,
 }: {
   categories: PublicCategory[];
   path: string[];
@@ -135,6 +136,7 @@ export function CategoryCollection({
   searchParams: PageSearchParams;
   total?: number;
   heading?: string;
+  carryTechnicalFilters?: boolean;
 }) {
   return (
     <section
@@ -153,20 +155,28 @@ export function CategoryCollection({
           )}
         </div>
       </div>
-      {searchParams.filter && categories.length > 0 && (
-        <p className={styles.inlineNote}>
-          При смене раздела технические фильтры сбросятся.
-        </p>
-      )}
+      {!carryTechnicalFilters &&
+        searchParams.filter &&
+        categories.length > 0 && (
+          <p className={styles.inlineNote}>
+            При смене раздела технические фильтры сбросятся.
+          </p>
+        )}
       {categories.length ? (
         <ul className={styles.categoryGrid}>
           {categories.map((category, index) => (
             <li key={category.slug}>
               <Link
                 className={styles.categoryCard}
+                prefetch={
+                  carryTechnicalFilters && searchParams.filter
+                    ? false
+                    : undefined
+                }
                 href={browseCategoryHref(
                   [...path, category.slug],
                   searchParams,
+                  carryTechnicalFilters,
                 )}
               >
                 <span className={styles.categoryNumber}>

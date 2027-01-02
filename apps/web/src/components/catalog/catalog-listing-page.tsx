@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { ActiveFilters } from './active-filters';
 import { CatalogFilterPanel } from './catalog-filter-panel';
+import { CatalogFacetForm } from './catalog-facet-form';
 import { catalogTestSiteEnabled } from '../../lib/catalog/test-site-config';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import type { PageSearchParams } from '../../lib/catalog/query';
 import {
   browseCategoryHref,
@@ -10,6 +11,7 @@ import {
   categoryNavigationParams,
   firstValue,
   hrefWithQuery,
+  listingQuery,
   productFiltersFromSearchParams,
   productQueryFromSearchParams,
 } from '../../lib/catalog/query';
@@ -17,9 +19,12 @@ import {
   listPublicCategories,
   listPublicCatalogBrands,
   listPublicCategoryFilters,
+  listSelectionAttributes,
+  searchSelectionProducts,
   searchPublicProducts,
 } from '../../lib/catalog/api';
 import { getCategoryPathForRender } from '../../lib/catalog/render-queries';
+import { carrySelectionFilters } from '../../lib/catalog/selection-filter-carry';
 import { brandContextFromQuery } from '../../lib/catalog/directories';
 import {
   CatalogBreadcrumbs,
@@ -80,25 +85,91 @@ export async function CatalogListingPage({
   const pathname = categorySlug
     ? `/catalog/category/${encodeURIComponent(categorySlug)}`
     : '/catalog';
+  const selectionAvailable = !catalogTestSiteEnabled();
+  const carryMode = firstValue(searchParams, 'carryFilters');
+  const source = path.at(-2)?.slug;
+  if (
+    selectionAvailable &&
+    source &&
+    categorySlug &&
+    (carryMode === 'tree' || carryMode === 'exact')
+  ) {
+    const filters = productFiltersFromSearchParams(searchParams);
+    const carried = await carrySelectionFilters(
+      source,
+      categorySlug,
+      carryMode === 'tree',
+      filters,
+    );
+    if (!carried) {
+      return (
+        <main id="main" className={styles.content}>
+          <CatalogHero
+            eyebrow="КАТЕГОРИЯ ОБОРУДОВАНИЯ"
+            title={currentCategory?.name ?? 'Каталог'}
+            description="Повторите переход, чтобы сохранить выбранные условия."
+          />
+          <CatalogError kind="unavailable" />
+        </main>
+      );
+    }
+    const params = listingQuery(navigationSearchParams);
+    params.delete('filter');
+    params.delete('includeDescendants');
+    if (carried.length) params.set('includeDescendants', 'true');
+    for (const filter of carried) params.append('filter', filter);
+    if (filters.length !== carried.length) params.set('adjustedFilters', '1');
+    redirect(params.size ? `${pathname}?${params}` : pathname);
+  }
+  const filtersAdjusted =
+    selectionAvailable && firstValue(searchParams, 'adjustedFilters') === '1';
   const query = productQueryFromSearchParams(searchParams, {
     ...(scopedCategorySlug ? { categorySlug: scopedCategorySlug } : {}),
   });
 
-  const brandContext = brandContextFromQuery(query);
+  const brandContext = brandContextFromQuery(
+    selectionAvailable ? { ...query, filter: undefined } : query,
+  );
   const filterCategory = query.categorySlug ?? currentCategory?.slug;
-  const [categories, products, brandDirectory, filterDirectory] =
+  const [categories, selectedProducts, initialBrands, initialDefinitions] =
     await Promise.all([
       listPublicCategories({
         ...(currentCategory ? { parentSlug: currentCategory.slug } : {}),
         ...(categoryCursor ? { cursor: categoryCursor } : {}),
         pageSize: 24,
       }),
-      searchPublicProducts(query),
+      selectionAvailable
+        ? searchSelectionProducts(query)
+        : searchPublicProducts(query),
       listPublicCatalogBrands(brandContext),
-      filterCategory && !catalogTestSiteEnabled()
-        ? listPublicCategoryFilters(filterCategory)
+      filterCategory && selectionAvailable
+        ? listSelectionAttributes(
+            filterCategory,
+            undefined,
+            query.includeDescendants !== false,
+          )
         : undefined,
     ]);
+
+  // Older exact links can contain combinations supported only by 1.1.0.
+  const legacyQuery =
+    selectionAvailable &&
+    !selectedProducts.ok &&
+    selectedProducts.kind === 'validation' &&
+    query.includeDescendants === false &&
+    Boolean(query.filter?.length) &&
+    filterCategory;
+  const legacy = legacyQuery ? await searchPublicProducts(query) : undefined;
+  const useLegacy = Boolean(legacy?.ok);
+  const facetsEnabled = selectionAvailable && !useLegacy;
+  const products = legacy?.ok ? legacy : selectedProducts;
+  const [brandDirectory, filterDirectory] =
+    useLegacy && filterCategory
+      ? await Promise.all([
+          listPublicCatalogBrands(brandContextFromQuery(query)),
+          listPublicCategoryFilters(filterCategory),
+        ])
+      : [initialBrands, initialDefinitions];
 
   const categoryNames = path.map(({ name }) => name);
   // Brand choices come exclusively from the public directory, not a second
@@ -136,6 +207,7 @@ export async function CatalogListingPage({
         'pageSize',
         'page',
         'categoryCursor',
+        'adjustedFilters',
       ],
     },
   );
@@ -182,6 +254,7 @@ export async function CatalogListingPage({
               nextCursor={categories.data.meta.nextCursor}
               total={products.ok ? products.data.meta.total : undefined}
               searchParams={navigationSearchParams}
+              carryTechnicalFilters={facetsEnabled}
               heading={
                 currentCategory
                   ? `Разделы: ${currentCategory.name}`
@@ -199,81 +272,111 @@ export async function CatalogListingPage({
         <div className={styles.browseBand} id="catalog-selection" tabIndex={-1}>
           <CatalogFilterPanel
             activeCount={activeCount}
+            facetMode={facetsEnabled}
             key={JSON.stringify([pathname, searchParams])}
           >
             <div className={styles.filterPanelHeading}>
-              <p className={styles.eyebrow}>БЫСТРЫЙ ПОДБОР</p>
-              <h2>Поиск и фильтры</h2>
+              {!facetsEnabled && (
+                <p className={styles.eyebrow}>БЫСТРЫЙ ПОДБОР</p>
+              )}
+              <h2>{facetsEnabled ? 'Фильтры' : 'Поиск и фильтры'}</h2>
             </div>
-            <ProductSearchForm
-              products={cards}
-              action={pathname}
-              searchParams={navigationSearchParams}
-              query={query}
-              brandDirectory={brandDirectory}
-              brandContext={brandContext}
-              selectedBrandName={selectedBrand?.name}
-              categorySlug={scopedCategorySlug}
-              pathLabel={categoryLabel}
-              lockedToCategory={filterValues.length > 0}
-            />
-            <details
-              className={styles.advancedFilters}
-              id="catalog-technical-filters"
-              open={filterValues.length > 0}
-            >
-              <summary>
-                <span>Расширенные технические фильтры</span>
-                <span className={styles.detailsToggle} aria-hidden="true" />
-              </summary>
-              <div className={styles.advancedFiltersContent}>
-                {catalogTestSiteEnabled() ? (
-                  <p className={styles.inlineNote}>
-                    В тестовом каталоге доступны поиск и категории. Расширенные
-                    технические фильтры для демонстрационных данных не включены.
-                  </p>
-                ) : filterCategory && filterDirectory ? (
-                  <TechnicalFilterForm
-                    key={JSON.stringify([
-                      filterCategory,
-                      filterValues,
-                      query.q,
-                      query.brandSlug,
-                      query.sort,
-                      query.pageSize,
-                      firstValue(searchParams, 'view'),
-                    ])}
-                    initialDirectory={filterDirectory}
-                    action={pathname}
-                    categorySlug={filterCategory}
-                    pathLabel={categoryLabel}
-                    initialFilters={filterValues}
-                    preservedQuery={new URLSearchParams(
-                      Object.entries(navigationSearchParams).flatMap(
-                        ([key, value]) =>
-                          value === undefined
-                            ? []
-                            : (Array.isArray(value) ? value : [value]).map(
-                                (item) => [key, item] as [string, string],
-                              ),
-                      ),
-                    ).toString()}
-                  />
-                ) : (
-                  <p className={styles.inlineNote}>
-                    Откройте точную категорию, чтобы задать фильтр по
-                    опубликованной характеристике.
-                  </p>
-                )}
-              </div>
-            </details>
-            {activeCount || query.q ? (
-              <Link className={styles.resetFilters} href={resetHref}>
-                Сбросить параметры
-              </Link>
-            ) : null}
+            {facetsEnabled ? (
+              <CatalogFacetForm
+                products={cards}
+                action={pathname}
+                searchParams={navigationSearchParams}
+                query={query}
+                brandDirectory={brandDirectory}
+                brandContext={brandContext}
+                selectedBrandName={selectedBrand?.name}
+                categorySlug={scopedCategorySlug}
+                filterDirectory={filterDirectory}
+                resetHref={resetHref}
+                activeCount={activeCount + Number(Boolean(query.q))}
+                initialTotal={
+                  products.ok ? products.data.meta.total : undefined
+                }
+              />
+            ) : (
+              <>
+                <ProductSearchForm
+                  products={cards}
+                  action={pathname}
+                  searchParams={navigationSearchParams}
+                  query={query}
+                  brandDirectory={brandDirectory}
+                  brandContext={brandContext}
+                  selectedBrandName={selectedBrand?.name}
+                  categorySlug={scopedCategorySlug}
+                  pathLabel={categoryLabel}
+                  lockedToCategory={filterValues.length > 0}
+                />
+                <details
+                  className={styles.advancedFilters}
+                  id="catalog-technical-filters"
+                  open={filterValues.length > 0}
+                >
+                  <summary>
+                    <span>Расширенные технические фильтры</span>
+                    <span className={styles.detailsToggle} aria-hidden="true" />
+                  </summary>
+                  <div className={styles.advancedFiltersContent}>
+                    {catalogTestSiteEnabled() ? (
+                      <p className={styles.inlineNote}>
+                        В тестовом каталоге доступны поиск и категории.
+                        Расширенные технические фильтры для демонстрационных
+                        данных не включены.
+                      </p>
+                    ) : filterCategory && filterDirectory ? (
+                      <TechnicalFilterForm
+                        key={JSON.stringify([
+                          filterCategory,
+                          filterValues,
+                          query.q,
+                          query.brandSlug,
+                          query.sort,
+                          query.pageSize,
+                          firstValue(searchParams, 'view'),
+                        ])}
+                        initialDirectory={filterDirectory}
+                        action={pathname}
+                        categorySlug={filterCategory}
+                        pathLabel={categoryLabel}
+                        initialFilters={filterValues}
+                        preservedQuery={new URLSearchParams(
+                          Object.entries(navigationSearchParams).flatMap(
+                            ([key, value]) =>
+                              value === undefined
+                                ? []
+                                : (Array.isArray(value) ? value : [value]).map(
+                                    (item) => [key, item] as [string, string],
+                                  ),
+                          ),
+                        ).toString()}
+                      />
+                    ) : (
+                      <p className={styles.inlineNote}>
+                        Откройте точную категорию, чтобы задать фильтр по
+                        опубликованной характеристике.
+                      </p>
+                    )}
+                  </div>
+                </details>
+                {activeCount || query.q ? (
+                  <Link className={styles.resetFilters} href={resetHref}>
+                    Сбросить параметры
+                  </Link>
+                ) : null}
+              </>
+            )}
           </CatalogFilterPanel>
           <div>
+            {filtersAdjusted && (
+              <p className={styles.inlineNote} role="status">
+                Условия, недоступные в этом подразделе, сняты.
+              </p>
+            )}
             <ActiveFilters
               params={navigationSearchParams}
               pathname={pathname}

@@ -1,6 +1,8 @@
 'use server';
 
 import {
+  countSelectionFacets,
+  listSelectionAttributes,
   listPublicCatalogBrands,
   listPublicCategoryFilters,
 } from '../../lib/catalog/api';
@@ -16,4 +18,19 @@ export async function loadMoreFilterDefinitions(
   cursor?: string,
 ) {
   return listPublicCategoryFilters(categorySlug, cursor);
+}
+
+export async function loadSelectionAttributes(
+  categorySlug: string,
+  cursor: string | undefined,
+  includeDescendants: boolean,
+) {
+  return listSelectionAttributes(categorySlug, cursor, includeDescendants);
+}
+export async function loadSelectionFacetCounts(
+  context: BrandContext,
+  brandSlug: string | undefined,
+  codes: string[],
+) {
+  return countSelectionFacets(context, brandSlug, codes);
 }

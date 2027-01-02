@@ -1,17 +1,37 @@
 'use client';
 
-import { useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import styles from './catalog.module.css';
+
+export const CloseCatalogFilterPanel = createContext<() => void>(() => {});
+
+export function focusCatalogResults() {
+  const heading = document.getElementById('products-heading');
+  heading?.scrollIntoView({ block: 'start' });
+  heading?.focus({ preventScroll: true });
+}
 
 export function CatalogFilterPanel({
   activeCount,
   children,
+  facetMode = false,
 }: {
   activeCount: number;
   children: ReactNode;
+  facetMode?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    if (
+      facetMode &&
+      window.location.hash === '#products-heading' &&
+      window.matchMedia('(max-width: 760px)').matches
+    ) {
+      const frame = requestAnimationFrame(focusCatalogResults);
+      return () => cancelAnimationFrame(frame);
+    }
+  }, [facetMode]);
 
   return (
     <aside
@@ -20,7 +40,11 @@ export function CatalogFilterPanel({
       data-filters-expanded={expanded}
     >
       <button
-        aria-controls="catalog-search-options catalog-technical-filters"
+        aria-controls={
+          facetMode
+            ? 'catalog-facets'
+            : 'catalog-search-options catalog-technical-filters'
+        }
         aria-expanded={expanded}
         className={styles.mobileFiltersButton}
         onClick={() => setExpanded((current) => !current)}
@@ -28,7 +52,9 @@ export function CatalogFilterPanel({
       >
         Фильтры{activeCount ? ` (${activeCount})` : ''}
       </button>
-      {children}
+      <CloseCatalogFilterPanel.Provider value={() => setExpanded(false)}>
+        {children}
+      </CloseCatalogFilterPanel.Provider>
     </aside>
   );
 }

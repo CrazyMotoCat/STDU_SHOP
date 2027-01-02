@@ -2419,7 +2419,8 @@
   }
 
   .filterPanel[data-filters-expanded='false'] .searchOptions,
-  .filterPanel[data-filters-expanded='false'] .advancedFilters {
+  .filterPanel[data-filters-expanded='false'] .advancedFilters,
+  .filterPanel[data-filters-expanded='false'] [data-catalog-facets] {
     display: none;
   }
 }

@@ -3,6 +3,18 @@ import { createHash, randomUUID } from 'node:crypto';
 import { AuditService, createAuditEvent } from '../audit/audit.service.js';
 import { DATABASE, PrismaDatabase } from '../database/database.module.js';
 import { Prisma } from '../generated/prisma/client.js';
+import {
+  parseSelectionQuery,
+  selectionFilterGroups,
+  validateSelectionGroup,
+} from './catalog-selection-query.js';
+import {
+  readSelectionDefinitions,
+  readSelectionFacet,
+  readSelectionBrands,
+  selectionDefinitionIds,
+  type SelectionDefinition,
+} from './catalog-selection-read.js';
 import { latestTerminalRevisionIdSql } from './draft-base.js';
 import {
   assertCurrentActor,
@@ -3235,6 +3247,7 @@ export class CatalogProductService {
   private parsePublicSearchQuery(
     queryValue: unknown,
     kind: 'products' | 'brands',
+    selection = false,
   ): ParsedPublicSearch {
     const query =
       queryValue && typeof queryValue === 'object' && !Array.isArray(queryValue)
@@ -3260,7 +3273,9 @@ export class CatalogProductService {
       filters.length > 40 ||
       filters.some(
         (item) =>
-          typeof item !== 'string' || item.length < 3 || item.length > 240,
+          typeof item !== 'string' ||
+          item.length < 3 ||
+          (selection ? Array.from(item).length : item.length) > 240,
       )
     )
       throw validation('filter', 'OUT_OF_RANGE');
@@ -3282,7 +3297,7 @@ export class CatalogProductService {
     const filterKeys = parsedFilters.map(
       ({ code, operator }) => `${code}:${operator}`,
     );
-    if (new Set(filterKeys).size !== filterKeys.length)
+    if (!selection && new Set(filterKeys).size !== filterKeys.length)
       throw validation('filter', 'DUPLICATE_FILTER');
     const categorySlug =
       query.categorySlug === undefined ? undefined : String(query.categorySlug);
@@ -3298,7 +3313,10 @@ export class CatalogProductService {
       else throw validation('includeDescendants', 'INVALID_BOOLEAN');
     }
     // OD-004A-06 requires this combination to fail before any category/attribute query.
-    if (parsedFilters.length > 0 && (!categorySlug || includeDescendants))
+    if (
+      parsedFilters.length > 0 &&
+      (!categorySlug || (includeDescendants && !selection))
+    )
       throw validation('filter', 'INCOMPATIBLE_CATEGORY_SCOPE');
     const page = pageNumber(query.page, 1, 10000, 'page');
     const pageSize = pageNumber(query.pageSize, 24, 100, 'pageSize');
@@ -3350,6 +3368,96 @@ export class CatalogProductService {
     `;
   }
 
+  private publicCategoryScope(categoryId: string, includeDescendants: boolean) {
+    return includeDescendants
+      ? Prisma.sql`r.category_id IN (
+        WITH RECURSIVE descendants(id) AS (
+          SELECT id FROM category WHERE id=${categoryId}::uuid AND state='ACTIVE'
+          UNION ALL
+          SELECT child.id FROM category child JOIN descendants parent ON child.parent_id=parent.id
+          WHERE child.state='ACTIVE'
+        ) SELECT id FROM descendants
+      )`
+      : Prisma.sql`r.category_id=${categoryId}::uuid`;
+  }
+
+  private publicTextScope(searchText: string) {
+    return Prisma.sql`(
+        strpos(lower(concat_ws(' ',r.display_name,b.name,r.manufacturer_name_snapshot,
+          r.original_part_number_snapshot,r.modification_snapshot)),lower(${searchText}))>0
+        OR EXISTS (SELECT 1 FROM product_attribute_value sv
+          WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
+            AND strpos(lower(CASE sv.value_type
+              WHEN 'TEXT' THEN sv.text_value
+              WHEN 'ENUM' THEN sv.enum_label_snapshot
+              WHEN 'DECIMAL' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'INTEGER' THEN trim_scale(sv.numeric_value)::text
+              WHEN 'BOOLEAN' THEN sv.boolean_value::text
+            END),lower(${searchText}))>0)
+      )`;
+  }
+
+  private attributePredicate(
+    filter: ParsedPublicSearch['parsedFilters'][number],
+    definition: { valueType: string; enumOptions: unknown },
+  ) {
+    const type = definition.valueType;
+    let predicate: Prisma.Sql;
+    if (filter.operator === 'contains') {
+      if (type !== 'TEXT') throw validation('filter', 'UNSUPPORTED_OPERATOR');
+      predicate = Prisma.sql`strpos(lower(coalesce(v.text_value,'')),lower(${filter.value}))>0`;
+    } else if (filter.operator === 'gte' || filter.operator === 'lte') {
+      if (!['DECIMAL', 'INTEGER'].includes(type))
+        throw validation('filter', 'UNSUPPORTED_OPERATOR');
+      if (type === 'DECIMAL') {
+        if (filter.value.length > 64 || !DECIMAL.test(filter.value))
+          throw validation('filter', 'INVALID_DECIMAL');
+      } else if (
+        !/^(0|-?[1-9][0-9]*)$/.test(filter.value) ||
+        !Number.isSafeInteger(Number(filter.value))
+      ) {
+        throw validation('filter', 'INVALID_INTEGER');
+      }
+      predicate =
+        filter.operator === 'gte'
+          ? Prisma.sql`v.numeric_value>=${filter.value}::numeric`
+          : Prisma.sql`v.numeric_value<=${filter.value}::numeric`;
+    } else {
+      if (type === 'TEXT') predicate = Prisma.sql`v.text_value=${filter.value}`;
+      else if (type === 'DECIMAL') {
+        if (filter.value.length > 64 || !DECIMAL.test(filter.value))
+          throw validation('filter', 'INVALID_DECIMAL');
+        predicate = Prisma.sql`v.numeric_value=${filter.value}::numeric`;
+      } else if (type === 'INTEGER') {
+        if (
+          !/^(0|-?[1-9][0-9]*)$/.test(filter.value) ||
+          !Number.isSafeInteger(Number(filter.value))
+        )
+          throw validation('filter', 'INVALID_INTEGER');
+        predicate = Prisma.sql`v.numeric_value=${filter.value}::numeric`;
+      } else if (type === 'BOOLEAN') {
+        if (filter.value !== 'true' && filter.value !== 'false')
+          throw validation('filter', 'INVALID_BOOLEAN');
+        predicate = Prisma.sql`v.boolean_value=${filter.value === 'true'}`;
+      } else {
+        if (
+          !ENUM_CODE.test(filter.value) ||
+          !Array.isArray(definition.enumOptions) ||
+          !definition.enumOptions.some(
+            (option) =>
+              option !== null &&
+              typeof option === 'object' &&
+              'code' in option &&
+              option.code === filter.value,
+          )
+        )
+          throw validation('filter', 'INVALID_ENUM');
+        predicate = Prisma.sql`v.enum_code_value=${filter.value}`;
+      }
+    }
+    return predicate;
+  }
+
   private async publicSearchFrom(parsed: ParsedPublicSearch) {
     const {
       categorySlug,
@@ -3391,61 +3499,7 @@ export class CatalogProductService {
     for (const filter of parsedFilters) {
       const definition = definitionByCode.get(filter.code);
       if (!definition) throw validation('filter', 'UNKNOWN_ATTRIBUTE');
-      const type = definition.valueType;
-      let predicate: Prisma.Sql;
-      if (filter.operator === 'contains') {
-        if (type !== 'TEXT') throw validation('filter', 'UNSUPPORTED_OPERATOR');
-        predicate = Prisma.sql`strpos(lower(coalesce(v.text_value,'')),lower(${filter.value}))>0`;
-      } else if (filter.operator === 'gte' || filter.operator === 'lte') {
-        if (!['DECIMAL', 'INTEGER'].includes(type))
-          throw validation('filter', 'UNSUPPORTED_OPERATOR');
-        if (type === 'DECIMAL') {
-          if (filter.value.length > 64 || !DECIMAL.test(filter.value))
-            throw validation('filter', 'INVALID_DECIMAL');
-        } else if (
-          !/^(0|-?[1-9][0-9]*)$/.test(filter.value) ||
-          !Number.isSafeInteger(Number(filter.value))
-        ) {
-          throw validation('filter', 'INVALID_INTEGER');
-        }
-        predicate =
-          filter.operator === 'gte'
-            ? Prisma.sql`v.numeric_value>=${filter.value}::numeric`
-            : Prisma.sql`v.numeric_value<=${filter.value}::numeric`;
-      } else {
-        if (type === 'TEXT')
-          predicate = Prisma.sql`v.text_value=${filter.value}`;
-        else if (type === 'DECIMAL') {
-          if (filter.value.length > 64 || !DECIMAL.test(filter.value))
-            throw validation('filter', 'INVALID_DECIMAL');
-          predicate = Prisma.sql`v.numeric_value=${filter.value}::numeric`;
-        } else if (type === 'INTEGER') {
-          if (
-            !/^(0|-?[1-9][0-9]*)$/.test(filter.value) ||
-            !Number.isSafeInteger(Number(filter.value))
-          )
-            throw validation('filter', 'INVALID_INTEGER');
-          predicate = Prisma.sql`v.numeric_value=${filter.value}::numeric`;
-        } else if (type === 'BOOLEAN') {
-          if (filter.value !== 'true' && filter.value !== 'false')
-            throw validation('filter', 'INVALID_BOOLEAN');
-          predicate = Prisma.sql`v.boolean_value=${filter.value === 'true'}`;
-        } else {
-          if (
-            !ENUM_CODE.test(filter.value) ||
-            !Array.isArray(definition.enumOptions) ||
-            !definition.enumOptions.some(
-              (option) =>
-                option !== null &&
-                typeof option === 'object' &&
-                'code' in option &&
-                option.code === filter.value,
-            )
-          )
-            throw validation('filter', 'INVALID_ENUM');
-          predicate = Prisma.sql`v.enum_code_value=${filter.value}`;
-        }
-      }
+      const predicate = this.attributePredicate(filter, definition);
       filterConditions.push(Prisma.sql`EXISTS (
         SELECT 1 FROM product_attribute_value v
         WHERE v.product_revision_id=r.id
@@ -3455,42 +3509,31 @@ export class CatalogProductService {
     }
     const conditions: Prisma.Sql[] = [];
     if (brand) conditions.push(Prisma.sql`r.brand_id=${brand.id}::uuid`);
-    if (category) {
+    if (category)
       conditions.push(
-        includeDescendants
-          ? Prisma.sql`r.category_id IN (
-            WITH RECURSIVE descendants(id) AS (
-              SELECT id FROM category WHERE id=${category.id}::uuid AND state='ACTIVE'
-              UNION ALL
-              SELECT child.id FROM category child JOIN descendants parent ON child.parent_id=parent.id
-              WHERE child.state='ACTIVE'
-            ) SELECT id FROM descendants
-          )`
-          : Prisma.sql`r.category_id=${category.id}::uuid`,
+        this.publicCategoryScope(category.id, includeDescendants),
       );
-    }
     if (searchText !== undefined)
-      conditions.push(Prisma.sql`(
-        strpos(lower(concat_ws(' ',r.display_name,b.name,r.manufacturer_name_snapshot,
-          r.original_part_number_snapshot,r.modification_snapshot)),lower(${searchText}))>0
-        OR EXISTS (SELECT 1 FROM product_attribute_value sv
-          WHERE sv.product_revision_id=r.id AND sv.searchable_snapshot
-            AND strpos(lower(CASE sv.value_type
-              WHEN 'TEXT' THEN sv.text_value
-              WHEN 'ENUM' THEN sv.enum_label_snapshot
-              WHEN 'DECIMAL' THEN trim_scale(sv.numeric_value)::text
-              WHEN 'INTEGER' THEN trim_scale(sv.numeric_value)::text
-              WHEN 'BOOLEAN' THEN sv.boolean_value::text
-            END),lower(${searchText}))>0)
-      )`);
+      conditions.push(this.publicTextScope(searchText));
     conditions.push(...filterConditions);
     return this.publicProductFrom(conditions);
   }
 
   async searchPublicProducts(request: StaffRequest, queryValue: unknown) {
     const parsed = this.parsePublicSearchQuery(queryValue, 'products');
-    const { page, pageSize, sort } = parsed;
-    const from = await this.publicSearchFrom(parsed);
+    return this.publicProductPage(
+      request,
+      parsed,
+      await this.publicSearchFrom(parsed),
+    );
+  }
+
+  private async publicProductPage(
+    request: StaffRequest,
+    { page, pageSize, sort }: ParsedPublicSearch,
+    from: Prisma.Sql | null,
+    db: Prisma.TransactionClient = this.db,
+  ) {
     if (!from) return this.emptyPublicPage(request, page, pageSize);
     const order =
       sort === 'name_desc'
@@ -3500,10 +3543,10 @@ export class CatalogProductService {
           : sort === 'part_number_asc'
             ? Prisma.sql`r.original_part_number_snapshot ASC NULLS LAST,r.display_name ASC,p.slug ASC,p.id ASC`
             : Prisma.sql`r.display_name ASC,p.slug ASC,p.id ASC`;
-    const countRows = await this.db.$queryRaw<
+    const countRows = await db.$queryRaw<
       { total: bigint }[]
     >`SELECT count(*)::bigint AS total ${from}`;
-    const rows = await this.db.$queryRaw<PublicCardRow[]>`
+    const rows = await db.$queryRaw<PublicCardRow[]>`
       SELECT p.slug,r.display_name AS "displayName",r.manufacturer_name_snapshot AS "manufacturerName",
         r.original_part_number_snapshot AS "originalPartNumber",r.modification_snapshot AS modification,
         b.name AS "brandName",b.slug AS "brandSlug",c.name AS "categoryName",c.slug AS "categorySlug"
@@ -3521,6 +3564,235 @@ export class CatalogProductService {
         totalPages: Math.ceil(total / pageSize),
       },
     };
+  }
+
+  private selectionQuery(
+    request: StaffRequest,
+    queryValue: unknown,
+    kind: 'products' | 'facets' | 'attributes',
+  ) {
+    const query = parseSelectionQuery(request.originalUrl, queryValue, kind);
+    const { scope = 'subtree', facet, cursor, ...rest } = query;
+    const includeDescendants = scope === 'subtree';
+    if (kind === 'attributes')
+      return {
+        scope,
+        facet: [],
+        query: { ...rest, cursor },
+        includeDescendants,
+      };
+    return {
+      scope,
+      facet: typeof facet === 'string' ? [facet] : (facet ?? []),
+      query: rest,
+      includeDescendants,
+    };
+  }
+
+  private async selectionAttributes(
+    tx: Prisma.TransactionClient,
+    categorySlug: string | undefined,
+    includeDescendants: boolean,
+    codes?: string[],
+    after?: string,
+  ) {
+    if (!categorySlug)
+      return {
+        conditions: [],
+        definitions: new Map<string, SelectionDefinition>(),
+      };
+    const category = await tx.category.findFirst({
+      where: { slug: categorySlug, state: 'ACTIVE' },
+      select: { id: true },
+    });
+    if (!category) throw new StaffError('NOT_FOUND');
+    const conditions = [
+      this.publicCategoryScope(category.id, includeDescendants),
+    ];
+    const definitions =
+      codes?.length === 0
+        ? new Map<string, SelectionDefinition>()
+        : await readSelectionDefinitions(
+            tx,
+            this.publicProductFrom(conditions),
+            codes,
+            after,
+          );
+    return { conditions, definitions };
+  }
+
+  private async prepareSelection(
+    tx: Prisma.TransactionClient,
+    parsed: ParsedPublicSearch,
+    facets: string[],
+  ) {
+    const {
+      categorySlug,
+      includeDescendants,
+      searchText,
+      brandSlug,
+      parsedFilters,
+    } = parsed;
+    const { conditions, definitions } = await this.selectionAttributes(
+      tx,
+      categorySlug,
+      includeDescendants,
+      [...new Set([...facets, ...parsedFilters.map(({ code }) => code)])],
+    );
+    for (const code of facets)
+      if (!definitions.has(code))
+        throw validation('facet', 'UNKNOWN_ATTRIBUTE');
+    if (searchText !== undefined)
+      conditions.push(this.publicTextScope(searchText));
+
+    const compiled = new Map<string, Prisma.Sql>();
+    for (const [code, group] of selectionFilterGroups(parsedFilters)) {
+      const definition = definitions.get(code);
+      if (!definition) throw validation('filter', 'UNKNOWN_ATTRIBUTE');
+      const predicates = group.map((filter) =>
+        this.attributePredicate(filter, definition),
+      );
+      if (definition.valueType === 'TEXT' && group.length > 1)
+        throw validation('filter', 'INCOMPATIBLE_OPERATORS');
+      validateSelectionGroup(group);
+      const predicate = Prisma.join(
+        predicates,
+        group[0]!.operator === 'eq' ? ' OR ' : ' AND ',
+      );
+      compiled.set(
+        code,
+        Prisma.sql`EXISTS (
+        SELECT 1 FROM product_attribute_value v
+        WHERE v.product_revision_id=r.id AND v.category_id=r.category_id
+          AND v.filterable_snapshot AND ${selectionDefinitionIds(definition)}
+          AND (${predicate})
+      )`,
+      );
+    }
+
+    return {
+      definitions,
+      from: (omitCode?: string, omitBrand = false) =>
+        this.publicProductFrom([
+          ...conditions,
+          ...[...compiled].flatMap(([code, sql]) =>
+            code === omitCode ? [] : [sql],
+          ),
+          ...(!omitBrand && brandSlug !== undefined
+            ? [Prisma.sql`b.slug=${brandSlug}`]
+            : []),
+        ]),
+    };
+  }
+
+  async searchSelectionProducts(request: StaffRequest, queryValue: unknown) {
+    const input = this.selectionQuery(request, queryValue, 'products');
+    const parsed = this.parsePublicSearchQuery(
+      {
+        ...input.query,
+        includeDescendants: String(input.includeDescendants),
+      },
+      'products',
+      true,
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        const selection = await this.prepareSelection(tx, parsed, []);
+        return this.publicProductPage(request, parsed, selection.from(), tx);
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  async countSelectionFacets(request: StaffRequest, queryValue: unknown) {
+    const input = this.selectionQuery(request, queryValue, 'facets');
+    const parsed = this.parsePublicSearchQuery(
+      {
+        ...input.query,
+        includeDescendants: String(input.includeDescendants),
+      },
+      'products',
+      true,
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        const selection = await this.prepareSelection(tx, parsed, input.facet);
+        const [row] = await tx.$queryRaw<{ count: bigint }[]>`
+        SELECT count(*)::bigint AS count ${selection.from()}
+      `;
+        const brands = await readSelectionBrands(
+          tx,
+          selection.from(undefined, true),
+          parsed.brandSlug,
+        );
+        const facets = [];
+        for (const code of input.facet) {
+          const definition = selection.definitions.get(code)!;
+          facets.push(
+            await readSelectionFacet(tx, selection.from(code), definition),
+          );
+        }
+        return {
+          data: { total: Number(row?.count ?? 0n), brands, facets },
+          meta: { requestId: request.requestId },
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  async listSelectionAttributes(request: StaffRequest, queryValue: unknown) {
+    const input = this.selectionQuery(request, queryValue, 'attributes');
+    const categorySlug = input.query.categorySlug;
+    const pageSize = pageNumber(input.query.pageSize, 10, 10, 'pageSize');
+    const scope = publicDirectoryScope('filters', [
+      'selection',
+      categorySlug,
+      input.scope,
+    ]);
+    const after = decodePublicDirectoryCursor(
+      'cursor' in input.query ? input.query.cursor : undefined,
+      scope,
+      ATTRIBUTE_CODE,
+      80,
+    );
+    return this.db.$transaction(
+      async (tx) => {
+        const { definitions } = await this.selectionAttributes(
+          tx,
+          categorySlug,
+          input.includeDescendants,
+          undefined,
+          after,
+        );
+        const rows = [...definitions.values()];
+        const data = rows
+          .slice(0, pageSize)
+          .map(
+            ({ code, label, valueType, unitCode, unitLabel, enumOptions }) => ({
+              code,
+              label,
+              valueType,
+              unitCode,
+              unitLabel,
+              operators: PUBLIC_FILTER_OPERATORS[valueType],
+              ...(valueType === 'ENUM' ? { enumOptions } : {}),
+            }),
+          );
+        return {
+          data,
+          meta: {
+            requestId: request.requestId,
+            pageSize,
+            nextCursor:
+              rows.length > pageSize
+                ? encodePublicDirectoryCursor(scope, data.at(-1)!.code)
+                : null,
+          },
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   async listPublicBrands(request: StaffRequest, queryValue: unknown) {

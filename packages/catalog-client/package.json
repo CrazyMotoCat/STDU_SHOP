@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./schema": "./src/schema.d.ts",
+    "./selection-schema": "./src/selection-schema.d.ts",
     "./document-schema": "./src/document-schema.d.ts"
   }
 }

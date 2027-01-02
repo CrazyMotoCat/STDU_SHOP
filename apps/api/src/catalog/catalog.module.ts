@@ -4,6 +4,7 @@ import {
   CatalogPublicController,
   CatalogStaffController,
 } from './catalog.controller.js';
+import { CatalogSelectionController } from './catalog-selection.controller.js';
 import { CatalogService } from './catalog.service.js';
 import { CatalogProductService } from './catalog.product.service.js';
 import { CatalogImportController } from '../catalog-import/catalog-import.controller.js';
@@ -15,6 +16,7 @@ import { PrivateFileStorage } from '../storage/private-file-storage.js';
   controllers: [
     CatalogStaffController,
     CatalogPublicController,
+    CatalogSelectionController,
     CatalogImportController,
   ],
   exports: [CatalogProductService],

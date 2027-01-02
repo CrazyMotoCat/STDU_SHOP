@@ -1,0 +1,829 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "STDU public catalog selection",
+    "version": "1.2.0",
+    "description": "Approved additive selection contract. Existing catalog OpenAPI 1.1.0 remains authoritative for all existing operations."
+  },
+  "tags": [
+    {
+      "name": "catalog-public"
+    }
+  ],
+  "paths": {
+    "/v1/public/catalog/selection/products": {
+      "get": {
+        "operationId": "searchPublicCatalogSelectionProducts",
+        "tags": ["catalog-public"],
+        "summary": "Search published products with selection filters",
+        "description": "All conditions apply to the current published revision. Product cards and pagination use the existing public shape.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "categorySlug",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "description": "Active category. Required for technical filters, requested attribute counts, the attributes directory, and exact scope."
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["exact", "subtree"],
+              "default": "subtree"
+            },
+            "description": "exact uses only the selected category. subtree includes its active descendants. Omitting categorySlug selects the whole catalog when no attribute codes or technical filters are supplied."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Same literal substring search as the existing catalog products operation. Empty string is treated as absent."
+          },
+          {
+            "name": "brandSlug",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "description": "Exact active public brand. An unknown or inactive brand returns an empty result."
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 40,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 240
+              }
+            },
+            "description": "Repeat attributeCode:operator:value. Within an attribute, distinct eq values are alternatives. Between attributes, all conditions must match. Typed validation, canonical numbers, duplicate detection and valid combinations are specified in the amendment.",
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10000,
+              "default": 1
+            },
+            "description": "Result page."
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 24
+            },
+            "description": "Results per page."
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["name_asc", "name_desc", "brand_asc", "part_number_asc"],
+              "default": "name_asc"
+            },
+            "description": "Sort using the current catalog ordering and stable product slug tie-break."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current published catalog data.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./R1-004-catalog.openapi.json#/components/schemas/PublicCatalogProductListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/public/catalog/selection/facets": {
+      "get": {
+        "operationId": "countPublicCatalogSelectionFacets",
+        "tags": ["catalog-public"],
+        "summary": "Count matches and contextual facet alternatives",
+        "description": "Counts omit their own group. All counts in one response are computed over the same read snapshot.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "categorySlug",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "description": "Active category. Required for technical filters, requested attribute counts, the attributes directory, and exact scope."
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["exact", "subtree"],
+              "default": "subtree"
+            },
+            "description": "exact uses only the selected category. subtree includes its active descendants. Omitting categorySlug selects the whole catalog when no attribute codes or technical filters are supplied."
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 128
+            },
+            "description": "Same literal substring search as the existing catalog products operation. Empty string is treated as absent."
+          },
+          {
+            "name": "brandSlug",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "description": "Exact active public brand. An unknown or inactive brand returns an empty result."
+          },
+          {
+            "name": "filter",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 40,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 3,
+                "maxLength": 240
+              }
+            },
+            "description": "Repeat attributeCode:operator:value. Within an attribute, distinct eq values are alternatives. Between attributes, all conditions must match. Typed validation, canonical numbers, duplicate detection and valid combinations are specified in the amendment.",
+            "style": "form",
+            "explode": true
+          },
+          {
+            "name": "facet",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 24,
+              "uniqueItems": true,
+              "items": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              }
+            },
+            "description": "Distinct known attribute codes from the selection attributes directory. Omit for total and brands only. Response facets are sorted by code.",
+            "style": "form",
+            "explode": true
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current published catalog data.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogSelectionFacetsResponse"
+                },
+                "examples": {
+                  "armat": {
+                    "summary": "Selected B and C with remaining contextual alternatives",
+                    "value": {
+                      "data": {
+                        "total": 5,
+                        "brands": {
+                          "status": "complete",
+                          "values": [
+                            {
+                              "slug": "iek",
+                              "name": "IEK",
+                              "count": 5
+                            }
+                          ],
+                          "selected": null
+                        },
+                        "facets": [
+                          {
+                            "code": "trip_curve",
+                            "valueType": "ENUM",
+                            "status": "complete",
+                            "values": [
+                              {
+                                "value": "b",
+                                "count": 2
+                              },
+                              {
+                                "value": "c",
+                                "count": 3
+                              },
+                              {
+                                "value": "d",
+                                "count": 3
+                              },
+                              {
+                                "value": "k",
+                                "count": 1
+                              },
+                              {
+                                "value": "z",
+                                "count": 1
+                              }
+                            ]
+                          }
+                        ]
+                      },
+                      "meta": {
+                        "requestId": "48de6413-4030-4b6c-abc1-4c202325f603"
+                      }
+                    }
+                  },
+                  "zeroAndLimit": {
+                    "summary": "Empty selection versus unavailable numeric options",
+                    "value": {
+                      "data": {
+                        "total": 0,
+                        "brands": {
+                          "status": "complete",
+                          "values": [],
+                          "selected": {
+                            "slug": "iek",
+                            "name": "IEK",
+                            "count": 0
+                          }
+                        },
+                        "facets": [
+                          {
+                            "code": "outdoor",
+                            "valueType": "BOOLEAN",
+                            "status": "complete",
+                            "values": []
+                          },
+                          {
+                            "code": "rated_current",
+                            "valueType": "DECIMAL",
+                            "status": "limit_exceeded",
+                            "values": []
+                          }
+                        ]
+                      },
+                      "meta": {
+                        "requestId": "a7d2ca49-cba7-437e-a362-aacf811626d7"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/Unavailable"
+          }
+        }
+      }
+    },
+    "/v1/public/catalog/selection/attributes": {
+      "get": {
+        "operationId": "listPublicCatalogSelectionAttributes",
+        "tags": ["catalog-public"],
+        "summary": "List compatible selection attributes",
+        "description": "Scope-only directory. Cursor is bound to the category and scope. Attributes are sorted by code.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "categorySlug",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120,
+              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+            },
+            "description": "Active category. Required for technical filters, requested attribute counts, the attributes directory, and exact scope.",
+            "required": true
+          },
+          {
+            "name": "scope",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": ["exact", "subtree"],
+              "default": "subtree"
+            },
+            "description": "exact uses only the selected category. subtree includes its active descendants. Omitting categorySlug selects the whole catalog when no attribute codes or technical filters are supplied."
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            },
+            "description": "Opaque cursor from this directory and the same category and scope."
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 10,
+              "default": 10
+            },
+            "description": "Attributes per page."
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current published catalog data.",
+            "headers": {
+              "X-Request-Id": {
+                "schema": {
+                  "type": "string",
+                  "format": "uuid"
+                }
+              },
+              "Cache-Control": {
+                "schema": {
+                  "type": "string",
+                  "const": "no-store"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "./R1-004-catalog.openapi.json#/components/schemas/PublicCatalogCategoryFilterListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/ValidationError"
+          },
+          "404": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/InternalError"
+          },
+          "503": {
+            "$ref": "./R1-004-catalog.openapi.json#/components/responses/Unavailable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "CatalogSelectionChoice": {
+        "type": "object",
+        "description": "Canonical enum code, true/false, or canonical number. Zero-count options are omitted when complete.",
+        "additionalProperties": false,
+        "required": ["value", "count"],
+        "properties": {
+          "value": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "CatalogSelectionBrand": {
+        "type": "object",
+        "description": "Brand count with the selected brand predicate omitted.",
+        "additionalProperties": false,
+        "required": ["slug", "name", "count"],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        }
+      },
+      "CatalogSelectionFacet": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "const": "BOOLEAN"
+              },
+              "status": {
+                "type": "string",
+                "const": "complete"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Canonical enum code, true/false, or canonical number. Zero-count options are omitted when complete.",
+                  "additionalProperties": false,
+                  "required": ["value", "count"],
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "enum": ["false", "true"]
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "maxItems": 2
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "const": "ENUM"
+              },
+              "status": {
+                "type": "string",
+                "const": "complete"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Canonical enum code, true/false, or canonical number. Zero-count options are omitted when complete.",
+                  "additionalProperties": false,
+                  "required": ["value", "count"],
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80,
+                      "pattern": "^[a-z][a-z0-9_-]{0,79}$"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "maxItems": 200
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "const": "INTEGER"
+              },
+              "status": {
+                "type": "string",
+                "const": "complete"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Canonical enum code, true/false, or canonical number. Zero-count options are omitted when complete.",
+                  "additionalProperties": false,
+                  "required": ["value", "count"],
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "maxLength": 17,
+                      "pattern": "^(0|-?[1-9][0-9]*)$"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "maxItems": 200
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "const": "DECIMAL"
+              },
+              "status": {
+                "type": "string",
+                "const": "complete"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "description": "Canonical enum code, true/false, or canonical number. Zero-count options are omitted when complete.",
+                  "additionalProperties": false,
+                  "required": ["value", "count"],
+                  "properties": {
+                    "value": {
+                      "type": "string",
+                      "maxLength": 64,
+                      "pattern": "^(0|-?[1-9][0-9]*|-?(0|[1-9][0-9]*)\\.[0-9]*[1-9])$"
+                    },
+                    "count": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  }
+                },
+                "maxItems": 200
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "enum": ["DECIMAL", "INTEGER"]
+              },
+              "status": {
+                "type": "string",
+                "const": "limit_exceeded"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSelectionChoice"
+                },
+                "maxItems": 0
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["code", "valueType", "status", "values"],
+            "properties": {
+              "code": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 80,
+                "pattern": "^[a-z][a-z0-9_]{1,79}$"
+              },
+              "valueType": {
+                "type": "string",
+                "const": "TEXT"
+              },
+              "status": {
+                "type": "string",
+                "const": "unsupported"
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSelectionChoice"
+                },
+                "maxItems": 0
+              }
+            }
+          }
+        ]
+      },
+      "CatalogSelectionFacetsResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["total", "brands", "facets"],
+            "properties": {
+              "total": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "brands": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["status", "values", "selected"],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": ["complete", "limited"]
+                  },
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/CatalogSelectionBrandAlternative"
+                    },
+                    "maxItems": 200
+                  },
+                  "selected": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/CatalogSelectionBrand"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                }
+              },
+              "facets": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSelectionFacet"
+                },
+                "maxItems": 24
+              }
+            }
+          },
+          "meta": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requestId"],
+            "properties": {
+              "requestId": {
+                "type": "string",
+                "format": "uuid"
+              }
+            }
+          }
+        }
+      },
+      "CatalogSelectionBrandAlternative": {
+        "type": "object",
+        "description": "Brand count with the selected brand predicate omitted.",
+        "additionalProperties": false,
+        "required": ["slug", "name", "count"],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120,
+            "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "count": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        }
+      }
+    }
+  }
+}
