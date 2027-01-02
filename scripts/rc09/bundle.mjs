@@ -12,6 +12,18 @@ export const makeKey = () =>
   ]);
 const header = Buffer.from('STDU-RC09-TEST-v1\0'),
   safe = /^(?:database\.dump|config\.json|private\/[0-9a-f]{64})$/;
+export function settings(git, witness) {
+  return {
+    version: 1,
+    checkout: git.commit,
+    tree: git.tree,
+    migrationLedger: witness.ledger,
+    postgres: '18.6',
+    storageReader: 'PrivateFileStorage/v1',
+    maxOriginalBytes: 4096,
+    namespace: 'originals',
+  };
+}
 export async function encrypt(body, key) {
   const bytes = json(body);
   assert(bytes.length + header.length + 28 <= LIMIT);
@@ -108,7 +120,7 @@ export async function preflight(raw, key, receipt) {
     run: m.run,
     source: m.source,
     snapshot: m.snapshot,
-    files: m.witness.files,
+    settings: settings(m.git, m.witness),
   });
   const rows = m.witness.files;
   assert.equal(rows.length, 2);
@@ -118,7 +130,11 @@ export async function preflight(raw, key, receipt) {
   );
   for (const row of rows) {
     const b = members.get('private/' + row.key);
-    assert(b.length === row.bytes && hash(b) === row.hash);
+    assert(
+      b.length === row.bytes &&
+        b.length <= settings(m.git, m.witness).maxOriginalBytes &&
+        hash(b) === row.hash,
+    );
   }
   return { manifest: m, members };
 }

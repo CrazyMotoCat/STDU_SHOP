@@ -1,11 +1,11 @@
 // Clusters are invented here. No existing instance, URI, archive path or key is accepted.
 import assert from 'node:assert/strict';
-import { spawn, execFile } from 'node:child_process';
-import { once } from 'node:events';
+import { startOwned } from '../m2-final/owned-process.mjs';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { child, put, LIMIT } from './storage.mjs';
+import { hash } from './bundle.mjs';
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export function environment(home) {
   return {
@@ -22,26 +22,78 @@ export function environment(home) {
       : {}),
   };
 }
-export function run(path, args, env, { input, cwd, timeout = 90000 } = {}) {
-  return new Promise((ok, no) => {
-    const sub = execFile(
-      path,
-      args,
-      { env, cwd, timeout, encoding: 'buffer', maxBuffer: LIMIT },
-      (error, out, err) =>
-        error
-          ? no(
-              new Error(
-                path.split('/').pop() +
-                  ' failed: ' +
-                  err.toString().slice(-1100),
-              ),
-            )
-          : ok(out),
-    );
-    sub.stdin.on('error', () => {});
-    sub.stdin.end(input);
+let uncertainty = false;
+const active = new Set();
+const finish = async (owner) => {
+  try {
+    return await owner.stop();
+  } catch (e) {
+    uncertainty = true;
+    throw e;
+  }
+};
+export const stopCommands = () => {
+  for (const owner of active) void finish(owner).catch(() => {});
+};
+export const processCleanupCertain = () => !uncertainty;
+export async function run(
+  path,
+  args,
+  env,
+  { input, cwd, timeout = 90000 } = {},
+) {
+  // The existing Linux subreaper owns grandchildren as well as a command PID.
+  // Never emit raw stdout (dump bytes); allow only a bounded synthetic error tail.
+  const owner = startOwned(path, args, {
+    env,
+    cwd,
+    stdio: ['pipe', 'pipe', 'pipe'],
   });
+  active.add(owner);
+  let timer,
+    overflow = false,
+    total = 0,
+    stderr = '',
+    readOnly = false;
+  const chunks = [];
+  owner.p.stdout.on('data', (b) => {
+    total += b.length;
+    if (total <= LIMIT) chunks.push(b);
+    else {
+      overflow = true;
+      void owner.stop().catch(() => {
+        uncertainty = true;
+      });
+    }
+  });
+  owner.p.stderr.on('data', (b) => {
+    const s = stderr + b;
+    readOnly ||= /read-only transaction/i.test(s);
+    stderr = s.slice(-2000);
+  });
+  owner.p.stdin.on('error', () => {});
+  owner.p.stdin.end(input);
+  try {
+    const result = await Promise.race([
+      owner.closed,
+      new Promise((_, no) => {
+        timer = setTimeout(() => no(Error('owned command deadline')), timeout);
+      }),
+    ]);
+    if (result.error || result.signal || result.code === 125)
+      uncertainty = true;
+    if (result.code !== 0 || result.signal || result.error || overflow)
+      throw Error(
+        path.split('/').pop() +
+          ' failed: ' +
+          (readOnly ? 'read-only transaction' : stderr.slice(-1100)),
+      );
+    return Buffer.concat(chunks, total);
+  } finally {
+    clearTimeout(timer);
+    active.delete(owner);
+    await finish(owner);
+  }
 }
 export async function version(bin, env) {
   for (const n of ['postgres', 'initdb', 'pg_dump', 'pg_restore', 'psql']) {
@@ -82,7 +134,7 @@ export class Cluster {
       ],
       this.env,
     );
-    const p = spawn(
+    const server = startOwned(
       join(this.bin, 'postgres'),
       [
         '-D',
@@ -100,8 +152,8 @@ export class Cluster {
       ],
       { env: this.env, stdio: ['ignore', 'ignore', 'pipe'] },
     );
-    this.sub = p;
-    this.closed = once(p, 'exit');
+    this.owner = server;
+    const p = server.p;
     let log = '';
     p.stderr.on('data', (d) => {
       log = (log + d).slice(-1200);
@@ -115,7 +167,7 @@ export class Cluster {
           break;
         }
       } catch {
-        // Socket/instance may not be ready yet.
+        /* The socket may not be ready yet. */
       }
       await delay(50);
     }
@@ -125,27 +177,38 @@ export class Cluster {
       'SELECT system_identifier FROM pg_control_system()',
     );
     assert.match(this.id, /^[0-9]{12,21}$/);
+    this.ready = true;
     await this.sql('postgres', 'CREATE ROLE stdu_runtime ' + flags);
   }
   async stop() {
-    if (!this.sub || this.sub.exitCode !== null || this.sub.signalCode) return;
-    const p = this.sub;
-    p.kill('SIGINT');
-    let timer;
-    try {
-      await Promise.race([
-        this.closed,
-        new Promise((_, no) => {
-          timer = setTimeout(() => no(Error('owned PG stop timeout')), 15000);
-        }),
-      ]);
-    } catch {
-      p.kill('SIGKILL');
-      await this.closed;
-      throw Error('unclean owned PG shutdown');
-    } finally {
-      clearTimeout(timer);
-    }
+    if (!this.owner) return;
+    const owner = this.owner,
+      p = owner.p;
+    const unexpectedlyExited = p.exitCode !== null || p.signalCode !== null;
+    const r = await owner.stop();
+    this.owner = null;
+    // 143 is the verified subreaper acknowledgment of the requested SIGTERM:
+    // it has reaped *all* descendants. A spontaneous exit after readiness never passes.
+    if (this.ready)
+      assert(
+        !unexpectedlyExited && r.code === 143 && !r.signal && !r.error,
+        'unconfirmed PostgreSQL lifecycle',
+      );
+    assert(
+      !r.error && !r.signal && r.code !== 125,
+      'unconfirmed process containment',
+    );
+  }
+  async schema(db) {
+    // Identical pinned pg_dump, no random psql framing token. This SQL is only
+    // hashed, never executed. The custom-format archive remains the restore source.
+    return hash(
+      await run(
+        join(this.bin, 'pg_dump'),
+        [...this.args(db), '--schema-only', '--restrict-key=RC09TESTSCHEMA'],
+        this.env,
+      ),
+    );
   }
   args(db) {
     assert(['postgres', 'stdu_a', 'stdu_b', 'stdu_target'].includes(db));
@@ -216,6 +279,7 @@ export class Cluster {
         flags +
         '; CREATE DATABASE stdu_target TEMPLATE template0',
     );
+    this.emptySchema = await this.schema('stdu_target');
   }
   async targetState() {
     return this.sql(

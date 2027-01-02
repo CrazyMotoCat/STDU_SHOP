@@ -2,7 +2,21 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as fs from 'node:fs';
 import { join } from 'node:path';
-import { makeKey, pack, encrypt, preflight, hash, json } from './bundle.mjs';
+import {
+  run,
+  Cluster,
+  environment,
+  processCleanupCertain,
+} from './postgres.mjs';
+import {
+  makeKey,
+  pack,
+  encrypt,
+  preflight,
+  hash,
+  json,
+  settings,
+} from './bundle.mjs';
 import { temp, child, get, put, names, cleanup, LIMIT } from './storage.mjs';
 function sample(marker) {
   const payloads = [
@@ -16,9 +30,13 @@ function sample(marker) {
   }));
   const facts = {
     run: 'test',
+    git: {
+      commit: hash('commit').slice(0, 40),
+      tree: hash('tree').slice(0, 40),
+    },
     source: marker,
     snapshot: marker + '-cut',
-    witness: { files },
+    witness: { files, ledger: hash('ledger') },
   };
   const config = json({
     v: 1,
@@ -26,7 +44,7 @@ function sample(marker) {
     run: facts.run,
     source: facts.source,
     snapshot: facts.snapshot,
-    files,
+    settings: settings(facts.git, facts.witness),
   });
   return pack(facts, [
     ['database.dump', Buffer.from(marker + ' dump')],
@@ -166,5 +184,69 @@ test('cleanup refuses substituted owned directory and leaves the foreign sentine
   } finally {
     cleanup(a, [d]);
     cleanup(foreign);
+  }
+});
+
+test('unapproved adapter, checkout binding or reader byte ceiling refuses even with a matching test receipt', async () => {
+  for (const [field, value] of [
+    ['storageReader', 'other'],
+    ['maxOriginalBytes', 16384],
+    ['checkout', 'other'],
+  ]) {
+    const a = sample('a'),
+      k = await makeKey(),
+      body = structuredClone(a.body),
+      entry = body.entries.find(([n]) => n === 'config.json');
+    const config = JSON.parse(Buffer.from(entry[1], 'base64'));
+    config.settings[field] = value;
+    const bytes = json(config);
+    entry[1] = bytes.toString('base64');
+    body.manifest.index['config.json'] = {
+      length: bytes.length,
+      hash: hash(bytes),
+    };
+    await assert.rejects(
+      preflight(await encrypt(body, k), k, hash(json(body.manifest))),
+    );
+  }
+});
+
+test('shutdown cannot certify an already-dead or unexpectedly signaled PostgreSQL', async () => {
+  for (const [code, signal] of [
+    [1, null],
+    [0, null],
+    [null, 'SIGKILL'],
+  ]) {
+    const fake = {
+      ready: true,
+      owner: {
+        p: { exitCode: code, signalCode: signal },
+        stop: async () => ({ code, signal }),
+      },
+    };
+    await assert.rejects(
+      Cluster.prototype.stop.call(fake),
+      /unconfirmed PostgreSQL lifecycle/,
+    );
+  }
+});
+test('owned process timeout reaps its child and grandchild before returning', async () => {
+  const home = temp('process');
+  const path = join(home.path, 'pid');
+  try {
+    const childScript =
+      "const {spawn}=require('node:child_process');const fs=require('node:fs');const p=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{stdio:'ignore'});fs.writeFileSync(process.argv[1],String(p.pid),{mode:0o600});setInterval(()=>{},1000);";
+    await assert.rejects(
+      run(process.execPath, ['-e', childScript, path], environment(home), {
+        timeout: 1200,
+      }),
+      /owned command deadline/,
+    );
+    const pid = Number(get(home, 'pid').toString());
+    assert(Number.isSafeInteger(pid) && pid > 1);
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+    assert.equal(processCleanupCertain(), true);
+  } finally {
+    cleanup(home);
   }
 });

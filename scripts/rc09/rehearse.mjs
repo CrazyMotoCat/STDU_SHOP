@@ -7,7 +7,14 @@ import { join, isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { makeKey, preflight, encrypt, hash } from './bundle.mjs';
 import { temp, child, get, put, names, cleanup } from './storage.mjs';
-import { Cluster, root, environment, version } from './postgres.mjs';
+import {
+  Cluster,
+  root,
+  environment,
+  version,
+  processCleanupCertain,
+  stopCommands,
+} from './postgres.mjs';
 import { witness, capture, applicationRead } from './fixture.mjs';
 export const denials = [
   'wrong-key',
@@ -27,6 +34,8 @@ export const denials = [
   'foreign-volume',
   'nonempty-volume',
   'nonempty-database',
+  'nonempty-routine',
+  'nonempty-config',
   'linked-vault-file',
 ];
 async function main() {
@@ -53,7 +62,10 @@ async function main() {
   assert.match(tree, /^[a-f0-9]{40}$/);
   const controller = new AbortController(),
     alive = () => controller.signal.throwIfAborted(),
-    abort = () => controller.abort(new Error('interrupted'));
+    abort = () => {
+      controller.abort(new Error('interrupted'));
+      stopCommands();
+    };
   process.on('SIGINT', abort);
   process.on('SIGTERM', abort);
   let base,
@@ -75,7 +87,10 @@ async function main() {
     const home = dir('home'),
       va = dir('source-a'),
       vb = dir('source-b'),
-      firstDest = dir('destination');
+      ca = dir('config-a'),
+      cb = dir('config-b'),
+      firstDest = dir('destination'),
+      firstConfig = dir('destination-config');
     const env = environment(home),
       id = randomUUID(),
       key = await makeKey();
@@ -86,9 +101,9 @@ async function main() {
     await source.start();
     alive();
     await source.prepareSource(home);
-    const a = await capture(source, 'stdu_a', va, id, { commit, tree });
+    const a = await capture(source, 'stdu_a', va, ca, id, { commit, tree });
     alive();
-    const b = await capture(source, 'stdu_b', vb, id, { commit, tree });
+    const b = await capture(source, 'stdu_b', vb, cb, id, { commit, tree });
     assert.notEqual(a.receipt, b.receipt);
     put(vault, 'point-a.enc', await encrypt(a.body, key));
     put(vault, 'point-b.enc', await encrypt(b.body, key));
@@ -100,7 +115,8 @@ async function main() {
     assert.notEqual(source.id, target.id);
     let writes = 0,
       appReads = 0,
-      destination = firstDest;
+      destination = firstDest,
+      configDest = firstConfig;
     const passed = [];
     const restore = async (load, k = key, db = target, v = destination) => {
       alive();
@@ -115,7 +131,14 @@ async function main() {
         [db.id, 'stdu_target', '0', '0', '0'],
         'DB not empty/isolated',
       );
+      assert.equal(
+        await db.schema('stdu_target'),
+        db.emptySchema,
+        'target schema not pristine',
+      );
+      assert.deepEqual(manifest.git, { commit, tree });
       assert.deepEqual(names(v), [], 'volume not empty');
+      assert.deepEqual(names(configDest), [], 'config not empty');
       alive();
       // Single write boundary after authentication, closed inventory, pairing
       // and pristine destination guards. Never launch the app on partial state.
@@ -123,29 +146,34 @@ async function main() {
       await db.restore(members.get('database.dump'));
       for (const row of manifest.witness.files)
         put(v, row.key, members.get('private/' + row.key));
-      put(v, 'config.json', members.get('config.json'));
+      put(configDest, 'config.json', members.get('config.json'));
       assert.deepEqual(
         names(v),
-        [...manifest.witness.files.map((x) => x.key), 'config.json'].sort(),
+        manifest.witness.files.map((x) => x.key).sort(),
       );
+      assert.deepEqual(names(configDest), ['config.json']);
       const actual = await witness(db, 'stdu_target');
       assert.deepEqual(actual, a.witness);
       for (const row of actual.files)
         assert.equal(hash(get(v, row.key)), row.hash);
-      assert(get(v, 'config.json').equals(members.get('config.json')));
+      assert(get(configDest, 'config.json').equals(members.get('config.json')));
       alive();
-      await applicationRead(v, actual.files, env);
+      await applicationRead(v, actual.files, configDest, env);
       appReads = actual.files.length;
     };
     const no = async (label, trial, matcher) => {
       const state = await target.targetState(),
+        shape = await target.schema('stdu_target'),
         files = names(destination),
+        config = names(configDest),
         before = writes;
       await assert.rejects(trial, matcher);
       alive();
       assert.equal(writes, before);
       assert.equal(await target.targetState(), state);
+      assert.equal(await target.schema('stdu_target'), shape);
       assert.deepEqual(names(destination), files);
+      assert.deepEqual(names(configDest), config);
       passed.push(label);
     };
     await no('wrong-key', async () => restore(() => valid, await makeKey()), {
@@ -244,6 +272,25 @@ async function main() {
       '9',
     );
     await target.sql('stdu_target', 'DROP TABLE public.rc09_control');
+    await target.sql(
+      'stdu_target',
+      'CREATE FUNCTION public.rc09_control() RETURNS int LANGUAGE sql AS $ SELECT 1 $',
+    );
+    await no(
+      'nonempty-routine',
+      () => restore(() => valid),
+      /target schema not pristine/,
+    );
+    assert.equal(
+      await target.sql('stdu_target', 'SELECT public.rc09_control()'),
+      '1',
+    );
+    await target.sql('stdu_target', 'DROP FUNCTION public.rc09_control()');
+    put(configDest, 'sentinel', Buffer.from('OWNED CONFIG'));
+    await no('nonempty-config', () => restore(() => valid), /config not empty/);
+    assert.equal(get(configDest, 'sentinel').toString(), 'OWNED CONFIG');
+    configDest.check();
+    fs.unlinkSync(join(configDest.path, 'sentinel'));
     vault.check();
     fs.symlinkSync(join(vault.path, 'point-a.enc'), join(vault.path, 'link'));
     await no('linked-vault-file', () => restore(() => get(vault, 'link')), {
@@ -264,6 +311,8 @@ async function main() {
     await assert.rejects(() => restore(() => valid), /read-only transaction/i);
     assert.equal(await target.targetState(), faultBefore);
     assert.deepEqual(names(destination), []);
+    assert.deepEqual(names(configDest), []);
+    assert.equal(await target.schema('stdu_target'), target.emptySchema);
     assert.equal(writes, 1);
     assert.equal(await target.sql('postgres', oidQuery), oldOid);
     await target.sql(
@@ -272,20 +321,21 @@ async function main() {
     );
     assert.notEqual(await target.sql('postgres', oidQuery), oldOid);
     destination = dir('fresh-destination');
+    configDest = dir('fresh-config');
     const start = performance.now();
     await restore(() => get(vault, 'point-a.enc'));
     const syntheticRestoreMs = Math.ceil(performance.now() - start);
     assert.equal(writes, 2);
     assert.equal(appReads, 2);
-    for (const [db, v, entry] of [
-      ['stdu_a', va, a],
-      ['stdu_b', vb, b],
+    for (const [db, v, cfg, entry] of [
+      ['stdu_a', va, ca, a],
+      ['stdu_b', vb, cb, b],
     ]) {
       assert.deepEqual(await witness(source, db), entry.witness);
       for (const r of entry.witness.files)
         assert.equal(hash(get(v, r.key)), r.hash);
       assert.equal(
-        hash(get(v, 'config.json')),
+        hash(get(cfg, 'config.json')),
         entry.body.manifest.index['config.json'].hash,
       );
     }
@@ -297,6 +347,7 @@ async function main() {
       applicationOriginals: appReads,
       migrations: a.witness.migrations,
       foreignKeys: a.witness.foreignKeys,
+      tables: a.witness.tables,
       revisionLinks: 2,
       postAuthRestoreAttempts: writes,
       successfulRestores: 1,
@@ -316,7 +367,8 @@ async function main() {
           stopped = false;
         }
       }
-      if (vault) cleanup(vault);
+      stopped = stopped && processCleanupCertain();
+      if (vault && stopped) cleanup(vault);
       if (base && stopped) cleanup(base, owned);
       assert(stopped, 'shutdown not confirmed');
     } finally {

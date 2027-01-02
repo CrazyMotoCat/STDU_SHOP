@@ -10,11 +10,12 @@ assert.equal(x.profile, 'RC09_SYNTHETIC_1');
 assert.equal(x.commit, commit);
 assert.equal(x.tree, tree);
 assert.deepEqual(x.denials, denials);
-assert.equal(new Set(x.denials).size, 18);
+assert.equal(new Set(x.denials).size, 20);
 assert.equal(x.applicationOriginals, 2);
 assert.equal(x.revisionLinks, 2);
 assert(
   x.migrations >= 15 &&
+    x.tables >= 40 &&
     x.foreignKeys >= 100 &&
     Number.isSafeInteger(x.syntheticRestoreMs) &&
     x.syntheticRestoreMs > 0,
