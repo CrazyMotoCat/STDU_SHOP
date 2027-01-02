@@ -4,6 +4,7 @@ import { closeSync, existsSync, lstatSync, mkdirSync, openSync } from 'node:fs';
 import { dirname, isAbsolute, resolve } from 'node:path';
 import type { LabState } from './types.js';
 import { assertRevisionIntegrity } from './domain.js';
+import { procurementHistory } from './procurement-commands.js';
 
 const APPLICATION_ID = 1398034764;
 const MAX_STATE_BYTES = 8 * 1024 * 1024;
@@ -51,7 +52,7 @@ export class QuoteLabStore {
         const version = this.db
           .prepare('PRAGMA user_version')
           .get()?.user_version;
-        if (appId !== APPLICATION_ID || version !== 1)
+        if (appId !== APPLICATION_ID || (version !== 1 && version !== 2))
           throw new Error('LAB_DB_MARKER_MISMATCH');
         this.read();
       }
@@ -64,12 +65,15 @@ export class QuoteLabStore {
 
   read(): LabState {
     const row = this.db
-      .prepare('SELECT body FROM quote_lab_state WHERE id=1')
+      .prepare(
+        'SELECT body, (SELECT user_version FROM pragma_user_version) AS marker FROM quote_lab_state WHERE id=1',
+      )
       .get();
     if (typeof row?.body !== 'string') throw new Error('LAB_DB_INVALID_STATE');
     const state = JSON.parse(row.body) as LabState;
     if (
-      state.schemaVersion !== 1 ||
+      (row.marker !== 1 && row.marker !== 2) ||
+      state.schemaVersion !== row.marker ||
       !Array.isArray(state.revisions) ||
       !Array.isArray(state.accesses)
     )
@@ -81,6 +85,9 @@ export class QuoteLabStore {
       !Array.isArray(state.feedback)
     )
       throw new Error('LAB_DB_INVALID_STATE');
+    const choices = procurementHistory(state);
+    const expectedMarker = choices.length === 0 ? 1 : 2;
+    if (row.marker !== expectedMarker) throw new Error('LAB_DB_INVALID_STATE');
     for (const revision of state.revisions)
       assertRevisionIntegrity(state, revision);
     return state;
@@ -91,7 +98,21 @@ export class QuoteLabStore {
     this.inTransaction = true;
     try {
       const state = this.read();
+      const before = state.schemaVersion;
       const result = fn(state);
+      const choices = procurementHistory(state);
+      if (
+        state.schemaVersion !== before ||
+        (before === 2 && choices.length === 0)
+      )
+        throw new Error('LAB_DB_INVALID_STATE');
+      if (before === 1 && choices.length) {
+        // Both changes are transactional. The header blocks old opens, the JSON
+        // envelope also blocks reads/writes by an already running v1 process.
+        // Neither the private revision snapshots nor their PDFs are rewritten.
+        state.schemaVersion = 2;
+        this.db.exec('PRAGMA user_version = 2');
+      }
       const body = JSON.stringify(state);
       if (Buffer.byteLength(body) > MAX_STATE_BYTES)
         throw new Error('LAB_DB_LIMIT');

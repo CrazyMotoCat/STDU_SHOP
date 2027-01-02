@@ -13,9 +13,11 @@ const engineer = 'E'.repeat(43);
 const manager = 'M'.repeat(43);
 const input = (
   expiresAt: string,
+  procurementSelectionId: string,
   overrides: Partial<LabDraftInput> = {},
-): LabDraftInput => ({
+): LabDraftInput & { procurementSelectionId: string } => ({
   sellerId: 'seller-a',
+  procurementSelectionId,
   expiresAt,
   presentation: 'MIXED',
   detailSectionIds: ['equipment'],
@@ -32,7 +34,11 @@ type JsonBody = {
   token: string;
   version: number;
   totals: { baseMinor: string; taxMinor: string; totalMinor: string };
-  state: { feedback: unknown[] };
+  state: {
+    feedback: unknown[];
+    procurementSelections?: { id: string; version: number }[];
+    audit: { action: string }[];
+  };
 };
 async function json(
   base: string,
@@ -109,7 +115,12 @@ test(
         403,
       );
       assert.equal(
-        await status('/api/staff/drafts', 'POST', input(expiry), manager),
+        await status(
+          '/api/staff/drafts',
+          'POST',
+          input(expiry, 'not-selected'),
+          manager,
+        ),
         409,
       );
       assert.equal(
@@ -129,11 +140,51 @@ test(
         await status('/api/staff/basis/approve', 'POST', {}, engineer),
         200,
       );
+      const choose = (
+        sellerId: string,
+        offerRevisionId: string,
+        expectedVersion: number,
+        reason: string,
+      ) =>
+        json(
+          lab.base,
+          '/api/staff/procurement/select',
+          'POST',
+          { sellerId, offerRevisionId, expectedVersion, reason },
+          manager,
+        );
+      const reasonA = 'Учебный выбор ALPHA-PRIVATE';
+      // Actual competing HTTP requests at the same observed seller version.
+      // No request can silently rebind or duplicate the authenticated choice.
+      const attempts = await Promise.all([
+        choose('seller-a', 'lab-offer-a-50-r1', 0, reasonA),
+        choose('seller-a', 'lab-offer-a-50-r1', 0, reasonA),
+      ]);
+      assert.deepEqual(attempts.map((x) => x.status).sort(), [201, 409]);
+      const selectionA = attempts.find((x) => x.status === 201)!;
+      const afterRace = (
+        await json(lab.base, '/api/staff/state', 'GET', undefined, manager)
+      ).body.state;
+      assert.deepEqual(
+        afterRace.procurementSelections?.map((row) => [row.id, row.version]),
+        [[selectionA.body.id, 1]],
+      );
+      assert.equal(
+        afterRace.audit.filter((e) => e.action === 'PROCUREMENT_SELECTED')
+          .length,
+        1,
+      );
+      assert.equal(selectionA.body.version, 1);
+      assert.equal(
+        (await choose('seller-a', 'lab-offer-a-60-r1', 0, 'Другая поставка'))
+          .status,
+        409,
+      );
       assert.equal(
         await status(
           '/api/staff/drafts',
           'POST',
-          { ...input(expiry), unexpected: true },
+          { ...input(expiry, selectionA.body.id), unexpected: true },
           manager,
         ),
         400,
@@ -142,7 +193,7 @@ test(
         await status(
           '/api/staff/drafts',
           'POST',
-          input(expiry, { terms: 'x'.repeat(4097) }),
+          input(expiry, selectionA.body.id, { terms: 'x'.repeat(4097) }),
           manager,
         ),
         400,
@@ -151,7 +202,7 @@ test(
         lab.base,
         '/api/staff/drafts',
         'POST',
-        input(expiry, { terms: 'x'.repeat(4096) }),
+        input(expiry, selectionA.body.id, { terms: 'x'.repeat(4096) }),
         manager,
       );
       assert.equal(draft.status, 201);
@@ -162,7 +213,7 @@ test(
           'PUT',
           {
             expectedVersion: 999,
-            input: input(expiry),
+            input: input(expiry, selectionA.body.id),
           },
           manager,
         ),
@@ -174,7 +225,7 @@ test(
         'PUT',
         {
           expectedVersion: 1,
-          input: input(expiry, {
+          input: input(expiry, selectionA.body.id, {
             presentation: 'SUMMARY',
             detailSectionIds: [],
           }),
@@ -189,7 +240,7 @@ test(
           'PUT',
           {
             expectedVersion: 2,
-            input: input(expiry),
+            input: input(expiry, selectionA.body.id),
           },
           manager,
         ),
@@ -223,18 +274,23 @@ test(
         taxMinor: '4000',
         totalMinor: '24000',
       });
-      for (const secret of [
+      const privateFields = [
         'internalCostMinor',
         'internalSource',
         'private-lab-source',
-        'margin',
+        'procurement',
+        'offerRevisionId',
+        'lab-offer-a-50-r1',
+        selectionA.body.id,
+        reasonA,
         engineer,
         manager,
-      ])
-        assert(!JSON.stringify(publicA.body).includes(secret));
+      ];
+      for (const field of [...privateFields, 'margin'])
+        assert(!JSON.stringify(publicA.body).includes(field));
       const html = await (await fetch(lab.base + '/quote/' + tokenA)).text();
       assert(!html.includes('<script>alert(1)</script>'));
-      assert(!html.includes('private-lab-source'));
+      for (const field of privateFields) assert(!html.includes(field));
       const pdfResponse = await fetch(lab.base + '/quote/' + tokenA + '/pdf');
       assert.match(
         pdfResponse.headers.get('content-type') ?? '',
@@ -244,8 +300,7 @@ test(
       assert.equal(pdfA.subarray(0, 5).toString(), '%PDF-');
       const extracted = pdfText(pdfA);
       assert(extracted.includes('Учебное ООО'));
-      assert(!extracted.includes('private-lab-source'));
-      assert(!extracted.includes('internalCostMinor'));
+      for (const field of privateFields) assert(!extracted.includes(field));
       const feedback = {
         eventId: 'event-000000000001',
         kind: 'INTEREST',
@@ -265,11 +320,52 @@ test(
         (await postFeedback({ ...feedback, message: 'другое' })).status,
         409,
       );
+      const selectionB = await choose(
+        'seller-b',
+        'lab-offer-b-50-r1',
+        0,
+        'Выбран учебный источник Б',
+      );
+      assert.equal(selectionB.status, 201);
+      // A new commercial choice must not rewrite a previously issued public quote or PDF.
+      const alternative = await choose(
+        'seller-a',
+        'lab-offer-a-60-r1',
+        1,
+        'Учебный выбор ALTERNATE-PRIVATE',
+      );
+      assert.equal(alternative.status, 201);
+      assert.equal(alternative.body.version, 2);
+      assert.notEqual(alternative.body.id, selectionA.body.id);
+      assert.deepEqual(
+        (await json(lab.base, '/api/public/quotes/' + tokenA)).body,
+        publicA.body,
+      );
+      assert.deepEqual(
+        Buffer.from(
+          await (
+            await fetch(lab.base + '/quote/' + tokenA + '/pdf')
+          ).arrayBuffer(),
+        ),
+        pdfA,
+      );
+      assert.equal(
+        await status(
+          '/api/staff/drafts',
+          'POST',
+          input(expiry, selectionA.body.id),
+          manager,
+        ),
+        409,
+      );
       const next = await json(
         lab.base,
         '/api/staff/drafts',
         'POST',
-        input(expiry, { sellerId: 'seller-b', predecessorRevisionId: revA }),
+        input(expiry, selectionB.body.id, {
+          sellerId: 'seller-b',
+          predecessorRevisionId: revA,
+        }),
         manager,
       );
       assert.equal(next.status, 201);
@@ -351,9 +447,10 @@ test(
         lab.base,
         '/api/staff/drafts',
         'POST',
-        input(expiry),
+        input(expiry, alternative.body.id),
         manager,
       );
+      assert.equal(last.status, 201);
       const lastApproved = await json(
         lab.base,
         '/api/staff/drafts/' + last.body.id + '/approve',
@@ -363,6 +460,11 @@ test(
       );
       const lastIssue = await issue(lastApproved.body.id, ['part-a', 'part-b']);
       assert.equal(lastIssue.status, 201);
+      assert.equal(
+        (await json(lab.base, '/api/public/quotes/' + lastIssue.body.token))
+          .body.totals.totalMinor,
+        '27000',
+      );
       now = Date.parse(expiry);
       assert.equal(
         await status('/api/public/quotes/' + lastIssue.body.token),
@@ -380,13 +482,14 @@ test(
   { timeout: 180_000 },
   async () => {
     const lab = await start(':memory:');
-    const browser = await chromium.launch({
-      headless: true,
-      ...(process.env.QUOTE_LAB_CHROMIUM_PATH
-        ? { executablePath: process.env.QUOTE_LAB_CHROMIUM_PATH }
-        : {}),
-    });
+    let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
     try {
+      browser = await chromium.launch({
+        headless: true,
+        ...(process.env.QUOTE_LAB_CHROMIUM_PATH
+          ? { executablePath: process.env.QUOTE_LAB_CHROMIUM_PATH }
+          : {}),
+      });
       const context = await browser.newContext({
         viewport: { width: 390, height: 844 },
       });
@@ -403,7 +506,45 @@ test(
       await page.locator('#basis-approve').click();
       await page.locator('#manager-key').fill(manager);
       await page.locator('#manager-connect').click();
+      const confirmChoice = async (offer: string, reason: string) => {
+        assert.equal(await page.locator('#procurement-offer').inputValue(), '');
+        assert.equal(
+          await page.locator('#procurement-select').isEnabled(),
+          false,
+        );
+        await page.locator('#procurement-offer').selectOption(offer);
+        assert.equal(
+          await page.locator('#procurement-select').isEnabled(),
+          false,
+        );
+        await page.locator('#procurement-reason').fill(reason);
+        assert.equal(await page.locator('#draft-save').isEnabled(), false);
+        await page.locator('#procurement-select').click();
+        await page.waitForFunction(
+          (text) =>
+            document
+              .querySelector('#procurement-current')
+              ?.textContent?.includes(text),
+          reason,
+        );
+        assert.equal(await page.locator('#procurement-offer').inputValue(), '');
+      };
+      const evidence = process.env.QUOTE_LAB_EVIDENCE_DIR;
+      if (evidence) mkdirSync(evidence, { recursive: true, mode: 0o700 });
       await page.locator('#seller').selectOption('seller-a');
+      assert.equal(await page.locator('#draft-save').isEnabled(), false);
+      if (evidence)
+        await page
+          .locator('#procurement-set')
+          .screenshot({ path: join(evidence, 'quote-lab-choice-before.png') });
+      await confirmChoice(
+        'lab-offer-a-50-r1',
+        'Срок поставки подходит для сборки',
+      );
+      if (evidence)
+        await page
+          .locator('#procurement-set')
+          .screenshot({ path: join(evidence, 'quote-lab-choice-after.png') });
       await page
         .locator('#expiry')
         .fill(new Date(Date.now() + 3_600_000).toISOString());
@@ -414,9 +555,7 @@ test(
       await page.locator('#terms').fill('Учебные условия');
       await page.locator('#draft-save').click();
       await page.locator('#saved-preview').waitFor({ state: 'visible' });
-      const evidence = process.env.QUOTE_LAB_EVIDENCE_DIR;
       if (evidence) {
-        mkdirSync(evidence, { recursive: true, mode: 0o700 });
         await page.setViewportSize({ width: 1440, height: 1000 });
         await page.locator('#saved-details summary').click();
         await page.screenshot({
@@ -458,12 +597,46 @@ test(
           .querySelector('#feedback')
           ?.textContent?.includes('Нужны изменения'),
       );
+      const changed = await json(
+        lab.base,
+        '/api/staff/procurement/select',
+        'POST',
+        {
+          sellerId: 'seller-a',
+          offerRevisionId: 'lab-offer-a-60-r1',
+          expectedVersion: 1,
+          reason: 'NEW-PRIVATE-BASIS',
+        },
+        manager,
+      );
+      assert.equal(changed.status, 201);
+      await page.locator('#refresh').click();
+      await page.locator('#procurement-apply').waitFor({ state: 'visible' });
+      assert.equal(await page.locator('#draft-save').isEnabled(), false);
+      assert.match(await page.locator('#saved-total').innerText(), /240,00/);
+      await page.locator('#procurement-apply').click();
+      await page.locator('#draft-save').click();
+      await page.waitForFunction(() =>
+        document.querySelector('#saved-total')?.textContent?.includes('270,00'),
+      );
+      assert.equal((await context.request.get(urlA)).status(), 200);
       await page.locator('#seller').selectOption('seller-b');
+      assert.equal(await page.locator('#draft-save').isEnabled(), false);
+      assert(
+        !(await page.locator('#procurement-current').innerText()).includes(
+          'NEW-PRIVATE-BASIS',
+        ),
+      );
+      await confirmChoice(
+        'lab-offer-b-60-r1',
+        'Для второго продавца подтверждён срок поставки',
+      );
       await page.locator('#presentation').selectOption('SUMMARY');
       await page.locator('#draft-save').click();
       await page.waitForFunction(() =>
-        document.querySelector('#saved-label')?.textContent?.includes('v2'),
+        document.querySelector('#saved-label')?.textContent?.includes('v3'),
       );
+      assert.match(await page.locator('#saved-total').innerText(), /297,00/);
       await page.locator('#draft-approve').click();
       await page.locator('#issue').click();
       await page.waitForFunction(
@@ -501,12 +674,26 @@ test(
         await page.evaluate(() => [localStorage.length, sessionStorage.length]),
         [0, 0],
       );
+      await page.locator('#forget').click();
+      assert.equal(await page.locator('#procurement-reason').inputValue(), '');
+      assert.equal(
+        await page.locator('#procurement-select').isEnabled(),
+        false,
+      );
+      assert(
+        !((await page.locator('body').textContent()) || '').includes(
+          'Для второго продавца подтверждён срок поставки',
+        ),
+      );
       assert.deepEqual(external, []);
       assert.deepEqual(errors, []);
       await context.close();
     } finally {
-      await browser.close();
-      await lab.close();
+      try {
+        await browser?.close();
+      } finally {
+        await lab.close();
+      }
     }
   },
 );

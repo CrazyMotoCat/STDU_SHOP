@@ -23,20 +23,23 @@ import express, {
   type Response,
 } from 'express';
 import {
-  approveDraft,
   approveTechnical,
-  createDraft,
   createEmptyState,
   getPublicRevision,
   hasApprovedTechnical,
-  issueAccess,
   QuoteLabError,
   recordFeedback,
-  replaceRevision,
   revokeAccess,
-  updateDraft,
 } from './domain.js';
 import { createLabFixture } from './fixture.js';
+import {
+  approveSelectedDraft,
+  issueSelectedAccess,
+  procurementStaffView,
+  recordProcurementSelection,
+  replaceSelectedRevision,
+  saveSelectedDraft,
+} from './procurement-commands.js';
 import { renderQuotePdf } from './pdf.js';
 import { PUBLIC_QUOTE_JS, renderPublicQuoteHtml } from './projection.js';
 import { QuoteLabStore } from './store.js';
@@ -98,16 +101,19 @@ function ids(value: unknown, allowEmpty = false): string[] {
     fail(400, 'INVALID_INPUT');
   return value.map(id);
 }
-function version(value: unknown): number {
+function version(value: unknown, min = 1): number {
   if (
     !Number.isSafeInteger(value) ||
-    (value as number) < 1 ||
+    (value as number) < min ||
     (value as number) > 1_000_000
   )
     fail(400, 'INVALID_INPUT');
   return value as number;
 }
-function draftInput(value: unknown): LabDraftInput {
+function draftInput(value: unknown): {
+  input: LabDraftInput;
+  procurementSelectionId: string;
+} {
   const obj = object(value, [
     'sellerId',
     'expiresAt',
@@ -116,6 +122,7 @@ function draftInput(value: unknown): LabDraftInput {
     'parts',
     'terms',
     'predecessorRevisionId',
+    'procurementSelectionId',
   ]);
   if (
     !['LINE', 'SUMMARY', 'MIXED'].includes(string(obj.presentation)) ||
@@ -129,14 +136,19 @@ function draftInput(value: unknown): LabDraftInput {
     return { id: id(part.id), sectionIds: ids(part.sectionIds) };
   });
   return {
-    sellerId: id(obj.sellerId),
-    expiresAt: string(obj.expiresAt, 64),
-    presentation: obj.presentation as LabPresentation,
-    detailSectionIds: ids(obj.detailSectionIds, true),
-    parts,
-    terms: string(obj.terms, 4096),
-    predecessorRevisionId:
-      obj.predecessorRevisionId === null ? null : id(obj.predecessorRevisionId),
+    procurementSelectionId: id(obj.procurementSelectionId),
+    input: {
+      sellerId: id(obj.sellerId),
+      expiresAt: string(obj.expiresAt, 64),
+      presentation: obj.presentation as LabPresentation,
+      detailSectionIds: ids(obj.detailSectionIds, true),
+      parts,
+      terms: string(obj.terms, 4096),
+      predecessorRevisionId:
+        obj.predecessorRevisionId === null
+          ? null
+          : id(obj.predecessorRevisionId),
+    },
   };
 }
 function feedbackInput(value: unknown): LabFeedbackInput {
@@ -274,10 +286,15 @@ class QuoteLabController {
   }
   @Get('api/staff/state')
   staffState(@Req() req: Request, @Res() res: Response) {
-    this.runtime.actor(req, 'MANAGER');
+    const actor = this.runtime.actor(req, 'MANAGER');
     const state = this.runtime.store.read();
     res.json({
-      fixture: this.runtime.fixture,
+      ...procurementStaffView(
+        state,
+        this.runtime.fixture,
+        actor,
+        this.runtime.now(),
+      ),
       basisApproved: hasApprovedTechnical(state, this.runtime.fixture),
       state: {
         ...state,
@@ -293,15 +310,45 @@ class QuoteLabController {
       },
     });
   }
+  @Post('api/staff/procurement/select')
+  selectProcurement(
+    @Req() req: Request,
+    @Body() body: unknown,
+    @Res() res: Response,
+  ) {
+    const actor = this.runtime.actor(req, 'MANAGER');
+    const data = object(body, [
+      'sellerId',
+      'expectedVersion',
+      'offerRevisionId',
+      'reason',
+    ]);
+    const result = this.runtime.store.change((state) =>
+      recordProcurementSelection(
+        state,
+        this.runtime.fixture,
+        id(data.sellerId),
+        version(data.expectedVersion, 0),
+        {
+          offerRevisionId: id(data.offerRevisionId),
+          reason: string(data.reason, 256),
+        },
+        actor,
+        this.runtime.now(),
+      ),
+    );
+    res.status(201).json(result);
+  }
   @Post('api/staff/drafts')
   create(@Req() req: Request, @Body() body: unknown, @Res() res: Response) {
     const actor = this.runtime.actor(req, 'MANAGER'),
-      input = draftInput(body);
+      { input, procurementSelectionId } = draftInput(body);
     const result = this.runtime.store.change((state) =>
-      createDraft(
+      saveSelectedDraft(
         state,
         this.runtime.fixture,
         input,
+        procurementSelectionId,
         actor,
         this.runtime.now(),
       ),
@@ -317,15 +364,16 @@ class QuoteLabController {
   ) {
     const actor = this.runtime.actor(req, 'MANAGER');
     const obj = object(body, ['expectedVersion', 'input']);
+    const { input, procurementSelectionId } = draftInput(obj.input);
     const result = this.runtime.store.change((state) =>
-      updateDraft(
+      saveSelectedDraft(
         state,
-        id(rawId),
-        version(obj.expectedVersion),
         this.runtime.fixture,
-        draftInput(obj.input),
+        input,
+        procurementSelectionId,
         actor,
         this.runtime.now(),
+        { id: id(rawId), expectedVersion: version(obj.expectedVersion) },
       ),
     );
     res.json(result);
@@ -340,8 +388,9 @@ class QuoteLabController {
     const actor = this.runtime.actor(req, 'MANAGER'),
       obj = object(body, ['expectedVersion']);
     const result = this.runtime.store.change((state) =>
-      approveDraft(
+      approveSelectedDraft(
         state,
+        this.runtime.fixture,
         id(rawId),
         version(obj.expectedVersion),
         actor,
@@ -363,7 +412,7 @@ class QuoteLabController {
     const token = randomBytes(32).toString('base64url'),
       tokenHash = hash(token);
     const preflight = this.runtime.store.read();
-    issueAccess(
+    issueSelectedAccess(
       preflight,
       revisionId,
       tokenHash,
@@ -385,7 +434,7 @@ class QuoteLabController {
     }
     const content = pdf;
     const access = this.runtime.store.change((state) => {
-      const result = issueAccess(
+      const result = issueSelectedAccess(
         state,
         revisionId,
         tokenHash,
@@ -410,7 +459,7 @@ class QuoteLabController {
     const actor = this.runtime.actor(req, 'MANAGER'),
       obj = object(body, ['previousRevisionId']);
     const result = this.runtime.store.change((state) =>
-      replaceRevision(
+      replaceSelectedRevision(
         state,
         id(rawId),
         id(obj.previousRevisionId),
