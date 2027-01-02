@@ -42,6 +42,7 @@ jobs:
           pnpm exec prettier --check .
           pnpm -r typecheck
           pnpm exec vitest run
+          pnpm exec vitest run apps/api/test/m46-xlsx-dry.test.ts
           node --test scripts/ci/*.node.mjs
           node scripts/ci/hygiene.mjs
 
