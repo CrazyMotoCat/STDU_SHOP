@@ -51,7 +51,7 @@ export async function witness(pg, db) {
   assert.equal(memberships, '', 'unexpected fixture role membership');
   const scanner = await pg.sql(
     db,
-    `SET ROLE stdu_catalog_document_scanner; DO $ BEGIN BEGIN PERFORM 1 FROM public.file_version LIMIT 1; RAISE EXCEPTION 'forbidden scanner read allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $; SELECT current_user;`,
+    `SET ROLE stdu_catalog_document_scanner; DO $rc09$ BEGIN BEGIN PERFORM 1 FROM public.file_version LIMIT 1; RAISE EXCEPTION 'forbidden scanner read allowed'; EXCEPTION WHEN insufficient_privilege THEN NULL; END; END $rc09$; SELECT current_user;`,
   );
   assert.equal(scanner, 'stdu_catalog_document_scanner');
   const acl = await pg.sql(

@@ -274,7 +274,7 @@ async function main() {
     await target.sql('stdu_target', 'DROP TABLE public.rc09_control');
     await target.sql(
       'stdu_target',
-      'CREATE FUNCTION public.rc09_control() RETURNS int LANGUAGE sql AS $ SELECT 1 $',
+      'CREATE FUNCTION public.rc09_control() RETURNS int LANGUAGE sql AS $rc09$ SELECT 1 $rc09$',
     );
     await no(
       'nonempty-routine',
