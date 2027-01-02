@@ -327,6 +327,7 @@ def check_documents(obj, now_ms, result):
             and number(doc["literalBytes"], literal_bytes, literal_bytes)
         )
         hits = 0
+        mapped_control = None
         for obs, ref in zip(obs_list, wanted, strict=True):
             check(
                 type(obs) is dict
@@ -349,8 +350,21 @@ def check_documents(obj, now_ms, result):
                     and ref["literalSha256"] == dry.CALIBRATION
                 )
             hits += reply(obs["scannerReply"], obs["signature"], target, cal["signature"])
+            if target:
+                # Persist the independently bound source occurrence, not merely a
+                # counter or the later bare calibration from a different stream.
+                check(mapped_control is None)
+                mapped_control = {
+                    "sheet": "Panel B",
+                    "cell": ref["cell"],
+                    "streamId": obs["streamId"],
+                    "scannerReply": obs["scannerReply"],
+                    "signature": obs["signature"],
+                }
             stream += 1
-        check(hits == int(control and result == OBSERVED))
+        check(
+            (mapped_control is not None) == control and hits == int(control and result == OBSERVED)
+        )
         if control:
             check(number(cal["streamId"], stream, stream))
             stream += 1
@@ -371,6 +385,9 @@ def check_documents(obj, now_ms, result):
                 "occurrences": len(wanted),
                 "literalBytes": literal_bytes,
                 "mappedLiteralDetections": hits,
+                "occurrenceInventorySha256": doc["occurrenceInventorySha256"],
+                "endVersionId": doc["endVersionId"],
+                **({"mappedControl": mapped_control} if control else {}),
                 "outcome": expected,
             }
         )

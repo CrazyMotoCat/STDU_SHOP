@@ -215,6 +215,24 @@ class Policy(unittest.TestCase):
                 self.assertEqual(out["resources"], 9)
                 self.assertEqual([x["members"] for x in out["documents"]], [6, 7, 7])
                 self.assertEqual([x["occurrences"] for x in out["documents"]], [32] * 3)
+                docs = out["documents"]
+                self.assertEqual([d["endVersionId"] for d in docs], [42, 43, 44])
+                self.assertEqual(
+                    [d["occurrenceInventorySha256"] for d in docs],
+                    [ck.INVENTORIES[recipe] for recipe in ck.dry.RECIPES],
+                )
+                self.assertTrue(all("mappedControl" not in d for d in docs[:2]))
+                self.assertEqual(
+                    docs[-1]["mappedControl"],
+                    {
+                        "sheet": "Panel B",
+                        "cell": "E20",
+                        "streamId": 42,
+                        "scannerReply": "DETECTION" if hit else "NO_DETECTION",
+                        "signature": signame if hit else None,
+                    },
+                )
+                self.assertEqual(out["calibration"]["streamId"], 43)
             proc = subprocess.run(
                 [sys.executable, "-I", "-B", CHECKER, self.root, sha],
                 capture_output=True,
@@ -282,6 +300,14 @@ class Policy(unittest.TestCase):
             ((*loc, "originalSize"), 0),
             ((*loc, "originalSha256"), "a" * 64),
             (("positive", "documents", 2, "endVersionId"), 43),
+            (
+                ("positive", "documents", 2, "occurrenceInventorySha256"),
+                ck.INVENTORIES["e2e07-deflate"],
+            ),
+            (
+                ("positive", "documents", 2, "occurrences", 31, "sheetPath"),
+                "xl/worksheets/sheet1.xml",
+            ),
             (("positive", "documents", 1, "occurrences", 9, "streamId"), 6),
             (("positive", "documents", 1, "occurrences", 9, "literalStart"), 130),
             (("positive", "authority"), "PERMITTED"),
