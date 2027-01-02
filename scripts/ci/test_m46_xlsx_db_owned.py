@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import copy
 import importlib.util
+import io
 import json
 import subprocess
 import sys
@@ -271,6 +274,133 @@ class HostBoundary(unittest.TestCase):
         ):
             with self.subTest(kind=bad[:20]), self.assertRaises((ValueError, host.Error)):
                 host.parse_compose_config(bad)
+
+    def test_scanner_allocation_requires_exact_running_attachment(self):
+        cid = "a" * 64
+        nid = "b" * 64
+        eid = "c" * 64
+        run = "d" * 32
+        project = "stdu-m46-" + run
+        name = project + "_m46-scan"
+        network = {
+            "Id": nid,
+            "Name": name,
+            "Internal": True,
+            "Driver": "bridge",
+            "Scope": "local",
+            "Labels": {
+                host.base.LABEL: run,
+                "com.stdu.task": host.base.TASK,
+                "com.docker.compose.project": project,
+                "com.docker.compose.network": "m46-scan",
+            },
+            "IPAM": {"Config": [{"Subnet": host.SCANNER_NET, "Gateway": "172.30.46.1"}]},
+            "Containers": {},
+        }
+        created = {
+            "Id": cid,
+            "State": {
+                "Status": "created",
+                "Running": False,
+                "Paused": False,
+                "Restarting": False,
+                "Dead": False,
+            },
+            "NetworkSettings": {
+                "Networks": {
+                    name: {
+                        "NetworkID": "",
+                        "EndpointID": "",
+                        "IPAddress": "",
+                        "IPAMConfig": {"IPv4Address": host.SCANNER_IP},
+                    }
+                }
+            },
+        }
+
+        def verify(container, net, require_running=False):
+            host.attest_scanner_attachment(
+                container,
+                net,
+                container_id=cid,
+                network_id=nid,
+                project=project,
+                run=run,
+                require_running=require_running,
+            )
+
+        # Docker CREATE can expose a requested IPAddress and empty NetworkID
+        # without actual endpoint allocation. Both valid created shapes pass.
+        for ip in ("", host.SCANNER_IP):
+            for net_id in ("", nid):
+                c = copy.deepcopy(created)
+                c["NetworkSettings"]["Networks"][name].update(IPAddress=ip, NetworkID=net_id)
+                verify(c, network)
+        running = copy.deepcopy(created)
+        running["State"].update(Status="running", Running=True)
+        running["NetworkSettings"]["Networks"][name].update(
+            NetworkID=nid, EndpointID=eid, IPAddress=host.SCANNER_IP
+        )
+        live_net = copy.deepcopy(network)
+        live_net["Containers"][cid] = {
+            "Name": project + "-m46-clamd-1",
+            "EndpointID": eid,
+            "IPv4Address": host.SCANNER_IP + "/24",
+        }
+        verify(running, live_net, require_running=True)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(host.Error):
+            verify(created, network, require_running=True)
+        for initial, live, location, value in [
+            (created, network, ("NetworkSettings", "Networks", name, "NetworkID"), "e" * 64),
+            (created, network, ("NetworkSettings", "Networks", name, "IPAddress"), "172.30.46.11"),
+            (created, network, ("NetworkSettings", "Networks", name, "IPAMConfig"), None),
+            (created, network, ("State", "Status"), "exited"),
+            (created, network, ("NetworkSettings", "Networks", name, "EndpointID"), eid),
+            (created, network, ("State", "Restarting"), True),
+            (running, live_net, ("NetworkSettings", "Networks", name, "NetworkID"), ""),
+            (running, live_net, ("NetworkSettings", "Networks", name, "NetworkID"), "e" * 64),
+            (running, live_net, ("NetworkSettings", "Networks", name, "IPAddress"), ""),
+            (running, live_net, ("NetworkSettings", "Networks", name, "IPAddress"), "172.30.46.11"),
+            (running, live_net, ("NetworkSettings", "Networks", name, "EndpointID"), ""),
+            (running, live_net, ("State", "Running"), False),
+            (running, live_net, ("State", "Paused"), True),
+            (running, live_net, ("State", "Restarting"), True),
+            (running, live_net, ("State", "Dead"), True),
+        ]:
+            c = copy.deepcopy(initial)
+            target = c
+            for key in location[:-1]:
+                target = target[key]
+            target[location[-1]] = value
+            with (
+                self.subTest(path=location, value=value),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(host.Error),
+            ):
+                verify(c, live)
+        # Created never permits a missing/wrong owned network identity. Running
+        # cannot certify the address without live membership of the exact ID.
+        for path, value in [
+            (("Id",), "e" * 64),
+            (("Labels", host.base.LABEL), "e" * 32),
+            (("IPAM", "Config"), [{"Subnet": "172.30.47.0/24"}]),
+            (("Containers",), {}),
+            (("Internal",), False),
+            (("Containers", "e" * 64), {"IPv4Address": host.SCANNER_IP + "/24"}),
+            (("Containers", cid, "EndpointID"), "e" * 64),
+            (("Containers", cid, "IPv4Address"), "172.30.46.11/24"),
+        ]:
+            net = copy.deepcopy(live_net)
+            dest = net
+            for key in path[:-1]:
+                dest = dest[key]
+            dest[path[-1]] = value
+            with (
+                self.subTest(net=path),
+                contextlib.redirect_stderr(io.StringIO()),
+                self.assertRaises(host.Error),
+            ):
+                verify(running, net)
 
 
 if __name__ == "__main__":

@@ -337,6 +337,109 @@ def _read_output(proc, stop, limit, marker=None):
                 return bytes(seen)
 
 
+def attest_scanner_attachment(
+    scanner, network, *, container_id, network_id, project, run, require_running=False
+):
+    """Distinguish a CREATE request from its START-time network allocation.
+
+    Compose's EndpointSettings requests a static IP at create; the owned
+    network exists by exact ID, but NetworkID/EndpointID may remain empty
+    on a never-started container. No scanner consumer starts before a second,
+    strict RUNNING attestation proves actual allocation and network membership.
+    """
+    name = project + "_m46-scan"
+    settings = scanner.get("NetworkSettings") or {}
+    mapped = settings.get("Networks") or {}
+    endpoint = mapped.get(name) or {}
+    state = scanner.get("State") or {}
+    stable = all(state.get(key) is False for key in ("Paused", "Restarting", "Dead"))
+    created = stable and state.get("Status") == "created" and state.get("Running") is False
+    running = stable and state.get("Status") == "running" and state.get("Running") is True
+    requested = (endpoint.get("IPAMConfig") or {}).get("IPv4Address") == SCANNER_IP
+    id_matches = endpoint.get("NetworkID") == network_id
+    id_empty = endpoint.get("NetworkID") == ""
+    actual_matches = endpoint.get("IPAddress") == SCANNER_IP
+    actual_empty = endpoint.get("IPAddress") == ""
+    endpoint_id = endpoint.get("EndpointID")
+    endpoint_bound = type(endpoint_id) is str and HEX.fullmatch(endpoint_id) is not None
+    labels = network.get("Labels") or {}
+    subnets = (network.get("IPAM") or {}).get("Config") or []
+    owned = (
+        type(network_id) is str
+        and HEX.fullmatch(network_id) is not None
+        and network.get("Id") == network_id
+        and network.get("Name") == name
+        and network.get("Internal") is True
+        and network.get("Driver") == "bridge"
+        and network.get("Scope") == "local"
+        and labels.get(base.LABEL) == run
+        and labels.get("com.stdu.task") == base.TASK
+        and labels.get("com.docker.compose.project") == project
+        and labels.get("com.docker.compose.network") == "m46-scan"
+        and type(subnets) is list
+        and len(subnets) == 1
+        and type(subnets[0]) is dict
+        and subnets[0].get("Subnet") == SCANNER_NET
+    )
+    members = network.get("Containers") or {}
+    member = members.get(container_id) or {}
+    membership = (
+        endpoint_bound
+        and member.get("EndpointID") == endpoint_id
+        and member.get("Name") == project + "-m46-clamd-1"
+        and member.get("IPv4Address") == SCANNER_IP + "/24"
+    )
+    conflict = any(
+        key != container_id and value.get("IPv4Address") == SCANNER_IP + "/24"
+        for key, value in members.items()
+    )
+    created_endpoint = (endpoint_id == "" and container_id not in members) or membership
+    valid = (
+        scanner.get("Id") == container_id
+        and set(mapped) == {name}
+        and owned
+        and requested
+        and not conflict
+        and (
+            (
+                not require_running
+                and created
+                and (id_matches or id_empty)
+                and (actual_matches or actual_empty)
+                and created_endpoint
+            )
+            or (running and id_matches and actual_matches and membership)
+        )
+    )
+    if not valid:
+        # Publish only fixed boolean predicates, never raw inspect/config/IDs.
+        print(
+            "SCANNER_NETWORK_ATTEST "
+            + " ".join(
+                f"{key}={int(bool(value))}"
+                for key, value in (
+                    ("created", created),
+                    ("running", running),
+                    ("require_running", require_running),
+                    ("conflict", conflict),
+                    ("requested", requested),
+                    ("id_match", id_matches),
+                    ("id_empty", id_empty),
+                    ("ip_match", actual_matches),
+                    ("ip_empty", actual_empty),
+                    ("endpoint", endpoint_bound),
+                    ("member", membership),
+                    ("owned", owned),
+                    ("single_network", set(mapped) == {name}),
+                    ("container", scanner.get("Id") == container_id),
+                )
+            ),
+            file=sys.stderr,
+            flush=True,
+        )
+    check(valid, "scanner address allocation not bound to exact owned network")
+
+
 class XlsxTrial(base.Trial):
     def __init__(self, mode, client, binary, revision):
         self.mode, self.client, self.binary = mode, client, binary
@@ -749,7 +852,7 @@ class XlsxTrial(base.Trial):
             "exact disposable container/network identities and image/environment attested before execution"
         )
 
-    def attest(self):
+    def attest(self, *, require_running_scanner=False):
         for name, cid in self.containers.items():
             x = self.get("container", cid)
             image = self.get("image", self.expected_images[name])
@@ -828,15 +931,17 @@ class XlsxTrial(base.Trial):
                     "actual verifier resource boundary mismatch",
                 )
         if self.mode == "genuine":
-            scanner = self.get("container", self.service("m46-clamd"))
-            attachment = scanner["NetworkSettings"]["Networks"][self.project + "_m46-scan"]
-            check(
-                attachment["NetworkID"] == self.networks["m46-scan"]
-                and attachment.get("IPAMConfig", {}).get("IPv4Address") == SCANNER_IP,
-                "scanner address allocation not bound to exact owned network",
+            scanner_id = self.service("m46-clamd")
+            scanner_network_id = self.networks["m46-scan"]
+            attest_scanner_attachment(
+                self.get("container", scanner_id),
+                self.get("network", scanner_network_id),
+                container_id=scanner_id,
+                network_id=scanner_network_id,
+                project=self.project,
+                run=self.id,
+                require_running=require_running_scanner,
             )
-            if scanner["State"]["Running"]:
-                check(attachment["IPAddress"] == SCANNER_IP, "scanner actual address changed")
         for name, nid in self.networks.items():
             net = self.get("network", nid)
             check(
@@ -1669,9 +1774,9 @@ class XlsxTrial(base.Trial):
         )
         self.start("m46-clamd")
         self.healthy("m46-clamd", 180)
-        self.attest()
+        self.attest(require_running_scanner=True)
         self.start("m46-api", "m46-xlsx-monitor", "m46-xlsx-raw", "m46-xlsx-verifier")
-        self.attest()
+        self.attest(require_running_scanner=True)
         self.wait_ready_api()
         self.wait_sql(
             "SELECT count(*) FROM m46.xlsx_dry_health WHERE singleton AND ready AND observed_at BETWEEN clock_timestamp()-interval '10 seconds' AND clock_timestamp();",
