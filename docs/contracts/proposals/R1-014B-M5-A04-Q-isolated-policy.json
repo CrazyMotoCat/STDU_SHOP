@@ -1,0 +1,98 @@
+{
+  "profile": "a04-private-quote-v1",
+  "scope": "A04_Q_PRIVATE_SYNTHETIC_QUOTE_ONLY_NOT_READINESS",
+  "registry": [
+    "quotes.read",
+    "quotes.history.read",
+    "quotes.drafts.write",
+    "quotes.approve"
+  ],
+  "sourcePermissions": [
+    "suppliers.read",
+    "suppliers.offers.read",
+    "catalog.products.read",
+    "catalog.references.read",
+    "sellers.read"
+  ],
+  "readScope": "native inquiries.read_all OR inquiries.read_assigned + actual current assigned manager/engineer",
+  "writeScope": "actual assigned manager only, pricing.costings.read and all sourcePermissions; TRIAGE only, exact inquiry version pinned, current engineer distinct; approval same current manager as draft author (narrow synthetic slice)",
+  "guards": [
+    "StaffSessionGuard",
+    "CsrfGuard",
+    "PermissionGuard",
+    "assertCurrentActor inside actual transaction",
+    "exact owned 07 marker inside each transaction"
+  ],
+  "productionRegistryChanges": false,
+  "priorProfilesMounted": false,
+  "priorCostingWrites": false,
+  "operations": {
+    "list/detail": {
+      "permission": "quotes.read",
+      "csrf": "NONE",
+      "projection": "metadata and safe stored quote projection, no supplier/source permissions needed"
+    },
+    "revision": {
+      "permission": "quotes.history.read",
+      "csrf": "NONE",
+      "projection": "safe stored approved projection only, current inquiry read scope"
+    },
+    "create/successor/new-revision": {
+      "permission": "quotes.drafts.write",
+      "additional": "pricing.costings.read + all sourcePermissions + assigned manager/inquiry read scope and sealed independent current Q witnesses",
+      "csrf": "STAFF_BOUND",
+      "response": "minimal ack only; exact old authorized replay historical"
+    },
+    "approve": {
+      "permission": "quotes.approve",
+      "additional": "pricing.costings.read + all sourcePermissions + same assigned manager as draft actor; distinct current own engineer witness; exact current calc/assessment/inquiry version, valid expiry",
+      "csrf": "STAFF_BOUND",
+      "response": "minimal ack only; no new publication or grant; exact old replay and current approved duplicate historical only"
+    }
+  },
+  "idempotency": "same advisory and UNIQUE actor/scope_kind/scope_id/key across actions; action included in canonical digest; current auth before replay; no new-key duplicate approval mutation",
+  "audit": {
+    "create": {
+      "action": "m5.quote.created",
+      "successReason": "QUOTE_DRAFT_CREATED"
+    },
+    "successor": {
+      "action": "m5.quote.draft.saved",
+      "successReason": "QUOTE_DRAFT_SAVED"
+    },
+    "newRevision": {
+      "action": "m5.quote.revision.draft.created",
+      "successReason": "QUOTE_REVISION_DRAFT_CREATED",
+      "extra": ["predecessorRevisionId"]
+    },
+    "approval": {
+      "action": "m5.quote.approved",
+      "successReason": "QUOTE_PRIVATE_APPROVED",
+      "extra": ["revisionId"]
+    },
+    "successChanges": [
+      "inquiryId",
+      "draftVersionId",
+      "version",
+      "partCount",
+      "sectionCount"
+    ],
+    "denial": "finite native safe reason, no entity, empty changes",
+    "rawMoneyOrReasonAllowed": false
+  },
+  "blocked": [
+    "B_REAL_M3",
+    "D_WHOLE_INQUIRY_M4",
+    "E_REAL_CONFIG_DATA_PRODUCTION",
+    "READINESS",
+    "POST_07_COSTING_WRITES",
+    "ACTUAL_ENGINEER_SIGNATURE",
+    "QUOTE_PUBLICATION",
+    "PDF_OR_FILE_GRANT",
+    "TOKEN",
+    "FEEDBACK",
+    "NOTIFICATION",
+    "INQUIRY_STATUS_TRANSITION",
+    "ORDER_PAYMENT"
+  ]
+}
