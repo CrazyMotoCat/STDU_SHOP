@@ -6,6 +6,7 @@ import importlib.util
 import json
 import subprocess
 import sys
+import tempfile
 import time
 import unittest
 import uuid
@@ -142,6 +143,134 @@ class HostBoundary(unittest.TestCase):
             self.assertEqual(argv[argv.index("-U") + 1], role)
             self.assertIn("m46.xlsx_dry_identity()", args_call.kwargs["data"])
             self.assertIs(t.ledger["roleAcl"][kind], True)
+
+    def test_exact_rendered_compose_shape_keeps_decimal_cpu_out_of_proof_parser(self):
+        # Docker Compose v2.40.3 actually renders cpus as JSON number 0.5
+        # for these three services, not string or integer. Reproduce the
+        # normalized closed topology without invoking a daemon or downloaded binary.
+        with tempfile.TemporaryDirectory() as td:
+            for mode in ("genuine", "controlled"):
+                with self.subTest(mode=mode):
+                    t = object.__new__(host.XlsxTrial)
+                    t.mode = mode
+                    t.id = "f" * 32
+                    t.project = "stdu-m46-" + t.id
+                    t.sig = Path(td)
+                    t.compose = ["docker", "compose", "-p", t.project]
+                    t.list_ids = lambda *args: set()
+                    t.observed = lambda note: None
+                    t.expected_env = lambda name: (
+                        {"HOME": "/tmp"} if name == "m46-xlsx-fixtures" else {}
+                    )
+                    t.expected_mounts = lambda name: {}
+                    names = host.GENUINE if mode == "genuine" else host.CONTROL
+                    nets = (
+                        {"m46-db", "m46-cache", "m46-stream", "m46-scan", "m46-signature-egress"}
+                        if mode == "genuine"
+                        else {"m46-db"}
+                    )
+                    config = {
+                        "services": {},
+                        "networks": {
+                            network: {
+                                "internal": network != "m46-signature-egress",
+                                "labels": {host.base.LABEL: t.id},
+                            }
+                            for network in nets
+                        },
+                    }
+                    for name in sorted(names):
+                        service = {
+                            "labels": {host.base.LABEL: t.id},
+                            "environment": t.expected_env(name),
+                            "networks": {n: {} for n in host.NETWORKS[name]},
+                        }
+                        config["services"][name] = service
+                        if name == "m46-xlsx-fixtures":
+                            service["network_mode"] = "none"
+                        if name in ("m46-xlsx-fixtures", "m46-xlsx-monitor", "m46-xlsx-raw"):
+                            fixture = name == "m46-xlsx-fixtures"
+                            mem = (128 if fixture else 256) * 1024**2
+                            service.update(
+                                user="65532:65532" if fixture else "1000:1000",
+                                read_only=True,
+                                cap_drop=["ALL"],
+                                security_opt=["no-new-privileges:true"],
+                                ipc="none",
+                                mem_limit=mem,
+                                memswap_limit=mem,
+                                cpus=0.5,
+                                pids_limit=16 if fixture else 64,
+                                tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"],
+                            )
+                        if name in ("m46-xlsx-control", "m46-xlsx-verifier"):
+                            service.update(
+                                user="65532:65532",
+                                platform="linux/amd64",
+                                read_only=True,
+                                cap_drop=["ALL"],
+                                security_opt=["no-new-privileges:true"],
+                                ipc="none",
+                                mem_limit=512 * 1024**2,
+                                memswap_limit=512 * 1024**2,
+                                cpus=1,
+                                pids_limit=16,
+                                tmpfs=["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"],
+                            )
+                    if mode == "genuine":
+                        config["networks"]["m46-scan"]["ipam"] = {
+                            "config": [{"subnet": host.SCANNER_NET}]
+                        }
+                        config["services"]["m46-clamd"]["networks"]["m46-scan"]["ipv4_address"] = (
+                            host.SCANNER_IP
+                        )
+                        config["services"]["m46-api"]["networks"]["m46-stream"]["aliases"] = [
+                            "m46-api-stream"
+                        ]
+                    text = json.dumps(config, separators=(",", ":"))
+
+                    def normalized(args, *, limit, compose_config, text=text, t=t):
+                        self.assertEqual(args, t.compose[1:] + ["config", "--format", "json"])
+                        self.assertIs(compose_config, True)
+                        self.assertEqual(limit, 1000000)
+                        return text
+
+                    t.bounded = normalized
+                    with (
+                        patch.object(host.base, "SERVICES", names),
+                        patch.object(host.base, "NETS", nets),
+                    ):
+                        t.inspect_config()
+                        if mode == "genuine":
+                            # Evidence still rejects finite decimals. A rounded
+                            # near-match or fractional bytes must not pass topology.
+                            with self.assertRaises((ValueError, host.Error)):
+                                host.parse(text)
+                            for corrupted in (
+                                text.replace('"cpus":0.5', '"cpus":0.50000000000000001', 1),
+                                text.replace('"mem_limit":134217728', '"mem_limit":134217728.5', 1),
+                            ):
+                                self.assertNotEqual(corrupted, text)
+                                t.bounded = lambda *args, corrupted=corrupted, **kwargs: corrupted
+                                with self.assertRaises(host.Error):
+                                    t.inspect_config()
+
+    def test_trusted_config_decoder_still_refuses_ambiguous_nonfinite_and_oversize(self):
+        good = host.parse_compose_config('{"cpus":0.5}')
+        self.assertTrue(host.quantity_equals(good["cpus"], "0.5"))
+        self.assertFalse(host.quantity_equals(True, 1))
+        self.assertFalse(
+            host.quantity_equals(host.parse_compose_config('{"bytes":1.1}')["bytes"], 1)
+        )
+        for bad in (
+            '{"cpus":NaN}',
+            '{"cpus":Infinity}',
+            '{"cpus":0.5,"cpus":1}',
+            "[]",
+            " " * 1000001,
+        ):
+            with self.subTest(kind=bad[:20]), self.assertRaises((ValueError, host.Error)):
+                host.parse_compose_config(bad)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,7 @@ import tarfile
 import tempfile
 import time
 import uuid
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -192,6 +193,42 @@ def parse(value, maximum=131072):
         parse_float=oracle.dry.not_integer,
         parse_constant=oracle.dry.not_integer,
     )
+
+
+def parse_compose_config(value):
+    """Trusted, local Docker Compose output is not proof/receipt JSON.
+
+    Compose's normalized resource quantities include genuine decimal CPU
+    counts (0.5). Keep them exact and never relax the closed evidence decoder.
+    The caller has already capped raw stdout before UTF-8 decoding.
+    """
+    check(0 < len(value.encode("utf-8")) <= 1000000, "oversize bounded Compose configuration")
+    try:
+        config = json.loads(
+            value,
+            object_pairs_hook=unique,
+            parse_float=Decimal,
+            parse_constant=oracle.dry.not_integer,
+        )
+    except (ValueError, InvalidOperation, OverflowError):
+        raise Error("invalid trusted Compose configuration JSON") from None
+    check(type(config) is dict, "unexpected Compose configuration root")
+    return config
+
+
+def quantity_equals(value, expected):
+    # Compose emits resource numbers as JSON integers/decimals (or occasionally
+    # strings); reject booleans, coercions and float rounding/truncation.
+    if type(value) is str:
+        if len(value) > 32 or not re.fullmatch(r"[0-9]+(?:\.[0-9]+)?", value):
+            return False
+    elif type(value) not in (int, Decimal):
+        return False
+    try:
+        q = Decimal(value)
+        return q.is_finite() and q == Decimal(str(expected))
+    except InvalidOperation:
+        return False
 
 
 def establish_client(scratch):
@@ -484,9 +521,12 @@ class XlsxTrial(base.Trial):
         return {}
 
     def inspect_config(self):
-        config = parse(
-            base.run(self.compose + ["config", "--format", "json"], env=self.env),
-            1000000,
+        config = parse_compose_config(
+            self.bounded(
+                self.compose[1:] + ["config", "--format", "json"],
+                limit=1000000,
+                compose_config=True,
+            )
         )
         check(
             set(config["services"]) == base.SERVICES
@@ -544,10 +584,9 @@ class XlsxTrial(base.Trial):
                     and s.get("security_opt") == ["no-new-privileges:true"]
                     and s.get("ipc") == "none"
                     and s.get("user") == ("65532:65532" if fixture else "1000:1000")
-                    and int(s.get("mem_limit", 0))
-                    == int(s.get("memswap_limit", 0))
-                    == memory * 1024**2
-                    and float(s.get("cpus", 0)) == 0.5
+                    and quantity_equals(s.get("mem_limit"), memory * 1024**2)
+                    and quantity_equals(s.get("memswap_limit"), memory * 1024**2)
+                    and quantity_equals(s.get("cpus"), "0.5")
                     and s.get("pids_limit") == (16 if fixture else 64)
                     and s.get("tmpfs") == ["/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777"],
                     "invalid dedicated raw monitor or fixture resource boundary",
@@ -560,10 +599,9 @@ class XlsxTrial(base.Trial):
                     and s.get("cap_drop") == ["ALL"]
                     and s.get("security_opt") == ["no-new-privileges:true"]
                     and s.get("ipc") == "none"
-                    and int(s.get("mem_limit", 0))
-                    == int(s.get("memswap_limit", 0))
-                    == 512 * 1024**2
-                    and float(s.get("cpus", 0)) == 1
+                    and quantity_equals(s.get("mem_limit"), 512 * 1024**2)
+                    and quantity_equals(s.get("memswap_limit"), 512 * 1024**2)
+                    and quantity_equals(s.get("cpus"), 1)
                     and s.get("tmpfs") == ["/tmp:rw,noexec,nosuid,nodev,size=64m,mode=1777"]
                     and s.get("pids_limit") == 16,
                     "invalid verifier resource boundary",
@@ -1066,11 +1104,26 @@ class XlsxTrial(base.Trial):
             "independent owner seed readback: exact 3 originals, 20 members, 96 occurrences and unchanged bootstrap corpus"
         )
 
-    def bounded(self, args, *, data=None, limit=96 * 1024, deadline=None):
+    def bounded(self, args, *, data=None, limit=96 * 1024, deadline=None, compose_config=False):
         # Evidence only. Read raw bytes before decoding; stderr is never retained.
         # A local Docker exec client can die before its process inside the owned
         # service; full trial failure still removes the exact owned container.
         stop = deadline if deadline is not None else time.monotonic() + 15
+        # The only operation needing Compose interpolation is the exact read-only
+        # candidate configuration inspection. All other bounded evidence/worker
+        # invocations retain the existing clean client without any extra env.
+        environment = self.client
+        if compose_config:
+            check(
+                args == self.compose[1:] + ["config", "--format", "json"]
+                and data is None
+                and limit == 1000000,
+                "unexpected bounded Compose invocation",
+            )
+            environment = {
+                **self.client,
+                **{k: v for k, v in self.env.items() if k.startswith("M46_")},
+            }
         with tempfile.TemporaryFile() as inp:
             if data is not None:
                 check(
@@ -1081,7 +1134,7 @@ class XlsxTrial(base.Trial):
             with subprocess.Popen(
                 [self.binary, *args],
                 cwd=base.ROOT,
-                env=self.client,
+                env=environment,
                 stdin=inp,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.DEVNULL,

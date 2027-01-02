@@ -4,7 +4,7 @@ Status: ISOLATED_SYNTHETIC_ONLY. Owner delegated technical decisions and the
 test-only profile on 2027-01-02. This is not a FROZEN production data, HTTP,
 permission, tax or delivery contract. No production module imports the lab,
 no production migration, grants, real supplier data, customer publication or
-notification is authorized. The M4 handoff is not a quote input: its
+real notification is authorized. The M4 handoff is not a quote input: its
 eligibleForQuote flag is false. Use explicitly synthetic M5 fixtures only.
 
 ## Test decisions
@@ -71,7 +71,7 @@ Authorization: Bearer <test key>; the server derives the actor and role.
 
 Types in apps/api/src/quote-lab/types.ts are the single test contract.
 The lab demonstrates the approved R1 intent, not live financial authority,
-real M4 handoff, production access, notification delivery or complete R1 RC.
+real M4 handoff, production access, real notification delivery or complete R1 RC.
 
 ## CALC-01: manually applied fictional procurement
 
@@ -112,6 +112,67 @@ No existing draft/revision is backfilled. Roll back using an independent
 pre-upgrade copy (new v2 activity stays in its own file), not by changing
 the version markers or overwriting the user's existing lab.
 
+## M5-17: isolated historical notification outbox
+
+An actual successful issue in this lab records **two test-only internal facts**,
+one for `TEST_EMAIL` and one for `TEST_TELEGRAM`. These labels exercise two
+independent simulated channels, not a customer's selected delivery channels.
+The opaque event identifies only the issued revision, its original issue
+instant, channel, constant kind and deterministic event ID. No access
+capability/hash, client address, recipient contact, text, amount, file or
+supplier/source is sent or stored in the mock receiver.
+
+The issue transaction commits the access, immutable PDF and both intents
+together. Approval, failed issue, duplicate issue, feedback and delivery
+attempts cannot create new intents. The receiver is never called by issue.
+Unavailability or lost acknowledgement during separate dispatch does not
+change any grant, commercial approval, replacement, revision or PDF. An
+unavailable database transaction itself must roll back rather than silently
+drop intents.
+
+No UI change or real scheduler/transport is introduced:
+
+- GET /api/staff/notifications (MANAGER) returns current staff-only test
+  event/attempt views; no public notification endpoint.
+- POST /api/staff/notifications/:eventId/attempt (MANAGER), exactly `{}`,
+  claims one durable attempt and executes the explicitly injected local mock.
+  The normal CLI has no receiver; the attempt returns 503
+  NOTIFICATION_RECEIVER_DISABLED without a claim. Runtime tests explicitly
+  inject the separate `LabNotificationReceiver` SQLite file; neither a URL
+  nor a real channel setting can be supplied by HTTP.
+- The mock has fixed simulated outcomes: temporary outage, acceptance with
+  lost acknowledgement and acceptance. The receiver commits an idempotency
+  key/digest before acknowledgement; a restart preserves its deduplication
+  record. The sender retains started/completed/expired attempts with stable
+  results. Retries reuse one event identity and exact payload. A delivered
+  replay returns its original result without another attempt. Known failures
+  yield 503 NOTIFICATION_UNAVAILABLE or NOTIFICATION_ACK_UNKNOWN only after
+  recording the attempt; other state/lease conflicts yield 409.
+- A claim has a 30-second test lease, a one-second delay after known failure
+  or unknown acknowledgement, and at most five attempts. An interrupted
+  lease is recovered only at/after expiry and its old completion is fenced.
+  At an expired fifth unfinished lease the view is exhausted; an explicit
+  attempt records its final lease expiry without another receiver call.
+  Exhaustion remains inspectable; there is no silent reset, automatic
+  delivery, live SLA or escalation policy. The lab bounds the outbox
+  (4096 events and the existing 8 MiB state cap) and the separate receiver
+  store (16384 unique receipts);
+  a local persistence/capacity/integrity failure is not provider outage.
+  Late recovery delivers only a **historical internal fact**; revocation/expiry/replacement never gives
+  the receiver or recipient new access.
+
+Existing v1/v2 lab databases open without changing their bytes or backfilling
+events. The first new successful issue records the prior issuance boundary
+and both event intents, atomically raises the database and JSON markers to
+v3, and keeps earlier revision/PDF bytes unchanged. The previous binary
+cannot read or write v3, including on an already-open connection after
+commit. Stop old processes; mixed-version writers are not supported. Use an
+independent pre-upgrade copy for rollback, never reset existing data.
+
+The exercise qualifies the synthetic outage/retry/idempotency mechanism
+only, not full E2E-18 with a live RFQ, real email/Telegram, users, SLA,
+destination policies or production database/RBAC contracts.
+
 ## Run the lab
 
 From the repository root, install the locked Node dependencies and Chromium:
@@ -132,7 +193,7 @@ lab database path. Existing unmarked files are rejected. Set
 32–128 character base64url strings. Do not put keys or issued links in git.
 `QUOTE_LAB_CHROMIUM_PATH` may select a local Chromium executable.
 
-For the real HTTP/browser/PDF/restart check, install the locked Python project
+For the real HTTP/browser/PDF/restart and notification mock check, install the locked Python project
 and run:
 
 ```sh

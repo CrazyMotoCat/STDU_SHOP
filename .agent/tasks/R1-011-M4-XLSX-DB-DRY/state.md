@@ -22,7 +22,7 @@ STATUS: implementation candidate ready for protected hosted verification.
 No production deployment or positive admission.
 
 LOCAL_VERIFICATION: strict TypeScript and ESLint PASS; TS 8/8; pinned
-CPython 3.12.16/Expat 2.9.0 verifier 8/8; host ledger 9/9, host runner 6/6,
+CPython 3.12.16/Expat 2.9.0 verifier 8/8; host ledger 9/9, host runner 8/8,
 CI policy/classifier 139/139; Ruff, Prettier and diff checks PASS.
 Independent native PostgreSQL 18.6 controlled trials verified three complete
 negative receipts, 20 members/96 occurrences, separate actual logins and
@@ -37,3 +37,5 @@ separate controlled job still require exact-candidate hosted evidence.
 Record the final PR/merge and post-main FULL results in the PR audit trail.
 DOCKER_RESOURCES: NOT_USED locally; hosted cleanup must be independently
 confirmed from each exact owned ledger.
+
+FIRST_HOSTED_ATTEMPT: [genuine job](https://github.com/CrazyMotoCat/STDU_SHOP/actions/runs/53254457919/job/164919103593) stopped before resource creation: the strict proof JSON decoder rejected the Compose CPU quantity 0.5. Cleanup CONFIRMED, no DB or scanner evidence. A separate bounded Compose-only Decimal decoder fixes this without relaxing evidence validation. Actual Compose v2.40.3 renders for genuine and controlled both pass the complete configuration preflight without a Docker daemon. Fresh exact-candidate hosted runs remain mandatory.
