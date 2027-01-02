@@ -35,9 +35,39 @@ export type Outcome =
   | 'CLEAN_VERIFIED'
   | 'PROVIDER_BLOCKED';
 
-export function normalizeAdvanced(body: unknown, format: Format): Outcome {
+export type IndeterminateReason =
+  | 'REQUEST_SIZE'
+  | 'CONTENT_TYPE'
+  | 'INVALID_JSON'
+  | 'RESPONSE_SCHEMA'
+  | 'FINDINGS_SCHEMA'
+  | 'RESTRICTED_FORMAT'
+  | 'POLICY_FLAGGED'
+  | 'VERDICT_CONFLICT'
+  | 'FORMAT_UNVERIFIED'
+  | 'FORMAT_MISMATCH';
+
+type ReportReason = (reason: IndeterminateReason) => void;
+
+function indeterminate(
+  reason: IndeterminateReason,
+  report?: ReportReason,
+): Outcome {
+  try {
+    report?.(reason);
+  } catch {
+    // Diagnostic output must never change the scan verdict.
+  }
+  return 'SCAN_INDETERMINATE';
+}
+
+export function normalizeAdvanced(
+  body: unknown,
+  format: Format,
+  report?: ReportReason,
+): Outcome {
   if (!body || typeof body !== 'object' || Array.isArray(body))
-    return 'SCAN_INDETERMINATE';
+    return indeterminate('RESPONSE_SCHEMA', report);
   const value = body as Record<string, unknown>;
   const known = new Set([
     'CleanResult',
@@ -53,7 +83,7 @@ export function normalizeAdvanced(body: unknown, format: Format): Outcome {
     ('Successful' in value && value.Successful !== true) ||
     FLAGS.some((key) => typeof value[key] !== 'boolean')
   )
-    return 'SCAN_INDETERMINATE';
+    return indeterminate('RESPONSE_SCHEMA', report);
   const findings = value.FoundViruses;
   if (Array.isArray(findings)) {
     if (
@@ -68,18 +98,24 @@ export function normalizeAdvanced(body: unknown, format: Format): Outcome {
         );
       })
     )
-      return 'SCAN_INDETERMINATE';
+      return indeterminate('FINDINGS_SCHEMA', report);
     if (findings.length)
-      return value.CleanResult ? 'SCAN_INDETERMINATE' : 'INFECTED';
-  } else if (findings !== null || !value.CleanResult)
-    return 'SCAN_INDETERMINATE';
+      return value.CleanResult
+        ? indeterminate('VERDICT_CONFLICT', report)
+        : 'INFECTED';
+  } else if (findings !== null) return indeterminate('FINDINGS_SCHEMA', report);
+  if (value.ContainsRestrictedFileFormat)
+    return indeterminate('RESTRICTED_FORMAT', report);
+  if (FLAGS.some((key) => value[key] !== false))
+    return indeterminate('POLICY_FLAGGED', report);
+  if (!value.CleanResult) return indeterminate('VERDICT_CONFLICT', report);
   if (
-    !value.CleanResult ||
-    FLAGS.some((key) => value[key] !== false) ||
     typeof value.VerifiedFileFormat !== 'string' ||
-    value.VerifiedFileFormat.toLowerCase().replace(/^\./, '') !== format
+    !value.VerifiedFileFormat.trim()
   )
-    return 'SCAN_INDETERMINATE';
+    return indeterminate('FORMAT_UNVERIFIED', report);
+  if (value.VerifiedFileFormat.toLowerCase().replace(/^\./, '') !== format)
+    return indeterminate('FORMAT_MISMATCH', report);
   return 'CLEAN_VERIFIED';
 }
 
@@ -162,8 +198,10 @@ export async function requestAdvanced(
   bytes: Buffer,
   format: Format,
   timeoutMs = 15_000,
+  report?: ReportReason,
 ): Promise<Outcome> {
-  if (!bytes.length || bytes.length > LIMIT) return 'SCAN_INDETERMINATE';
+  if (!bytes.length || bytes.length > LIMIT)
+    return indeterminate('REQUEST_SIZE', report);
   const boundary = 'stdu-synthetic-' + randomBytes(16).toString('hex');
   const prefix = Buffer.from(
     `--${boundary}\r\nContent-Disposition: form-data; name="inputFile"; filename="synthetic.${format}"\r\nContent-Type: application/octet-stream\r\n\r\n`,
@@ -221,17 +259,16 @@ export async function requestAdvanced(
       )
     ) {
       response.destroy();
-      return 'SCAN_INDETERMINATE';
+      return indeterminate('CONTENT_TYPE', report);
     }
     const responseBytes = await collect(response, 128 * 1024);
+    let responseBody: unknown;
     try {
-      return normalizeAdvanced(
-        JSON.parse(responseBytes.toString('utf8')),
-        format,
-      );
+      responseBody = JSON.parse(responseBytes.toString('utf8'));
     } catch {
-      return 'SCAN_INDETERMINATE';
+      return indeterminate('INVALID_JSON', report);
     }
+    return normalizeAdvanced(responseBody, format, report);
   } catch {
     return 'SCAN_ERROR';
   }

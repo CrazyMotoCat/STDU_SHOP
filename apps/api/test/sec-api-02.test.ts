@@ -41,6 +41,31 @@ describe('SEC-API-02 mock scan policy', () => {
     );
   });
 
+  it.each([
+    [{ NewField: 'do not report this value' }, 'RESPONSE_SCHEMA'],
+    [{ FoundViruses: {} }, 'FINDINGS_SCHEMA'],
+    [{ CleanResult: false }, 'VERDICT_CONFLICT'],
+    [{ ContainsInvalidFile: true }, 'POLICY_FLAGGED'],
+    [
+      { CleanResult: false, ContainsRestrictedFileFormat: true },
+      'RESTRICTED_FORMAT',
+    ],
+    [{ VerifiedFileFormat: null }, 'FORMAT_UNVERIFIED'],
+    [{ VerifiedFileFormat: 'xlsx' }, 'FORMAT_MISMATCH'],
+  ] as const)(
+    'reports a fixed reason for indeterminate case %#',
+    (fields, reason) => {
+      const reasons: string[] = [];
+      const response = { ...clean, ...fields };
+      const outcome = normalizeAdvanced(response, 'csv', (code) => {
+        reasons.push(code);
+      });
+      expect(outcome).toBe(normalizeAdvanced(response, 'csv'));
+      expect(outcome).toBe('SCAN_INDETERMINATE');
+      expect(reasons).toEqual([reason]);
+    },
+  );
+
   it('rejects damaged, mismatched and invalid UTF-8 fixtures before provider use', async () => {
     await expect(validateStructure(csv, 'csv')).resolves.toBe(true);
     await expect(validateStructure(csv, 'xlsx')).resolves.toBe(false);
@@ -53,6 +78,14 @@ describe('SEC-API-02 mock scan policy', () => {
     await expect(
       validateStructure(Buffer.concat([csv, Buffer.from([0xff])]), 'csv'),
     ).resolves.toBe(false);
+  });
+
+  it('preserves the verdict when diagnostic output fails', () => {
+    expect(
+      normalizeAdvanced({ ...clean, VerifiedFileFormat: null }, 'csv', () => {
+        throw new Error('test output failure');
+      }),
+    ).toBe('SCAN_INDETERMINATE');
   });
 
   it.each([401, 403, 429, 500, 302, 200, 0])(

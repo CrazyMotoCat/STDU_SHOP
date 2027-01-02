@@ -1,6 +1,9 @@
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createServer as createHttpServer } from 'node:http';
+import {
+  createServer as createHttpServer,
+  request as requestHttp,
+} from 'node:http';
 import { createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -23,6 +26,46 @@ it('rejects live entry without opt-in before transport', async () => {
     vi.unstubAllEnvs();
   }
 });
+
+it.each([
+  ['text/plain', '{}', 'CONTENT_TYPE'],
+  ['application/json', '{not JSON', 'INVALID_JSON'],
+])(
+  'reports a fixed code for an unusable %s response',
+  async (contentType, body, reason) => {
+    const server = createHttpServer((incoming, response) => {
+      incoming.resume();
+      response.writeHead(200, { 'Content-Type': contentType }).end(body);
+    });
+    const listening = once(server, 'listening');
+    server.listen(0, '127.0.0.1');
+    try {
+      await listening;
+      const address = server.address();
+      if (!address || typeof address === 'string')
+        throw new Error('Mock unavailable');
+      const report = vi.fn();
+      await expect(
+        requestAdvanced(
+          (options, callback) =>
+            requestHttp(
+              { ...options, hostname: '127.0.0.1', port: address.port },
+              callback,
+            ),
+          'test-key',
+          Buffer.from('name,quantity\nrelay,2\n'),
+          'csv',
+          2_000,
+          report,
+        ),
+      ).resolves.toBe('SCAN_INDETERMINATE');
+      expect(report.mock.calls).toEqual([[reason]]);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  },
+);
 
 it('only submits known synthetic bytes, serializes reservations and cannot replay across invocations', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'sec-api-03-'));
