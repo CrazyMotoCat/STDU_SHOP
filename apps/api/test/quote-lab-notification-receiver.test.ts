@@ -308,6 +308,69 @@ describe('dedicated durable local receiver', () => {
     denied('CONFLICT', () => new LabNotificationReceiver(path));
     expect(readFileSync(path)).toEqual(before);
   });
+  it('rejects a user schema name that would be hidden by an SQL LIKE underscore wildcard, including already-open receivers', () => {
+    const sink = open();
+    expect(sink.receive(event())).toEqual(ack);
+    const db = new DatabaseSync(path);
+    db.exec(
+      "CREATE TABLE sqlitex_preserve (text TEXT); INSERT INTO sqlitex_preserve VALUES('untouched');",
+    );
+    db.close();
+    const before = readFileSync(path);
+    denied('CONFLICT', () => sink.receive(event('TEST_TELEGRAM')));
+    denied('CONFLICT', () => sink.receive(event()));
+    expect(sink.count()).toBe(1);
+    expect(readFileSync(path)).toEqual(before);
+    sink.close();
+    denied('CONFLICT', () => new LabNotificationReceiver(path));
+    expect(readFileSync(path)).toEqual(before);
+    const check = new DatabaseSync(path, { readOnly: true });
+    try {
+      expect(
+        check.prepare('SELECT text FROM sqlitex_preserve').get()?.text,
+      ).toBe('untouched');
+      expect(
+        check.prepare('SELECT COUNT(*) AS n FROM notification_receipts').get()
+          ?.n,
+      ).toBe(1);
+    } finally {
+      check.close();
+    }
+  });
+  it('rejects closed WAL-format own and foreign SQLite files before opening them or creating sidecars', () => {
+    open().close();
+    const foreign = join(dir, 'foreign-wal.sqlite');
+    const f = new DatabaseSync(foreign);
+    f.exec(
+      "CREATE TABLE foreign_record (text TEXT); INSERT INTO foreign_record VALUES('preserve');",
+    );
+    f.close();
+    for (const existing of [path, foreign]) {
+      const db = new DatabaseSync(existing);
+      db.exec('PRAGMA journal_mode=WAL');
+      db.close();
+      const before = readFileSync(existing);
+      expect(Array.from(before.subarray(18, 20))).toEqual([2, 2]);
+      for (const suffix of ['-wal', '-shm', '-journal'])
+        expect(existsSync(existing + suffix)).toBe(false);
+      denied('CONFLICT', () => new LabNotificationReceiver(existing));
+      for (const suffix of ['-wal', '-shm', '-journal'])
+        expect(existsSync(existing + suffix)).toBe(false);
+      expect(readFileSync(existing)).toEqual(before);
+    }
+  });
+  it('refuses preexisting companion files, even for an otherwise valid path and dangling sidecar', () => {
+    open().close();
+    const before = readFileSync(path);
+    writeFileSync(path + '-journal', 'foreign companion');
+    denied('CONFLICT', () => new LabNotificationReceiver(path));
+    expect(readFileSync(path)).toEqual(before);
+    expect(readFileSync(path + '-journal', 'utf8')).toBe('foreign companion');
+    const fresh = join(dir, 'new.sqlite');
+    symlinkSync(join(dir, 'not-existing'), fresh + '-wal');
+    denied('CONFLICT', () => new LabNotificationReceiver(fresh));
+    expect(existsSync(fresh)).toBe(false);
+  });
   it('never silently changes the selected mode and closed receivers do not accept effects', () => {
     const sink = open('UNAVAILABLE');
     denied('INVALID_INPUT', () =>

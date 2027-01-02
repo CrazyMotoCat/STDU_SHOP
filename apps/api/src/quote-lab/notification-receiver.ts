@@ -1,6 +1,14 @@
 /** M5-17: opt-in local fictional receiver, not an external notification adapter. */
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, lstatSync, openSync } from 'node:fs';
+import {
+  closeSync,
+  constants,
+  existsSync,
+  fstatSync,
+  lstatSync,
+  openSync,
+  readSync,
+} from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
@@ -134,17 +142,71 @@ function assertSchema(db: DatabaseSync) {
     'CONFLICT',
   );
   const schema = db
-    .prepare(
-      "SELECT name,type,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%'",
-    )
+    .prepare('SELECT name,type,tbl_name,sql FROM sqlite_schema ORDER BY name')
     .all();
   check(
-    schema.length === 1 &&
+    schema.length === 2 &&
       schema[0]?.name === 'notification_receipts' &&
       schema[0]?.type === 'table' &&
-      schema[0]?.sql === TABLE_SQL,
+      schema[0]?.tbl_name === 'notification_receipts' &&
+      schema[0]?.sql === TABLE_SQL &&
+      schema[1]?.name === 'sqlite_autoindex_notification_receipts_1' &&
+      schema[1]?.type === 'index' &&
+      schema[1]?.tbl_name === 'notification_receipts' &&
+      schema[1]?.sql === null,
     'CONFLICT',
   );
+}
+
+// None of the companion paths may already exist, including dangling links.
+function assertNoSidecars(path: string) {
+  for (const suffix of ['-wal', '-shm', '-journal']) {
+    try {
+      lstatSync(path + suffix);
+      throw new LabNotificationReceiverError('CONFLICT');
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT')
+        throw new LabNotificationReceiverError('CONFLICT');
+    }
+  }
+}
+
+function assertClosedHeader(path: string) {
+  // A closed WAL database can have no companion files until a read-only
+  // SQLite connection creates them. Reject it (and other roles/markers)
+  // using only a bounded, no-follow regular-file read before any SQL opens.
+  const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
+  try {
+    const stat = fstatSync(fd, { bigint: true });
+    const named = lstatSync(path, { bigint: true });
+    check(
+      stat.isFile() &&
+        stat.nlink === 1n &&
+        named.isFile() &&
+        named.nlink === 1n &&
+        stat.dev === named.dev &&
+        stat.ino === named.ino &&
+        stat.size >= 100n,
+      'CONFLICT',
+    );
+    const header = Buffer.alloc(100);
+    let offset = 0;
+    while (offset < header.length) {
+      const n = readSync(fd, header, offset, header.length - offset, offset);
+      check(n > 0, 'CONFLICT');
+      offset += n;
+    }
+    check(
+      header.subarray(0, 16).equals(Buffer.from('SQLite format 3\0')) &&
+        header[18] === 1 &&
+        header[19] === 1 &&
+        header.readUInt32BE(60) === 1 &&
+        header.readUInt32BE(68) === APP_ID,
+      'CONFLICT',
+    );
+  } finally {
+    closeSync(fd);
+  }
 }
 
 /**
@@ -153,8 +215,10 @@ function assertSchema(db: DatabaseSync) {
  * never the document, a price, contact information, a link or a credential.
  *
  * Path and failure mode are explicitly supplied by the isolated test owner. An
- * existing file must already belong to this exact schema; never truncate, migrate,
- * or adopt someone else's DB. All writes are append-only.
+ * existing file must be a closed rollback-format database in this exact schema;
+ * never truncate, migrate, or adopt someone else's DB. All writes are append-only.
+ * Existing connections can contend transactionally; a newly opened handle will
+ * fail closed if a live or abandoned journal is already visible at admission.
  */
 export class LabNotificationReceiver {
   private readonly db: DatabaseSync;
@@ -169,6 +233,7 @@ export class LabNotificationReceiver {
       'INVALID_INPUT',
     );
     const path = resolve(storagePath);
+    assertNoSidecars(path);
     // Exclusive create only. Existing files are read-only validated before opening
     // them as writers, even when they are empty or belong to another lab.
     let fresh = false;
@@ -192,6 +257,8 @@ export class LabNotificationReceiver {
     if (!fresh) {
       let reader: DatabaseSync | undefined;
       try {
+        assertClosedHeader(path);
+        assertNoSidecars(path);
         reader = new DatabaseSync(path, { readOnly: true });
         reader.exec('PRAGMA busy_timeout=2000; PRAGMA trusted_schema=OFF;');
         assertSchema(reader);
