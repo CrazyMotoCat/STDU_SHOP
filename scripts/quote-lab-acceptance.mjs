@@ -10,6 +10,7 @@ const result = spawnSync(
     '--test',
     'apps/api/test/quote-lab-runtime.ts',
     'apps/api/test/quote-lab-notification-runtime.ts',
+    'apps/api/test/quote-lab-recovery-runtime.ts',
   ],
   {
     cwd: root,
