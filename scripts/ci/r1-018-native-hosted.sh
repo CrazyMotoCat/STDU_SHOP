@@ -45,6 +45,10 @@ pnpm install --frozen-lockfile
 node --test apps/api/scripts/operator-database.node.mjs
 node apps/api/scripts/verify-operator-target.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/m1-operator.log"
 node scripts/ci/m1-operator-native-receipt.mjs "$work/m1-operator.log" "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')"
+# M6 only: reuse the pinned binaries, never a DB/volume/key or backup artifact.
+node --test scripts/rc09/guards.node.mjs
+node scripts/rc09/rehearse.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/rc09-recovery.json"
+node scripts/rc09/receipt.mjs "$work/rc09-recovery.json" "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')"
 pnpm --filter @stdu/api db:generate
 pnpm exec playwright install --with-deps chromium
 NEXT_PUBLIC_API_BASE_URL=/api NEXT_TELEMETRY_DISABLED=1 pnpm --filter @stdu/web build
