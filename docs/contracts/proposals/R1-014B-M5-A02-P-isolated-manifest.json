@@ -1,0 +1,14 @@
+{
+  "scope": "A02-P procurement only local synthetic development; A02-C/L and B/D/E blocked",
+  "ownerApprovedDraftSha256": "de8b3660ba80df5cdede4c08dfd391a69ab32632e1fba8612820d72c50994ca6",
+  "ownerApprovedDraftArchiveSha256": "2d4c79a280646cec9432ac302c284069598fd0877d49e8eff90e58becb0658de",
+  "ownerApprovalRecordSha256": "cd79b43648bfa98a3ecd7a0ec0ba0f70594fb988e26ef0403d2947ec3e77c801",
+  "predecessorA01": "eb375d3fba39a0d8b7da19c54515248c717f4416",
+  "pureAdapterReviewed": "86847440108e37697761fe2e05dc8b8b7588b368",
+  "contractSha256": {
+    "R1-014B-M5-A02-P-isolated-data-model.md": "4d328cc8813ff1f4c238c070e489def1282b8ca5668e2fdbe90fc8a63b995610",
+    "R1-014B-M5-A02-P-isolated.openapi.json": "e5820490e86b2a124e527f09bf81aa2b91db56efe9b07e6b83125c710f98c64d",
+    "R1-014B-M5-A02-P-isolated-policy.json": "4512e0411ed309b79b577b194d1746a07256c8eb61a33b37231c16a1357e0fb0"
+  },
+  "integrationGate": "Recovery exact accepted, A01 exact accepted, separate A02-P review/native/hosted/postmain gates. No remote action in local candidate."
+}

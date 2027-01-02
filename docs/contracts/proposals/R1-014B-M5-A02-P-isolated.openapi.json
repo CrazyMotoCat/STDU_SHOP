@@ -1,0 +1,4322 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "STDU SHOP isolated M5 A02-P procurement-only development API",
+    "version": "a02-p-test-v1",
+    "description": "Synthetic owner fixture only. A/C scope; B/D/E and full A02-C/L/margin blocked. Legacy input shapes exact authorized replay only."
+  },
+  "paths": {
+    "/v1/staff/costings": {
+      "get": {
+        "operationId": "listCostings",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.read",
+        "x-csrf": "NONE",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "inquiryId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createCosting",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.write",
+        "x-csrf": "STAFF_BOUND",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,9}\"$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["http://127.0.0.1:3000"]
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Create"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CreateA02"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "x-legacy-exact-replay-only": true
+      }
+    },
+    "/v1/staff/costings/{id}": {
+      "get": {
+        "operationId": "readCosting",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.read",
+        "x-csrf": "NONE",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RootResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/costings/{id}/draft-versions": {
+      "post": {
+        "operationId": "saveCostingDraftVersion",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.write",
+        "x-csrf": "STAFF_BOUND",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,9}\"$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["http://127.0.0.1:3000"]
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AckResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Successor"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SuccessorA02"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "x-legacy-exact-replay-only": true
+      }
+    },
+    "/v1/staff/costings/{id}/versions/{versionId}/breakdown": {
+      "get": {
+        "operationId": "readCostingBreakdown",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.read",
+        "x-csrf": "NONE",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "versionId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BreakdownResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/costings/{id}/procurement-candidates": {
+      "get": {
+        "operationId": "listCostingProcurementCandidates",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.read",
+        "x-csrf": "NONE",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "occurrenceRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "costBasisPolicyVersionRef",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CandidatesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "x-requires-source-read": true
+      }
+    },
+    "/v1/staff/costings/{id}/calculate": {
+      "post": {
+        "operationId": "calculateProcurement",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.calculate",
+        "x-csrf": "STAFF_BOUND",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^\"[1-9][0-9]{0,9}\"$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "Origin",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "enum": ["http://127.0.0.1:3000"]
+            }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9_-]{43}$"
+            }
+          }
+        ],
+        "responses": {
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalcAckResponse"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Calculate"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/staff/costings/{id}/calculations/{calculationId}": {
+      "get": {
+        "operationId": "readHistoricalProcurementCalculation",
+        "security": [
+          {
+            "StaffSession": []
+          }
+        ],
+        "x-permission": "pricing.costings.read",
+        "x-csrf": "NONE",
+        "x-synthetic-only": true,
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          },
+          {
+            "name": "calculationId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful isolated synthetic operation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CalculationResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Safe denial or dependency failure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "StaffSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "stdu_staff_dev"
+      }
+    },
+    "schemas": {
+      "UnitConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "priceUnit", "requestedUnit", "evidenceRef"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["IDENTICAL"]
+          },
+          "priceUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "requestedUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "BillingConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "evidenceRef"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["AS_CONVERTED"]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "AmountBasisConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceBasis", "operation", "evidenceRef"],
+        "properties": {
+          "sourceBasis": {
+            "type": "string",
+            "enum": ["EXPLICIT_NO_COMPONENT"]
+          },
+          "operation": {
+            "type": "string",
+            "enum": ["WHOLE_QUOTED"]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "FxConfirmation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "fromCurrency", "toCurrency", "evidenceRef"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["IDENTICAL_CURRENCY"]
+          },
+          "fromCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "toCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "evidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "NewChoice": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "occurrenceRef",
+          "offerRef",
+          "offerRevisionRef",
+          "reason",
+          "unitConfirmation",
+          "billingConfirmation",
+          "amountBasisConfirmation",
+          "fxConfirmation"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["NEW_CHOICE"]
+          },
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          },
+          "unitConfirmation": {
+            "$ref": "#/components/schemas/UnitConfirmation"
+          },
+          "billingConfirmation": {
+            "$ref": "#/components/schemas/BillingConfirmation"
+          },
+          "amountBasisConfirmation": {
+            "$ref": "#/components/schemas/AmountBasisConfirmation"
+          },
+          "fxConfirmation": {
+            "$ref": "#/components/schemas/FxConfirmation"
+          }
+        }
+      },
+      "Rebind": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "occurrenceRef",
+          "parentChoiceVersionRef",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["REBIND"]
+          },
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentChoiceVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          }
+        }
+      },
+      "Unknown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "occurrenceRef", "reason"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["UNKNOWN"]
+          },
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          }
+        }
+      },
+      "SourceSnapshot": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offerRef",
+          "offerRevisionRef",
+          "supplierRef",
+          "supplierVersionRef",
+          "sellerFinancialProfileVersionRef",
+          "productRef",
+          "productVersionRef",
+          "effectiveMatchRef",
+          "monetaryBasisRevisionRef",
+          "quotedAmount",
+          "currency",
+          "priceUnit",
+          "requestedUnit",
+          "requestedQuantity",
+          "sourceObservedAt",
+          "recordedAt",
+          "expiresAt",
+          "cutoffAt",
+          "unitConfirmation",
+          "billingConfirmation",
+          "amountBasisConfirmation",
+          "fxConfirmation"
+        ],
+        "properties": {
+          "offerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "supplierRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "supplierVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "effectiveMatchRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "monetaryBasisRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quotedAmount": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "priceUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "requestedUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "requestedQuantity": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "sourceObservedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "recordedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "cutoffAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "unitConfirmation": {
+            "$ref": "#/components/schemas/UnitConfirmation"
+          },
+          "billingConfirmation": {
+            "$ref": "#/components/schemas/BillingConfirmation"
+          },
+          "amountBasisConfirmation": {
+            "$ref": "#/components/schemas/AmountBasisConfirmation"
+          },
+          "fxConfirmation": {
+            "$ref": "#/components/schemas/FxConfirmation"
+          }
+        }
+      },
+      "Create": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "inquiryId",
+          "technicalBasisVersionRef",
+          "sellerFinancialProfileVersionRef",
+          "calculationCurrency"
+        ],
+        "properties": {
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          }
+        }
+      },
+      "Successor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["parentDraftVersionRef", "procurementDecisions"],
+        "properties": {
+          "parentDraftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "procurementDecisions": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NewChoice"
+                },
+                {
+                  "$ref": "#/components/schemas/Rebind"
+                },
+                {
+                  "$ref": "#/components/schemas/Unknown"
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      },
+      "Ack": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "draftVersionId"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "Root": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inquiryId",
+          "version",
+          "draftVersionId",
+          "currentCalculationVersionId"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "currentCalculationVersionId": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReducedOccurrence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["occurrenceRef", "ordinal", "kind"],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["NEW_CHOICE", "REBIND", "UNKNOWN"]
+          }
+        }
+      },
+      "Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "selectedBy",
+          "selectedAt",
+          "reason",
+          "sourceSnapshot"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "selectedBy": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "selectedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          },
+          "sourceSnapshot": {
+            "$ref": "#/components/schemas/SourceSnapshot"
+          }
+        }
+      },
+      "FullOccurrence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "ordinal",
+          "kind",
+          "productRef",
+          "productVersionRef",
+          "quantity",
+          "unit",
+          "bindingId",
+          "parentChoiceVersionRef",
+          "decidedBy",
+          "decidedAt",
+          "reason",
+          "receipt"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["NEW_CHOICE", "REBIND", "UNKNOWN"]
+          },
+          "productRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "unit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "bindingId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentChoiceVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "decidedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          },
+          "receipt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ReducedBreakdown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inquiryId",
+          "version",
+          "draftVersionId",
+          "parentDraftVersionRef",
+          "projection",
+          "occurrences"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentDraftVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["REDUCED"]
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReducedOccurrence"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      },
+      "FullBreakdown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inquiryId",
+          "version",
+          "draftVersionId",
+          "parentDraftVersionRef",
+          "projection",
+          "technicalBasisVersionRef",
+          "technicalBasisDigest",
+          "sellerFinancialProfileVersionRef",
+          "sellerRef",
+          "currency",
+          "inputDigest",
+          "occurrences"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentDraftVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["FULL"]
+          },
+          "technicalBasisVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "inputDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FullOccurrence"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      },
+      "Meta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId"],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "ListMeta": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["requestId", "nextCursor"],
+        "properties": {
+          "requestId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "nextCursor": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AckResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Ack"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "RootResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/Root"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "BreakdownResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReducedBreakdown"
+              },
+              {
+                "$ref": "#/components/schemas/FullBreakdown"
+              },
+              {
+                "$ref": "#/components/schemas/A02ReducedBreakdown"
+              },
+              {
+                "$ref": "#/components/schemas/A02FullBreakdown"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "CandidatesResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CandidateA02"
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "ListResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Root"
+            },
+            "minItems": 0,
+            "maxItems": 50
+          },
+          "meta": {
+            "$ref": "#/components/schemas/ListMeta"
+          }
+        }
+      },
+      "Error": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "message", "requestId"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "VALIDATION_ERROR",
+              "AUTH_REQUIRED",
+              "FORBIDDEN",
+              "PASSWORD_CHANGE_REQUIRED",
+              "CSRF_INVALID",
+              "ORIGIN_FORBIDDEN",
+              "NOT_FOUND",
+              "VERSION_CONFLICT",
+              "IDEMPOTENCY_KEY_REUSED",
+              "FILE_TOO_LARGE",
+              "UNSUPPORTED_MEDIA_TYPE",
+              "DEPENDENCY_UNAVAILABLE",
+              "AUDIT_UNAVAILABLE",
+              "INTERNAL_ERROR",
+              "INVALID_STATE_TRANSITION"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["field", "code"],
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "string"
+                }
+              }
+            },
+            "minItems": 0,
+            "maxItems": 100
+          }
+        }
+      },
+      "CreateA02": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "inquiryId",
+          "technicalBasisVersionRef",
+          "sellerFinancialProfileVersionRef",
+          "calculationCurrency",
+          "costBasisPolicyVersionRef"
+        ],
+        "properties": {
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "NewChoiceA02": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "occurrenceRef",
+          "offerRef",
+          "offerRevisionRef",
+          "unitEvidenceRef",
+          "billingEvidenceRef",
+          "amountBasisEvidenceRef",
+          "fxEvidenceRef",
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["NEW_CHOICE"]
+          },
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "unitEvidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "billingEvidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "amountBasisEvidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "fxEvidenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          }
+        }
+      },
+      "SuccessorA02": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "parentDraftVersionRef",
+          "costBasisPolicyVersionRef",
+          "procurementDecisions"
+        ],
+        "properties": {
+          "parentDraftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "procurementDecisions": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/NewChoiceA02"
+                },
+                {
+                  "$ref": "#/components/schemas/Rebind"
+                },
+                {
+                  "$ref": "#/components/schemas/Unknown"
+                }
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      },
+      "Calculate": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["draftVersionRef"],
+        "properties": {
+          "draftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "CalcAck": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "version", "draftVersionId", "calculationVersionId"],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "CalcAckResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/CalcAck"
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "ExactPair": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["numerator", "denominator"],
+        "properties": {
+          "numerator": {
+            "type": "string",
+            "pattern": "^(?:0|[1-9][0-9]{0,4095})$"
+          },
+          "denominator": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,4095}$"
+          }
+        }
+      },
+      "PositiveRatio": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["numerator", "denominator"],
+        "properties": {
+          "numerator": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,4095}$"
+          },
+          "denominator": {
+            "type": "string",
+            "pattern": "^[1-9][0-9]{0,4095}$"
+          }
+        }
+      },
+      "FxValidity": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "policyVersionRef", "validUntil"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_UNTIL"]
+              },
+              "policyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "validUntil": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "policyVersionRef"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_NO_EXPIRY_REQUIRED"]
+              },
+              "policyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          }
+        ]
+      },
+      "UnitTemplate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "evidenceRef", "requestedUnit", "priceUnit"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["IDENTICAL"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "requestedUnit": {
+                "type": "string",
+                "enum": ["PCS"]
+              },
+              "priceUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidenceRef",
+              "requestedUnit",
+              "priceUnit",
+              "priceUnitsPerRequestedUnit"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_CONVERSION"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "requestedUnit": {
+                "type": "string",
+                "enum": ["PCS"]
+              },
+              "priceUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "priceUnitsPerRequestedUnit": {
+                "$ref": "#/components/schemas/PositiveRatio"
+              }
+            }
+          }
+        ]
+      },
+      "BillingTemplate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "evidenceRef"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["AS_CONVERTED"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidenceRef",
+              "minimumPriceUnits",
+              "multiplePriceUnits"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["MINIMUM_AND_MULTIPLE"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "minimumPriceUnits": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "multiplePriceUnits": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+              }
+            }
+          }
+        ]
+      },
+      "BasisTemplate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["WHOLE_QUOTED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef",
+              "componentPerPriceUnit",
+              "componentUnit",
+              "componentCurrency"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["ADD_CONFIRMED_NONINCLUDED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "componentPerPriceUnit": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "componentUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "componentCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef",
+              "componentPerPriceUnit",
+              "componentUnit",
+              "componentCurrency"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["REMOVE_CONFIRMED_INCLUDED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "componentPerPriceUnit": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "componentUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "componentCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              }
+            }
+          }
+        ]
+      },
+      "FxTemplate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "fromCurrency", "toCurrency", "evidenceRef"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["IDENTICAL_CURRENCY"]
+              },
+              "fromCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              },
+              "toCurrency": {
+                "type": "string",
+                "enum": ["DST"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "fromCurrency",
+              "toCurrency",
+              "evidenceRef",
+              "targetUnitsPerSourceUnit",
+              "sourceRef",
+              "rateObservedAt",
+              "validity"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_FX"]
+              },
+              "fromCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              },
+              "toCurrency": {
+                "type": "string",
+                "enum": ["DST"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "targetUnitsPerSourceUnit": {
+                "$ref": "#/components/schemas/PositiveRatio"
+              },
+              "sourceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "rateObservedAt": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+              },
+              "validity": {
+                "$ref": "#/components/schemas/FxValidity"
+              }
+            }
+          }
+        ]
+      },
+      "UnitReceipt": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidenceRef",
+              "receiptRef",
+              "requestedUnit",
+              "priceUnit"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["IDENTICAL"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "requestedUnit": {
+                "type": "string",
+                "enum": ["PCS"]
+              },
+              "priceUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidenceRef",
+              "receiptRef",
+              "requestedUnit",
+              "priceUnit",
+              "priceUnitsPerRequestedUnit"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_CONVERSION"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "requestedUnit": {
+                "type": "string",
+                "enum": ["PCS"]
+              },
+              "priceUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "priceUnitsPerRequestedUnit": {
+                "$ref": "#/components/schemas/PositiveRatio"
+              }
+            }
+          }
+        ]
+      },
+      "BillingReceipt": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "evidenceRef", "receiptRef"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["AS_CONVERTED"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "evidenceRef",
+              "receiptRef",
+              "minimumPriceUnits",
+              "multiplePriceUnits"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["MINIMUM_AND_MULTIPLE"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "minimumPriceUnits": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "multiplePriceUnits": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+              }
+            }
+          }
+        ]
+      },
+      "BasisReceipt": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef",
+              "receiptRef"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["WHOLE_QUOTED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef",
+              "receiptRef",
+              "componentPerPriceUnit",
+              "componentUnit",
+              "componentCurrency"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["ADD_CONFIRMED_NONINCLUDED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "componentPerPriceUnit": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "componentUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "componentCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "operation",
+              "sourceBasis",
+              "costBasisPolicyVersionRef",
+              "evidenceRef",
+              "receiptRef",
+              "componentPerPriceUnit",
+              "componentUnit",
+              "componentCurrency"
+            ],
+            "properties": {
+              "operation": {
+                "type": "string",
+                "enum": ["REMOVE_CONFIRMED_INCLUDED"]
+              },
+              "sourceBasis": {
+                "type": "string",
+                "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+              },
+              "costBasisPolicyVersionRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "componentPerPriceUnit": {
+                "oneOf": [
+                  {
+                    "type": "string",
+                    "maxLength": 64,
+                    "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+                  },
+                  {
+                    "type": "string",
+                    "enum": ["0"]
+                  }
+                ]
+              },
+              "componentUnit": {
+                "type": "string",
+                "enum": ["PCS", "PACK"]
+              },
+              "componentCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              }
+            }
+          }
+        ]
+      },
+      "FxReceipt": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "fromCurrency",
+              "toCurrency",
+              "evidenceRef",
+              "receiptRef"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["IDENTICAL_CURRENCY"]
+              },
+              "fromCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              },
+              "toCurrency": {
+                "type": "string",
+                "enum": ["DST"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "kind",
+              "fromCurrency",
+              "toCurrency",
+              "evidenceRef",
+              "receiptRef",
+              "targetUnitsPerSourceUnit",
+              "sourceRef",
+              "rateObservedAt",
+              "validity"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["EXPLICIT_FX"]
+              },
+              "fromCurrency": {
+                "type": "string",
+                "enum": ["DST", "SRC"]
+              },
+              "toCurrency": {
+                "type": "string",
+                "enum": ["DST"]
+              },
+              "evidenceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receiptRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "targetUnitsPerSourceUnit": {
+                "$ref": "#/components/schemas/PositiveRatio"
+              },
+              "sourceRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "rateObservedAt": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+              },
+              "validity": {
+                "$ref": "#/components/schemas/FxValidity"
+              }
+            }
+          }
+        ]
+      },
+      "A02Source": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offerRef",
+          "offerRevisionRef",
+          "supplierRef",
+          "supplierVersionRef",
+          "effectiveMatchRef",
+          "monetaryBasisRevisionRef",
+          "productRef",
+          "productVersionRef",
+          "quotedAmount",
+          "currency",
+          "priceUnit",
+          "sourceObservedAt",
+          "recordedAt",
+          "expiresAt",
+          "cutoffAt"
+        ],
+        "properties": {
+          "offerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "supplierRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "supplierVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "effectiveMatchRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "monetaryBasisRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quotedAmount": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST", "SRC"]
+          },
+          "priceUnit": {
+            "type": "string",
+            "enum": ["PCS", "PACK"]
+          },
+          "sourceObservedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "recordedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "expiresAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "cutoffAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          }
+        }
+      },
+      "CandidateA02": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "offerRef",
+          "offerRevisionRef",
+          "source",
+          "unitConfirmation",
+          "billingConfirmation",
+          "amountBasisConfirmation",
+          "fxConfirmation"
+        ],
+        "properties": {
+          "offerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerRevisionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "source": {
+            "$ref": "#/components/schemas/A02Source"
+          },
+          "unitConfirmation": {
+            "$ref": "#/components/schemas/UnitTemplate"
+          },
+          "billingConfirmation": {
+            "$ref": "#/components/schemas/BillingTemplate"
+          },
+          "amountBasisConfirmation": {
+            "$ref": "#/components/schemas/BasisTemplate"
+          },
+          "fxConfirmation": {
+            "$ref": "#/components/schemas/FxTemplate"
+          }
+        }
+      },
+      "A02ChoiceReceipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "receiptRef",
+          "originalDraftVersionRef",
+          "costingRef",
+          "technicalBasisRef",
+          "occurrenceRef",
+          "sellerFinancialProfileVersionRef",
+          "costBasisPolicyVersionRef",
+          "requestedQuantity",
+          "requestedUnit",
+          "source",
+          "unitConfirmation",
+          "billingConfirmation",
+          "amountBasisConfirmation",
+          "fxConfirmation"
+        ],
+        "properties": {
+          "receiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "originalDraftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "requestedQuantity": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "requestedUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "source": {
+            "$ref": "#/components/schemas/A02Source"
+          },
+          "unitConfirmation": {
+            "$ref": "#/components/schemas/UnitReceipt"
+          },
+          "billingConfirmation": {
+            "$ref": "#/components/schemas/BillingReceipt"
+          },
+          "amountBasisConfirmation": {
+            "$ref": "#/components/schemas/BasisReceipt"
+          },
+          "fxConfirmation": {
+            "$ref": "#/components/schemas/FxReceipt"
+          }
+        }
+      },
+      "A02Receipt": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "selectedBy",
+          "selectedAt",
+          "reason",
+          "sourceSnapshot"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "selectedBy": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "selectedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          },
+          "sourceSnapshot": {
+            "$ref": "#/components/schemas/A02ChoiceReceipt"
+          }
+        }
+      },
+      "A02FullOccurrence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "ordinal",
+          "kind",
+          "productRef",
+          "productVersionRef",
+          "quantity",
+          "unit",
+          "bindingId",
+          "parentChoiceVersionRef",
+          "decidedBy",
+          "decidedAt",
+          "reason",
+          "receipt"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["NEW_CHOICE", "REBIND", "UNKNOWN"]
+          },
+          "productRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "unit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "bindingId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentChoiceVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decidedBy": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "decidedAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160,
+            "description": "Already trimmed, Unicode scalar values, no controls, invisible format characters or surrogates."
+          },
+          "receipt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/A02Receipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "A02ReducedBreakdown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inquiryId",
+          "version",
+          "draftVersionId",
+          "parentDraftVersionRef",
+          "projection",
+          "occurrences",
+          "profile",
+          "rootGeneration"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentDraftVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["REDUCED"]
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReducedOccurrence"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["A02_P"]
+          },
+          "rootGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          }
+        }
+      },
+      "A02FullBreakdown": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "inquiryId",
+          "version",
+          "draftVersionId",
+          "parentDraftVersionRef",
+          "projection",
+          "technicalBasisVersionRef",
+          "technicalBasisDigest",
+          "sellerFinancialProfileVersionRef",
+          "sellerRef",
+          "currency",
+          "inputDigest",
+          "occurrences",
+          "profile",
+          "rootGeneration",
+          "costBasisPolicyVersionRef"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inquiryId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "parentDraftVersionRef": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["FULL"]
+          },
+          "technicalBasisVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "inputDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/A02FullOccurrence"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["A02_P"]
+          },
+          "rootGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "PureChoice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["UNKNOWN"]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "mode", "receipt"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["A02_CHOICE"]
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["NEW_CHOICE"]
+              },
+              "receipt": {
+                "$ref": "#/components/schemas/A02ChoiceReceipt"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "mode", "parentBindingRef", "receipt"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["A02_CHOICE"]
+              },
+              "mode": {
+                "type": "string",
+                "enum": ["REBIND"]
+              },
+              "parentBindingRef": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+              },
+              "receipt": {
+                "$ref": "#/components/schemas/A02ChoiceReceipt"
+              }
+            }
+          }
+        ]
+      },
+      "PureOccurrence": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "ordinal",
+          "productRef",
+          "productVersionRef",
+          "quantity",
+          "requestedUnit",
+          "bindingRef",
+          "choice"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "productRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "productVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "quantity": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^(?:[1-9][0-9]*(?:\\.[0-9]*[1-9])?|0\\.[0-9]*[1-9])$"
+          },
+          "requestedUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "bindingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "choice": {
+            "$ref": "#/components/schemas/PureChoice"
+          }
+        }
+      },
+      "PureInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "costingRef",
+          "draftVersionRef",
+          "technicalBasisRef",
+          "sellerFinancialProfileVersionRef",
+          "costBasisPolicyVersionRef",
+          "calculationCurrency",
+          "occurrences"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["A02_PROCUREMENT_ONLY_V1"]
+          },
+          "costingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "draftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "occurrences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PureOccurrence"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      },
+      "Issue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "stage", "affectedRef", "inputPath"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["PROCUREMENT_CHOICE_REQUIRED"]
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["ARITHMETIC"]
+          },
+          "affectedRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inputPath": {
+            "type": "string",
+            "pattern": "^occurrences\\[(?:[0-9]|[12][0-9]|3[01])\\]\\.choice$"
+          }
+        }
+      },
+      "ProcurementContribution": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "contributionRef",
+          "kind",
+          "economicContributionRef",
+          "exactCost",
+          "currency",
+          "basisPolicyRef"
+        ],
+        "properties": {
+          "contributionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": ["PROCUREMENT"]
+          },
+          "economicContributionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "exactCost": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "currency": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "code"],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["SYNTHETIC_KNOWN"]
+              },
+              "code": {
+                "type": "string",
+                "enum": ["DST"]
+              }
+            }
+          },
+          "basisPolicyRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          }
+        }
+      },
+      "ExactLineResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "offerFixtureRef",
+          "requestedUnit",
+          "priceUnit",
+          "sourceCurrency",
+          "calculationCurrency",
+          "originalQuantity",
+          "quotedUnitPrice",
+          "unitRatio",
+          "requiredPriceUnits",
+          "billedPriceUnits",
+          "extraBilledUnits",
+          "normalisedUnitCost",
+          "fxRatio",
+          "sourceExtension",
+          "targetExtension",
+          "basisAdjustment",
+          "contribution",
+          "unitReceiptRef",
+          "billingReceiptRef",
+          "basisReceiptRef",
+          "fxReceiptRef",
+          "sourceBasis",
+          "normalisation"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "offerFixtureRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "requestedUnit": {
+            "type": "string",
+            "enum": ["PCS"]
+          },
+          "priceUnit": {
+            "type": "string",
+            "enum": ["PCS", "PACK"]
+          },
+          "sourceCurrency": {
+            "type": "string",
+            "enum": ["DST", "SRC"]
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "originalQuantity": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "quotedUnitPrice": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "unitRatio": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "requiredPriceUnits": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "billedPriceUnits": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "extraBilledUnits": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "normalisedUnitCost": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "fxRatio": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "sourceExtension": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "targetExtension": {
+            "$ref": "#/components/schemas/ExactPair"
+          },
+          "basisAdjustment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExactPair"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "contribution": {
+            "$ref": "#/components/schemas/ProcurementContribution"
+          },
+          "unitReceiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "billingReceiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "basisReceiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "fxReceiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sourceBasis": {
+            "type": "string",
+            "enum": ["NET_AMOUNT", "GROSS_AMOUNT", "EXPLICIT_NO_COMPONENT"]
+          },
+          "normalisation": {
+            "type": "string",
+            "enum": [
+              "WHOLE_QUOTED",
+              "ADD_CONFIRMED_NONINCLUDED",
+              "REMOVE_CONFIRMED_INCLUDED"
+            ]
+          }
+        }
+      },
+      "PureLine": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CalculatedLine"
+          },
+          {
+            "$ref": "#/components/schemas/IncompleteLine"
+          }
+        ]
+      },
+      "PureScope": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CompleteScope"
+          },
+          {
+            "$ref": "#/components/schemas/IncompleteScope"
+          }
+        ]
+      },
+      "PureResult": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/CalculatedResult"
+          },
+          {
+            "$ref": "#/components/schemas/IncompleteResult"
+          }
+        ]
+      },
+      "ReducedCalculation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "calculationVersionId",
+          "draftVersionId",
+          "version",
+          "calculationOrdinal",
+          "fullDomainState",
+          "projection"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "calculationOrdinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fullDomainState": {
+            "type": "string",
+            "enum": ["INCOMPLETE"]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["REDUCED"]
+          }
+        }
+      },
+      "FullCalculation": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "calculationVersionId",
+          "draftVersionId",
+          "version",
+          "calculationOrdinal",
+          "fullDomainState",
+          "projection",
+          "inputDigest",
+          "createdBy",
+          "createdAt",
+          "input",
+          "result"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "draftVersionId": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "calculationOrdinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 2147483647
+          },
+          "fullDomainState": {
+            "type": "string",
+            "enum": ["INCOMPLETE"]
+          },
+          "projection": {
+            "type": "string",
+            "enum": ["FULL"]
+          },
+          "inputDigest": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "createdBy": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "createdAt": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{6}Z$"
+          },
+          "input": {
+            "$ref": "#/components/schemas/PureInput"
+          },
+          "result": {
+            "$ref": "#/components/schemas/PureResult"
+          }
+        }
+      },
+      "CalculationResponse": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["data", "meta"],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReducedCalculation"
+              },
+              {
+                "$ref": "#/components/schemas/FullCalculation"
+              }
+            ]
+          },
+          "meta": {
+            "$ref": "#/components/schemas/Meta"
+          }
+        }
+      },
+      "UnknownIssue": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["code", "stage", "affectedRef", "inputPath"],
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": ["PROCUREMENT_CHOICE_REQUIRED"]
+          },
+          "stage": {
+            "type": "string",
+            "enum": ["ARITHMETIC"]
+          },
+          "affectedRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "inputPath": {
+            "type": "string",
+            "pattern": "^occurrences\\[(?:[0-9]|[12][0-9]|3[01])\\]\\.choice$"
+          }
+        }
+      },
+      "CalculatedLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "ordinal",
+          "bindingRef",
+          "receiptRef",
+          "state",
+          "result",
+          "issues"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "bindingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "receiptRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["CALCULATED"]
+          },
+          "result": {
+            "$ref": "#/components/schemas/ExactLineResult"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "minItems": 0,
+            "maxItems": 0
+          }
+        }
+      },
+      "IncompleteLine": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "occurrenceRef",
+          "ordinal",
+          "bindingRef",
+          "receiptRef",
+          "state",
+          "result",
+          "issues"
+        ],
+        "properties": {
+          "occurrenceRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "ordinal": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 32
+          },
+          "bindingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "receiptRef": {
+            "type": "null"
+          },
+          "state": {
+            "type": "string",
+            "enum": ["INCOMPLETE"]
+          },
+          "result": {
+            "type": "null"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnknownIssue"
+            },
+            "minItems": 1,
+            "maxItems": 1
+          }
+        }
+      },
+      "CompleteScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "currency",
+          "costBasisPolicyVersionRef",
+          "occurrenceRefs",
+          "exactCost"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["PROCUREMENT_ONLY"]
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "occurrenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "exactCost": {
+            "$ref": "#/components/schemas/ExactPair"
+          }
+        }
+      },
+      "IncompleteScope": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "currency",
+          "costBasisPolicyVersionRef",
+          "occurrenceRefs",
+          "exactCost"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["PROCUREMENT_ONLY"]
+          },
+          "currency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "occurrenceRefs": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "exactCost": {
+            "type": "null"
+          }
+        }
+      },
+      "CalculatedResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "costingRef",
+          "draftVersionRef",
+          "technicalBasisRef",
+          "sellerFinancialProfileVersionRef",
+          "costBasisPolicyVersionRef",
+          "calculationCurrency",
+          "algorithmVersion",
+          "state",
+          "lines",
+          "scope",
+          "issues"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["A02_PROCUREMENT_ONLY_V1"]
+          },
+          "costingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "draftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "algorithmVersion": {
+            "type": "string",
+            "enum": ["A02_PROCUREMENT_RATIONAL_V1"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["CALCULATED"]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalculatedLine"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          },
+          "scope": {
+            "$ref": "#/components/schemas/CompleteScope"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            },
+            "minItems": 0,
+            "maxItems": 0
+          }
+        }
+      },
+      "IncompleteResult": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "kind",
+          "costingRef",
+          "draftVersionRef",
+          "technicalBasisRef",
+          "sellerFinancialProfileVersionRef",
+          "costBasisPolicyVersionRef",
+          "calculationCurrency",
+          "algorithmVersion",
+          "state",
+          "lines",
+          "scope",
+          "issues"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["A02_PROCUREMENT_ONLY_V1"]
+          },
+          "costingRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "draftVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "technicalBasisRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "sellerFinancialProfileVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "costBasisPolicyVersionRef": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+          },
+          "calculationCurrency": {
+            "type": "string",
+            "enum": ["DST"]
+          },
+          "algorithmVersion": {
+            "type": "string",
+            "enum": ["A02_PROCUREMENT_RATIONAL_V1"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["INCOMPLETE"]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PureLine"
+            },
+            "minItems": 1,
+            "maxItems": 32,
+            "contains": {
+              "$ref": "#/components/schemas/IncompleteLine"
+            },
+            "minContains": 1
+          },
+          "scope": {
+            "$ref": "#/components/schemas/IncompleteScope"
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnknownIssue"
+            },
+            "minItems": 1,
+            "maxItems": 32
+          }
+        }
+      }
+    }
+  }
+}
