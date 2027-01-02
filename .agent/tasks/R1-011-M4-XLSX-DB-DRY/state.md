@@ -18,6 +18,22 @@ before deadline. Separate genuine scanner and controlled SQL jobs. The
 controlled job cannot qualify as genuine evidence. Keep existing CSV/PDF
 gates, M4 business boundaries and all production configuration unchanged.
 
-STATUS: implementation in progress. Native PostgreSQL 18.6 controlled checks
-are not genuine scanner evidence. Record exact hosted and post-main results
-here only after they have actually completed.
+STATUS: implementation candidate ready for protected hosted verification.
+No production deployment or positive admission.
+
+LOCAL_VERIFICATION: strict TypeScript and ESLint PASS; TS 8/8; pinned
+CPython 3.12.16/Expat 2.9.0 verifier 8/8; host ledger 9/9, host runner 6/6,
+CI policy/classifier 139/139; Ruff, Prettier and diff checks PASS.
+Independent native PostgreSQL 18.6 controlled trials verified three complete
+negative receipts, 20 members/96 occurrences, separate actual logins and
+ACL, rollback, revocation and deadline fences. The actual initializer was
+retested with distinct SCRAM logins: all three were checked before the six
+new corpus rows were enabled. The prebootstrap equivalent was used for this
+native test; no actual scanner or HTTP result is claimed.
+
+INDEPENDENT_REVIEW: GO to protected hosted execution. Genuine scanner,
+committed readback before the original deadline, resource cleanup and the
+separate controlled job still require exact-candidate hosted evidence.
+Record the final PR/merge and post-main FULL results in the PR audit trail.
+DOCKER_RESOURCES: NOT_USED locally; hosted cleanup must be independently
+confirmed from each exact owned ledger.

@@ -44,6 +44,15 @@ export const isDryInstance = (v: unknown): v is string =>
     v,
   );
 
+const dryEnvironmentKeys = new Set([
+  'M46_ISOLATED_SCAN',
+  'M46_XLSX_DB_DRY',
+  'M46_XLSX_RUN_ID',
+  'M46_XLSX_SCANNER_IPV4',
+  'M46_XLSX_RAW_DATABASE_URL',
+  'M46_XLSX_MONITOR_DATABASE_URL',
+]);
+
 export function requireXlsxDry(env = process.env) {
   dryNeed(
     isolatedM46(env) &&
@@ -58,9 +67,13 @@ export function requireXlsxDry(env = process.env) {
       [undefined, 'false'].includes(env.SEC_API_02_SYNTHETIC_SCAN_ENABLED) &&
       !Object.keys(env).some(
         (k) =>
-          /^(?:PG[A-Z0-9_]+|(?:HTTP|HTTPS|ALL|NO)_PROXY|NODE_USE_ENV_PROXY)$/i.test(
+          env[k] !== undefined &&
+          (/^(?:PG[A-Z0-9_]+|(?:HTTP|HTTPS|ALL|NO)_PROXY|NODE_USE_ENV_PROXY)$/i.test(
             k,
-          ) && env[k] !== undefined,
+          ) ||
+            (k.startsWith('M46_') && !dryEnvironmentKeys.has(k)) ||
+            (k.endsWith('DATABASE_URL') && !dryEnvironmentKeys.has(k)) ||
+            k === 'REDIS_URL'),
       ) &&
       isDryUuid(env.M46_XLSX_RUN_ID),
   );

@@ -232,6 +232,48 @@ jobs:
           RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/literal_run.py
           python3 -I -B scripts/m46-xlsx-literal-ledger-check.py "$task_temp" "$GITHUB_SHA"
 
+  m46-xlsx-db-dry:
+    name: M4.6 sealed XLSX literal real isolated DB-bound dry evidence (no admission)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require real sealed source, mapped literal observations and committed negative DB closure
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/ci/test_m46_xlsx_db_ledger.py
+          python3 -I -B scripts/ci/test_m46_xlsx_db_owned.py
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-db-genuine-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-xlsx-db-owned-run.py --genuine
+          python3 -I -B scripts/m46-xlsx-db-ledger-check.py "$task_temp" genuine "$GITHUB_SHA"
+
+  m46-xlsx-db-controlled:
+    name: M4.6 sealed XLSX literal controlled isolated DB-only contract
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require distinct fresh PostgreSQL controlled negative contract and verified cleanup
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/ci/test_m46_xlsx_db_ledger.py
+          python3 -I -B scripts/ci/test_m46_xlsx_db_owned.py
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-db-controlled-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-xlsx-db-owned-run.py --controlled
+          python3 -I -B scripts/m46-xlsx-db-ledger-check.py "$task_temp" controlled "$GITHUB_SHA"
+
   m46-pdf-restore:
     name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery
     needs: plan
@@ -694,6 +736,8 @@ jobs:
         m46-pdf-restore,
         m46-xlsx-dry,
         m46-xlsx-literal,
+        m46-xlsx-db-dry,
+        m46-xlsx-db-controlled,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -774,6 +818,14 @@ jobs:
         env:
           M46_XLSX_LITERAL_RESULT: ${{ needs.m46-xlsx-literal.result }}
         run: test "$M46_XLSX_LITERAL_RESULT" = success
+      - name: Require actual sealed XLSX literal DB-bound dry evidence without admission
+        env:
+          M46_XLSX_DB_DRY_RESULT: ${{ needs.m46-xlsx-db-dry.result }}
+        run: test "$M46_XLSX_DB_DRY_RESULT" = success
+      - name: Require separate controlled sealed XLSX literal DB contract evidence
+        env:
+          M46_XLSX_DB_CONTROLLED_RESULT: ${{ needs.m46-xlsx-db-controlled.result }}
+        run: test "$M46_XLSX_DB_CONTROLLED_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}

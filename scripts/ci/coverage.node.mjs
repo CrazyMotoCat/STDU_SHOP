@@ -628,6 +628,8 @@ const m46Needs = lines(
   '        m46-pdf-restore,',
   '        m46-xlsx-dry,',
   '        m46-xlsx-literal,',
+  '        m46-xlsx-db-dry,',
+  '        m46-xlsx-db-controlled,',
   '      ]',
 ).trimEnd();
 function assertM46Coverage(source) {
@@ -787,6 +789,14 @@ const fullMergeGate = lines(
   '        env:',
   '          M46_XLSX_LITERAL_RESULT: ${{ needs.m46-xlsx-literal.result }}',
   '        run: test "$M46_XLSX_LITERAL_RESULT" = success',
+  '      - name: Require actual sealed XLSX literal DB-bound dry evidence without admission',
+  '        env:',
+  '          M46_XLSX_DB_DRY_RESULT: ${{ needs.m46-xlsx-db-dry.result }}',
+  '        run: test "$M46_XLSX_DB_DRY_RESULT" = success',
+  '      - name: Require separate controlled sealed XLSX literal DB contract evidence',
+  '        env:',
+  '          M46_XLSX_DB_CONTROLLED_RESULT: ${{ needs.m46-xlsx-db-controlled.result }}',
+  '        run: test "$M46_XLSX_DB_CONTROLLED_RESULT" = success',
   '      - name: Require successful FULL for the exact live revision',
   '        env:',
   '          GITHUB_TOKEN: ${{ github.token }}',
@@ -1672,7 +1682,7 @@ const xlsxLiteralTrial = lines(
 
 function assertXlsxLiteralCoverage(source) {
   assert.equal(
-    section(source, '\n  m46-xlsx-literal:\n', '\n  m46-pdf-restore:'),
+    section(source, '\n  m46-xlsx-literal:\n', '\n  m46-xlsx-db-dry:'),
     xlsxLiteralTrial,
   );
   assertXlsxDryCoverage(source);
@@ -1740,6 +1750,195 @@ test('sealed XLSX literal mapped detection is mandatory in addition to the prior
     assert.equal(result.error, undefined);
     assert.equal(result.status, state === 'success' ? 0 : 1);
   }
+});
+
+const xlsxDbTrial = (mode, name, minutes, step) =>
+  lines(
+    `    name: ${name}`,
+    '    needs: plan',
+    "    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}",
+    '    runs-on: ubuntu-24.04',
+    `    timeout-minutes: ${minutes}`,
+    '    steps:',
+    '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+    '        with:',
+    '          ref: ${{ github.sha }}',
+    '          persist-credentials: false',
+    `      - name: ${step}`,
+    '        shell: bash',
+    '        run: |',
+    '          set -euo pipefail',
+    '          python3 -I -B scripts/ci/test_m46_xlsx_db_ledger.py',
+    '          python3 -I -B scripts/ci/test_m46_xlsx_db_owned.py',
+    `          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-db-${mode}-XXXXXXXX")"`,
+    `          RUNNER_TEMP="$task_temp" python3 -B scripts/m46-xlsx-db-owned-run.py --${mode}`,
+    `          python3 -I -B scripts/m46-xlsx-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`,
+  ).trimEnd();
+const xlsxDbGenuineTrial = xlsxDbTrial(
+  'genuine',
+  'M4.6 sealed XLSX literal real isolated DB-bound dry evidence (no admission)',
+  60,
+  'Require real sealed source, mapped literal observations and committed negative DB closure',
+);
+const xlsxDbControlledTrial = xlsxDbTrial(
+  'controlled',
+  'M4.6 sealed XLSX literal controlled isolated DB-only contract',
+  45,
+  'Require distinct fresh PostgreSQL controlled negative contract and verified cleanup',
+);
+function assertXlsxDbCoverage(source) {
+  assert.equal(
+    section(source, '\n  m46-xlsx-db-dry:\n', '\n  m46-xlsx-db-controlled:'),
+    xlsxDbGenuineTrial,
+  );
+  assert.equal(
+    section(source, '\n  m46-xlsx-db-controlled:\n', '\n  m46-pdf-restore:'),
+    xlsxDbControlledTrial,
+  );
+  assertXlsxLiteralCoverage(source);
+}
+
+test('both sealed XLSX DB dry jobs require distinct fresh actual execution and exact merge candidate', () => {
+  assertXlsxDbCoverage(full);
+  for (const [mode, job, other] of [
+    ['genuine', xlsxDbGenuineTrial, 'controlled'],
+    ['controlled', xlsxDbControlledTrial, 'genuine'],
+  ]) {
+    const runner = `RUNNER_TEMP="$task_temp" python3 -B scripts/m46-xlsx-db-owned-run.py --${mode}`;
+    const checker = `python3 -I -B scripts/m46-xlsx-db-ledger-check.py "$task_temp" ${mode} "$GITHUB_SHA"`;
+    for (const [before, after] of [
+      ['python3 -I -B scripts/ci/test_m46_xlsx_db_ledger.py', 'true'],
+      ['python3 -I -B scripts/ci/test_m46_xlsx_db_owned.py', 'true'],
+      [runner, 'echo skipped'],
+      [runner, runner + ' || true'],
+      [runner, runner.replace('--' + mode, '--' + other)],
+      [checker, checker.replace(' ' + mode + ' ', ' ' + other + ' ')],
+      [checker, checker.replace('"$GITHUB_SHA"', 'main')],
+      [checker, checker + ' || true'],
+      [checker, 'echo skipped'],
+      ['set -euo pipefail', 'set +e'],
+      ['persist-credentials: false', 'persist-credentials: true'],
+      ['ref: $' + '{{ github.sha }}', 'ref: main'],
+      ['needs: plan', 'needs: []'],
+      [
+        'runs-on: ubuntu-24.04',
+        'runs-on: ubuntu-24.04\n    continue-on-error: true',
+      ],
+    ])
+      assert.throws(() =>
+        assertXlsxDbCoverage(
+          replaceOnce(full, job, replaceOnce(job, before, after)),
+        ),
+      );
+  }
+  for (const [job, variable] of [
+    ['m46-xlsx-db-dry', 'M46_XLSX_DB_DRY_RESULT'],
+    ['m46-xlsx-db-controlled', 'M46_XLSX_DB_CONTROLLED_RESULT'],
+  ]) {
+    const binding = variable + ': $' + `{{ needs.${job}.result }}`;
+    const gate = `test "$${variable}" = success`;
+    for (const [before, after] of [
+      [m46Needs, m46Needs.replace(`        ${job},\n`, '')],
+      [binding, variable + ': success'],
+      [
+        binding,
+        binding.replace(
+          job,
+          job === 'm46-xlsx-db-dry'
+            ? 'm46-xlsx-db-controlled'
+            : 'm46-xlsx-db-dry',
+        ),
+      ],
+      ['run: ' + gate, 'run: true'],
+      ['run: ' + gate, 'if: false\n        run: ' + gate],
+    ])
+      assert.throws(() =>
+        assertXlsxDbCoverage(
+          replaceOnce(
+            full,
+            fullMergeGate,
+            replaceOnce(fullMergeGate, before, after),
+          ),
+        ),
+      );
+    for (const state of [
+      'success',
+      'failure',
+      'cancelled',
+      'skipped',
+      'neutral',
+      '',
+      undefined,
+    ]) {
+      const result = spawnSync('sh', ['-ec', gate], {
+        env: state === undefined ? {} : { [variable]: state },
+        encoding: 'utf8',
+      });
+      assert.equal(result.error, undefined);
+      assert.equal(result.status, state === 'success' ? 0 : 1);
+    }
+  }
+});
+
+const xlsxDbFastJavaScript = lines(
+  '    name: JavaScript static and units',
+  '    runs-on: ubuntu-24.04',
+  '    timeout-minutes: 10',
+  '    env:',
+  "      NEXT_TELEMETRY_DISABLED: '1'",
+  '    steps:',
+  '      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6',
+  '        with:',
+  '          fetch-depth: 0',
+  '          ref: ${{ github.sha }}',
+  '          persist-credentials: false',
+  '      - uses: ./.github/actions/ci-setup',
+  '      - name: Lint, format, types, units, policy and hygiene',
+  '        env:',
+  '          CI_DIFF_BASE: ${{ github.event.pull_request.base.sha || github.sha }}',
+  '        run: |',
+  '          pnpm exec eslint . --max-warnings 0',
+  '          pnpm exec prettier --check .',
+  '          pnpm -r typecheck',
+  '          pnpm exec vitest run',
+  '          pnpm exec vitest run apps/api/test/m46-xlsx-dry.test.ts',
+  '          node --test scripts/ci/*.node.mjs',
+  '          node scripts/ci/hygiene.mjs',
+).trimEnd();
+
+function assertXlsxDbFastRuntime(source) {
+  assert.equal(
+    section(source, '\n  javascript:\n', '\n  python:'),
+    xlsxDbFastJavaScript,
+  );
+  assertFastWorkflow(source);
+}
+
+test('the exact required FAST JavaScript job executes targeted XLSX DB dry runtime units', () => {
+  assertXlsxDbFastRuntime(fast);
+  const target = 'pnpm exec vitest run apps/api/test/m46-xlsx-dry.test.ts';
+  for (const [before, after] of [
+    [target, 'echo skipped'],
+    [target, target + ' || true'],
+    [target, target + ' --passWithNoTests'],
+    ['          pnpm exec vitest run\n', '          echo skip global units\n'],
+    ['persist-credentials: false', 'persist-credentials: true'],
+    ['ref: $' + '{{ github.sha }}', 'ref: main'],
+    ['runs-on: ubuntu-24.04', 'runs-on: ubuntu-24.04\n    if: false'],
+    [
+      'runs-on: ubuntu-24.04',
+      'runs-on: ubuntu-24.04\n    continue-on-error: true',
+    ],
+  ])
+    assert.throws(() =>
+      assertXlsxDbFastRuntime(
+        replaceOnce(
+          fast,
+          xlsxDbFastJavaScript,
+          replaceOnce(xlsxDbFastJavaScript, before, after),
+        ),
+      ),
+    );
 });
 
 const pdfBaseImage = read('services/m46-pdf-profile/Dockerfile');

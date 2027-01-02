@@ -217,7 +217,7 @@ receipt_sha256`
         typeof e !== 'object' ||
         (e as { code?: unknown }).code !== '42501'
       )
-        throw new Error('XLSX_DRY_CLOSE_REFUSED');
+        throw new Error('XLSX_DRY_CLOSE_REFUSED', { cause: e });
     }
     await delay(Math.min(350, timeLeft(closeStop, signal)), undefined, {
       signal,

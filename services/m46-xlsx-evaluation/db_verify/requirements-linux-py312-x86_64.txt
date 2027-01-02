@@ -1,0 +1,2 @@
+# Private trusted DB client; the independently pinned parser image stays unchanged.
+psycopg2-binary==2.9.11 --hash=sha256:fa0f693d3c68ae925966f0b14b8edda71696608039f4ed61b1fe9ffa468d16db

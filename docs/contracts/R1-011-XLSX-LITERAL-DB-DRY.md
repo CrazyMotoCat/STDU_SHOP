@@ -36,11 +36,11 @@ authorize any future positive project slice.
 
 The three exact seals (no configuration override):
 
-| Fixture | Original SHA-256 | Bytes | Members | Occurrences | Literal bytes |
-| --- | --- | ---: | ---: | ---: | ---: |
-| e2e07-store | `960f1c729e7ea3ec119eae8ea638cbd15c5a12165cc56eb75d4aa3c7e6c6633d` | 4073 | 6 | 32 | 183 |
-| e2e07-deflate | `6182c4b7a2ae54d1c5f7cecee2368bfad9178cf9d767ea8bec0032065954d258` | 2209 | 7 | 32 | 183 |
-| av-control | `e39eccfc992a0d8904599126ec93351d40cd1dfdb489b38b98883003cd83859f` | 2280 | 7 | 32 | 239 |
+| Fixture       | Original SHA-256                                                   | Bytes | Members | Occurrences | Literal bytes |
+| ------------- | ------------------------------------------------------------------ | ----: | ------: | ----------: | ------------: |
+| e2e07-store   | `960f1c729e7ea3ec119eae8ea638cbd15c5a12165cc56eb75d4aa3c7e6c6633d` |  4073 |       6 |          32 |           183 |
+| e2e07-deflate | `6182c4b7a2ae54d1c5f7cecee2368bfad9178cf9d767ea8bec0032065954d258` |  2209 |       7 |          32 |           183 |
+| av-control    | `e39eccfc992a0d8904599126ec93351d40cd1dfdb489b38b98883003cd83859f` |  2280 |       7 |          32 |           239 |
 
 All have two sheets and eight physical rows. The third is a **negative
 control, never a positive candidate**. Preserve existing source/profile limits
@@ -78,12 +78,12 @@ NOCREATEROLE/NOREPLICATION/NOBYPASSRLS, no membership of the owner granted to
 any login. Exact test LOGINs created only by the disposable initializer, each
 with distinct freshly generated credentials and one corresponding group:
 
-| NOLOGIN group | LOGIN | Allowed new wrapper functions |
-| --- | --- | --- |
-| `stdu_m46_xlsx_dry_owner` | none | owns all new private objects; narrowly scoped existing read/lock, claim and fixed-negative finalization primitives |
-| `stdu_m46_xlsx_dry_raw` | `stdu_m46_xlsx_scan_test` | `xlsx_dry_claim(document,lease_hash,request)`, `xlsx_dry_record_raw(body)`, `xlsx_dry_close(job,version,lease_hash,request)` |
-| `stdu_m46_xlsx_dry_verifier` | `stdu_m46_xlsx_verifier_test` | `xlsx_dry_snapshot(document)`, `xlsx_dry_record_verifier(body,negative_generation)` |
-| `stdu_m46_xlsx_dry_monitor` | `stdu_m46_xlsx_monitor_test` | `xlsx_dry_note_health(ready,instance,engine,version,date,fingerprint,probe_before_ms,probe_after_ms)` |
+| NOLOGIN group                | LOGIN                         | Allowed new wrapper functions                                                                                                |
+| ---------------------------- | ----------------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `stdu_m46_xlsx_dry_owner`    | none                          | owns all new private objects; narrowly scoped existing read/lock, claim and fixed-negative finalization primitives           |
+| `stdu_m46_xlsx_dry_raw`      | `stdu_m46_xlsx_scan_test`     | `xlsx_dry_claim(document,lease_hash,request)`, `xlsx_dry_record_raw(body)`, `xlsx_dry_close(job,version,lease_hash,request)` |
+| `stdu_m46_xlsx_dry_verifier` | `stdu_m46_xlsx_verifier_test` | `xlsx_dry_snapshot(document)`, `xlsx_dry_record_verifier(body,negative_generation)`                                          |
+| `stdu_m46_xlsx_dry_monitor`  | `stdu_m46_xlsx_monitor_test`  | `xlsx_dry_note_health(ready,instance,engine,version,date,fingerprint,probe_before_ms,probe_after_ms)`                        |
 
 All wrappers are in `m46`, fixed signatures, SECURITY DEFINER only where
 needed, explicit safe search_path, exact `session_user`/role checks and
