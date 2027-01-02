@@ -1,0 +1,83 @@
+{
+  "profile": "A01_SYNTHETIC_ONLY",
+  "approvedDraftSha256": "de8b3660ba80df5cdede4c08dfd391a69ab32632e1fba8612820d72c50994ca6",
+  "allowedPermissions": [
+    "pricing.costings.read",
+    "pricing.costings.write",
+    "pricing.procurement.select"
+  ],
+  "automaticGrants": false,
+  "productionRegistryChanged": false,
+  "scope": {
+    "read": "current inquiries.read_all OR inquiries.read_assigned + current assigned manager/engineer",
+    "write": "current assigned manager AND pricing.costings.read AND current inquiry read scope AND sellers.read",
+    "sourceReadPermissions": [
+      "suppliers.read",
+      "suppliers.offers.read",
+      "catalog.products.read",
+      "catalog.references.read",
+      "sellers.read"
+    ],
+    "newChoiceAndRebind": "write scope + pricing.procurement.select + every sourceReadPermission",
+    "fullBreakdown": "read scope + every sourceReadPermission",
+    "reducedBreakdown": "read scope",
+    "candidateList": "read scope + every sourceReadPermission",
+    "replay": "same current permission and scope as requested write, exact digest; no new authority"
+  },
+  "audit": {
+    "actorKind": "STAFF",
+    "successEntityType": "Costing",
+    "actions": {
+      "m5.costing.created": "COSTING_CREATED",
+      "m5.costing.draft.saved": "DRAFT_SAVED"
+    },
+    "successChangeKeys": [
+      "inquiryId",
+      "draftVersionId",
+      "version",
+      "occurrenceCount",
+      "newChoiceCount",
+      "rebindCount",
+      "unknownCount"
+    ],
+    "deniedEntityType": null,
+    "deniedEntityId": null,
+    "deniedChanges": {},
+    "deniedReasonCodes": [
+      "AUTH_REQUIRED",
+      "FORBIDDEN",
+      "PASSWORD_CHANGE_REQUIRED",
+      "NOT_FOUND",
+      "VALIDATION_ERROR",
+      "VERSION_CONFLICT",
+      "IDEMPOTENCY_KEY_REUSED",
+      "INVALID_STATE_TRANSITION",
+      "DEPENDENCY_UNAVAILABLE"
+    ],
+    "successAtomic": true,
+    "globalAdminProjectionChanged": false
+  },
+  "limits": {
+    "rawJsonBytes": 65536,
+    "occurrences": 32,
+    "candidates": 50,
+    "pageSize": 50,
+    "reasonCodePoints": 160
+  },
+  "supportedVariant": {
+    "currency": "DST",
+    "unit": "PCS",
+    "unitConfirmation": "IDENTICAL",
+    "billingConfirmation": "AS_CONVERTED",
+    "amountBasis": "EXPLICIT_NO_COMPONENT",
+    "operation": "WHOLE_QUOTED",
+    "fx": "IDENTICAL_CURRENCY",
+    "currentness": "explicit expiry; effective cutoff equals expires_at; equality stale"
+  },
+  "reserved": [
+    "actual M3 adapter B",
+    "whole M4 authority D",
+    "production/real data E",
+    "calculation/quote/approval/publish A02+"
+  ]
+}

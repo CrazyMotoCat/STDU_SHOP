@@ -1,0 +1,65 @@
+name: Isolated M5 A01 native acceptance
+
+on:
+  pull_request:
+    paths:
+      - 'apps/api/**'
+      - 'docs/contracts/**'
+      - '.agent/tasks/R1-014B-M5-A01/**'
+      - 'scripts/m5-a01-acceptance.mjs'
+      - 'scripts/ci/m5-a01-native-hosted.sh'
+      - 'scripts/ci/m5-a01-native-receipt*.mjs'
+      - '.github/workflows/m5-a01.yml'
+      - '.node-version'
+      - '.npmrc'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig*'
+      - 'vitest.config.ts'
+  push:
+    branches: [main]
+    paths:
+      - 'apps/api/**'
+      - 'docs/contracts/**'
+      - '.agent/tasks/R1-014B-M5-A01/**'
+      - 'scripts/m5-a01-acceptance.mjs'
+      - 'scripts/ci/m5-a01-native-hosted.sh'
+      - 'scripts/ci/m5-a01-native-receipt*.mjs'
+      - '.github/workflows/m5-a01.yml'
+      - '.node-version'
+      - '.npmrc'
+      - 'package.json'
+      - 'pnpm-lock.yaml'
+      - 'pnpm-workspace.yaml'
+      - 'tsconfig*'
+      - 'vitest.config.ts'
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: m5-a01-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  native-a01:
+    name: A01 owned PostgreSQL and Redis schema and HTTP proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version-file: .node-version
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 11.25.0
+      - name: Pinned native toolchain and exact two owned A01 proofs
+        shell: bash
+        run: bash scripts/ci/m5-a01-native-hosted.sh
