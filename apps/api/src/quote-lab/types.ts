@@ -1,3 +1,5 @@
+import type { LabProcurementSelection } from './procurement.js';
+
 /** Isolated, synthetic-only contract. Never imported by the production application. */
 export type LabRole = 'ENGINEER' | 'MANAGER';
 export type LabActor = { role: LabRole; id: string };
@@ -16,10 +18,11 @@ export type LabLine = {
   title: string;
   quantity: string;
   unit: string;
-  baseMinor: string;
-  taxMinor: string;
-  totalMinor: string;
-  internalCostMinor: string;
+  // A technical-only equipment row has no assumed money. Only its manual basis fills these four.
+  baseMinor: string | null;
+  taxMinor: string | null;
+  totalMinor: string | null;
+  internalCostMinor: string | null;
   internalSource: string;
 };
 export type LabCalculation = {
@@ -50,7 +53,16 @@ export type LabDraftInput = {
   terms: string;
   predecessorRevisionId: string | null;
 };
+export type LabProcurementRow = {
+  id: string;
+  sellerId: string;
+  version: number;
+  technicalEvidence: { actorId: string; at: string; technicalSubject: string };
+  selection: LabProcurementSelection;
+};
 export type LabDraft = {
+  // Absent on historical v1 snapshots. Never synthesize a selection for those.
+  procurement?: LabProcurementRow;
   id: string;
   version: number;
   inquiryId: string;
@@ -143,7 +155,9 @@ export type LabAudit = {
   at: string;
 };
 export type LabState = {
-  schemaVersion: 1;
+  schemaVersion: 1 | 2;
+  // The envelope becomes v2 only on first persisted choice. Historical revision bytes stay unchanged.
+  procurementSelections?: LabProcurementRow[];
   technicalApproval: {
     technicalRevisionId: string;
     actorId: string;

@@ -20,6 +20,10 @@ export const STAFF_HTML = `<!doctype html>
 <div class="field"><label for="expiry">Действует до</label><input id="expiry" required placeholder="2030-06-30T18:00:00+10:00" spellcheck="false" autocapitalize="none" aria-describedby="expiry-hint"><small id="expiry-hint">Укажите дату, время с секундами и часовой пояс: Z или ±ЧЧ:ММ. Актуальность срока проверяет сервер.</small></div>
 <div class="field"><label for="presentation">Представление КП</label><select id="presentation" required><option value="">Выберите формат</option><option value="LINE">Построчно</option><option value="SUMMARY">Сводно по разделам</option><option value="MIXED">Смешанный формат</option></select></div>
 <div class="field"><label for="predecessor">Предыдущая редакция</label><select id="predecessor"><option value="">Нет, самостоятельное КП</option></select><small>Выбор не закрывает старую ссылку. Замена выполняется отдельно.</small></div></div>
+<fieldset class="composition" id="procurement-set" disabled><legend>Источник закупки</legend><p class="muted">Для модуля управления выберите учебное предложение и объясните выбор. Закупочные цены и обоснование видны только сотрудникам.</p>
+<div class="form-grid"><div class="field"><label for="procurement-offer">Предложение поставщика</label><select id="procurement-offer"><option value="">Выберите предложение</option></select></div>
+<div class="field"><label for="procurement-reason">Почему выбран этот источник?</label><input id="procurement-reason" maxlength="256" autocomplete="off"></div></div>
+<p id="procurement-current" class="muted" role="status">Сначала выберите продавца.</p><div class="action-row"><button type="button" id="procurement-select" disabled>Подтвердить выбор источника</button><button type="button" id="procurement-apply" hidden>Применить подтверждённый выбор к черновику</button></div></fieldset>
 <fieldset class="composition"><legend>Разделы и части комплекта</legend><p class="muted">Впишите одинаковый код части, чтобы объединить разделы, или разные коды, чтобы разделить их. Каждый раздел входит ровно в одну часть.</p><div id="section-map"></div><small id="detail-hint">Настройка построчной детализации доступна в смешанном формате.</small></fieldset>
 <div class="field"><label for="terms">Условия предложения</label><textarea id="terms" rows="3" maxlength="4096" required placeholder="Укажите условия только для этого тестового КП."></textarea></div>
 <div id="saved-preview" class="saved-preview" hidden><div class="quote-total"><div><p class="eyebrow">Проверка перед утверждением</p><strong id="saved-label"></strong></div><b id="saved-total"></b></div><details id="saved-details"><summary>Проверить строки расчёта, срок и условия</summary><div id="saved-lines" class="records"></div></details><small>Показана последняя сохранённая версия, без несохранённых правок. Суммы строк уже учитывают количество.</small></div>
@@ -55,10 +59,11 @@ export const STAFF_JS = String.raw`
     return n;
   };
   const modes = new Map([['LINE','Построчно'], ['SUMMARY','По разделам'], ['MIXED','Смешанный']]);
-  const actions = new Map([['TECHNICAL_APPROVED','Утверждена техчасть'],['TECHNICAL_LINES_APPROVED','Зафиксированы технические строки'],['DRAFT_CREATED','Создан черновик'],['DRAFT_UPDATED','Изменён черновик'],['REVISION_APPROVED','Утверждена редакция'],['ACCESS_ISSUED','Выдан весь комплект'],['ACCESS_REVOKED','Отозван доступ'],['REVISION_REPLACED','Редакция заменена'],['FEEDBACK_RECORDED','Записан ответ']]);
+  const actions = new Map([['TECHNICAL_APPROVED','Утверждена техчасть'],['TECHNICAL_LINES_APPROVED','Зафиксированы технические строки'],['PROCUREMENT_SELECTED','Выбран источник закупки'],['DRAFT_PROCUREMENT_BOUND','Выбор закупки применён к черновику'],['DRAFT_CREATED','Создан черновик'],['DRAFT_UPDATED','Изменён черновик'],['REVISION_APPROVED','Утверждена редакция'],['ACCESS_ISSUED','Выдан весь комплект'],['ACCESS_REVOKED','Отозван доступ'],['REVISION_REPLACED','Редакция заменена'],['FEEDBACK_RECORDED','Записан ответ']]);
   const keys = {engineer:'', manager:''};
   let fixture = null, state = null, basis = null, busy = false, session = 0;
-  let editor = {id:'',version:null,dirty:false};
+  let editor = {id:'',version:null,dirty:false,selectionId:''};
+  let offers=[], selections=[], menuVersion=0;
   let rows = [], pending = null, shown = null, uncertain = false;
   const localDownloads = new Set();
   const setStatus = (s, bad = false) => {
@@ -101,6 +106,16 @@ export const STAFF_JS = String.raw`
   }
   function problem(message) {const error = new Error(message); error.local = true; throw error;}
   const lockDisconnected = () => !keys.manager || !fixture || !state;
+  const selection = () => selections.find(s=>s.sellerId===by('seller').value);
+  const priced = () => fixture?.calculations.some(c=>c.sellerId===by('seller').value&&c.ready===true);
+  const choicePending = () => !!(by('procurement-offer').value || by('procurement-reason').value);
+  const offerLabel = (o) => o.label+' · '+o.unitPrice+' '+o.currency+'/'+o.unit;
+  function resetMenu() {
+    const sellerId=by('seller').value;
+    by('procurement-offer').replaceChildren(opt('','Выберите предложение'),...offers.filter(o=>o.sellerId===sellerId).map(o=>opt(o.offerRevisionId,offerLabel(o))));
+    by('procurement-reason').value='';
+    menuVersion=selection()?.version||0;
+  }
   function paint() {
     const disconnected = lockDisconnected();
     for (const role of ['engineer','manager']) {
@@ -120,18 +135,27 @@ export const STAFF_JS = String.raw`
     by('editor-lock').textContent = disconnected ? 'Для редактирования подключите менеджера.' : 'Черновик можно подготовить. Сохранение откроется после утверждения техчасти инженером.';
     const current = draft(editor.id), stale = editor.id && (!current || current.version !== editor.version);
     const approved = !!(editor.id && approvedVersion(editor.id,editor.version));
+    const selected=selection(), eligible=!!selected&&priced(), attached=eligible&&editor.selectionId===selected.id, pendingChoice=choicePending();
+    const offer=offers.find(o=>o.sellerId===selected?.sellerId&&o.offerRevisionId===selected.selection.offerRevisionId);
+    const locked=busy||disconnected||!basis||!by('seller').value||uncertain;
+    by('procurement-set').disabled=locked;
+    by('procurement-select').disabled=locked||!by('procurement-offer').value||!by('procurement-reason').value.trim();
+    by('procurement-apply').hidden=!eligible||attached;
+    by('procurement-apply').disabled=locked||pendingChoice;
+    const hint=!by('seller').value?'Сначала выберите продавца.':!selected?'Источник не выбран.':('Подтверждён выбор v'+selected.version+': '+(offer?offerLabel(offer):selected.selection.offerRevisionId)+' · Причина: '+selected.selection.reason+(!eligible?' · Источник больше не подходит для расчёта. Выберите допустимое предложение.':attached?' · Применён к черновику.':' · Не применён к этому черновику.'));
+    if(by('procurement-current').textContent!==hint)by('procurement-current').textContent=hint;
     by('draft-badge').textContent = disconnected ? 'Нет черновика' : (editor.id ? 'Версия ' + editor.version + (approved ? ' · утверждена':'') : 'Новый черновик') + (editor.dirty ? ' · есть правки':'');
-    by('draft-save').disabled = busy || disconnected || !basis || !!stale || uncertain || (!!editor.id && !editor.dirty);
-    by('draft-approve').disabled = busy || disconnected || !basis || !editor.id || editor.dirty || !!stale || uncertain || approved;
+    by('draft-save').disabled = busy || disconnected || !basis || !attached || pendingChoice || !!stale || uncertain || (!!editor.id && !editor.dirty);
+    by('draft-approve').disabled = busy || disconnected || !basis || !attached || pendingChoice || current?.procurement?.id!==editor.selectionId || !editor.id || editor.dirty || !!stale || uncertain || approved;
     by('draft-approve').textContent = editor.id ? (approved ? 'Версия '+editor.version+' утверждена' : 'Утвердить версию '+editor.version) : 'Утвердить версию';
-    by('draft-help').textContent = approved ? 'Снимок неизменяем. Сохранённые правки образуют следующую версию.' : editor.dirty ? 'Перед утверждением сохраните изменения.' : 'Утверждение фиксирует сохранённую версию. Оно не выдаёт ссылку.';
+    by('draft-help').textContent = pendingChoice ? 'Подтвердите новый источник или очистите предложение и обоснование.' : !attached && !approved ? 'Для сохранения нужен подтверждённый выбор закупки именно для этого продавца.' : approved ? 'Снимок неизменяем. Сохранённые правки образуют следующую версию.' : editor.dirty ? 'Перед утверждением сохраните изменения.' : 'Утверждение фиксирует сохранённую версию. Оно не выдаёт ссылку.';
     if (stale) warn('draft-warning','Сохранённая версия изменилась в другом сеансе. Скопируйте нужные правки и нажмите «Сбросить правки», чтобы загрузить актуальную версию.');
     else if (!uncertain) warn('draft-warning','');
     by('predecessor').disabled = !!editor.id;
     by('release-set').disabled = busy || disconnected || !state.revisions.length;
     const r = (!disconnected) && rev(by('revision-select').value), a = r && accessFor(r.id);
     by('release-lock').hidden = !!r;
-    by('issue').disabled = busy || uncertain || !r || !!a || !!replacedBy(r.id) || (!!r.predecessorRevisionId && !!replacedBy(r.predecessorRevisionId));
+    by('issue').disabled = busy || uncertain || !r || !r.snapshot.procurement || !!a || !!replacedBy(r.id) || (!!r.predecessorRevisionId && !!replacedBy(r.predecessorRevisionId));
     by('replace').disabled = busy || uncertain || !r || !r.predecessorRevisionId || !a || !!a.revokedAt || !!replacedBy(r.id) || !!replacedBy(r.predecessorRevisionId);
     by('revoke').disabled = busy || uncertain || !r || !a || !!a.revokedAt;
     by('confirm-action').disabled = busy || uncertain || !pending;
@@ -213,6 +237,7 @@ export const STAFF_JS = String.raw`
       const labelSec=(ids)=>ids.map(id=>r.snapshot.sections.find(s=>s.id===id)?.title||id).join(', ');
       const facts=[['Состояние',life(r)],['Итого за весь комплект',money(q.totals.totalMinor)],['Продавец',q.seller.name],['Действует до',showInstant(q.expiresAt)],['Показ позиций',modes.get(q.presentation)||q.presentation],['Предыдущая редакция',r.predecessorRevisionId?describeRev(r.predecessorRevisionId):'Нет'],
         ...q.parts.map(p=>['Часть '+p.id,labelSec(p.sectionIds)]),['Условия',q.terms]];
+      if(!r.snapshot.procurement&&!accessFor(r.id))facts.push(['Выдача ссылки','В этой исторической версии не зафиксирован источник закупки. Для новой выдачи сохраните и утвердите новую версию.']);
       for(const [name,value] of facts){const d=el('dl');d.append(el('dt',name),el('dd',value));list.push(d);}
     }
     by('revision-summary').replaceChildren(...list);
@@ -247,6 +272,7 @@ export const STAFF_JS = String.raw`
     by('saved-total').textContent=(c.currency==='DST'&&c.scale===2&&amounts.every(v=>/^\d+$/.test(v))) ? money(amounts.reduce((sum,n)=>sum+BigInt(n),0n).toString()) : 'Сумма недоступна';
     const items=[record('Профиль '+d.seller.profileVersion, [d.seller.bankDetails,d.seller.taxLabel,'Расчёт: '+c.id,'Техническая редакция: '+d.technicalRevisionId]),
       record('Условия сохранённой версии',[d.terms,'Действует до: '+showInstant(d.expiresAt),'Представление: '+(modes.get(d.presentation)||d.presentation)])];
+    if(d.procurement) items.push(record('Источник закупки · выбор v'+d.procurement.version,[d.procurement.selection.offerRevisionId,d.procurement.selection.reason]));
     for(const section of d.sections){
       const part=d.parts.find(p=>p.sectionIds.includes(section.id));
       const detailed=d.presentation==='LINE'||(d.presentation==='MIXED'&&d.detailSectionIds.includes(section.id));
@@ -258,11 +284,11 @@ export const STAFF_JS = String.raw`
   function sellerDescription() {
     const s=fixture?.sellers.find(x=>x.id===by('seller').value);
     const c=fixture?.calculations.find(x=>x.sellerId===s?.id);
-    by('seller-desc').textContent=s ? 'Профиль '+s.profileVersion+' · '+s.taxLabel+(c ? ' · расчёт '+c.id : '') : 'Расчёт зависит от выбранного продавца.';
+    by('seller-desc').textContent=s ? 'Профиль '+s.profileVersion+' · '+s.taxLabel+(c?.ready ? ' · расчёт '+c.id : '') : 'Расчёт зависит от выбранного продавца.';
   }
   function seedEditor(id) {
     const d=draft(id);
-    editor={id:d?.id||'',version:d?.version||null,dirty:false};
+    editor={id:d?.id||'',version:d?.version||null,dirty:false,selectionId:d?.procurement?.id||''};
     by('draft-select').value=editor.id;
     by('seller').replaceChildren(opt('','Выберите продавца'),...fixture.sellers.map(s=>opt(s.id,s.name)));
     const r=d&&approvedVersion(d.id,d.version), parent=r?.id||d?.predecessorRevisionId||'';
@@ -284,15 +310,16 @@ export const STAFF_JS = String.raw`
     });
     by('section-map').replaceChildren(...nodes);
     by('editor-set').querySelectorAll('[aria-invalid]').forEach(n=>n.removeAttribute('aria-invalid'));
-    modeControls();sellerDescription();savedPreview(d);paint();
+    modeControls();sellerDescription();resetMenu();savedPreview(d);paint();
   }
   function install(data, options={}) {
     if(!data || data.fixture?.kind!=='SYNTHETIC_ONLY' || !Array.isArray(data.fixture.sellers) || !Array.isArray(data.fixture.sections) || !Array.isArray(data.fixture.calculations) ||
-      typeof data.basisApproved!=='boolean' || !data.state || ['drafts','revisions','accesses','replacements','feedback','audit'].some(k=>!Array.isArray(data.state[k]))) problem('Стенд не вернул ожидаемый синтетический профиль.');
+      typeof data.basisApproved!=='boolean' || !Array.isArray(data.procurementOffers) || !Array.isArray(data.procurementSelections) || !data.state || ['drafts','revisions','accesses','replacements','feedback','audit'].some(k=>!Array.isArray(data.state[k]))) problem('Стенд не вернул ожидаемый синтетический профиль.');
     const previousRev=by('revision-select').value;
-    fixture=data.fixture;state=data.state;basis=data.basisApproved;uncertain=false;
+    fixture=data.fixture;state=data.state;basis=data.basisApproved;offers=data.procurementOffers;selections=data.procurementSelections;uncertain=false;
     const wanted=options.draftId===undefined ? editor.id : options.draftId;
-    if (!editor.dirty || options.reseed) seedEditor(wanted);
+    if ((!editor.dirty&&!choicePending()) || options.reseed) seedEditor(wanted);
+    else if((selection()?.version||0)!==menuVersion)resetMenu();
     deskList();releaseList(options.revisionId===undefined ? previousRev : options.revisionId);journals();paint();
   }
   async function load(options) {
@@ -303,6 +330,7 @@ export const STAFF_JS = String.raw`
   function readDraft() {
     const sellerId=by('seller').value,expiresAt=by('expiry').value.trim(),presentation=by('presentation').value,terms=by('terms').value;
     if(!sellerId)fieldError(by('seller'),'Выберите продавца для этой калькуляции.');
+    if(!priced()||!editor.selectionId||editor.selectionId!==selection()?.id||choicePending())fieldError(by('procurement-offer'),'Подтвердите и примените актуальный источник закупки.');
     if(!/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,3})?(?:Z|[+-]\d\d:\d\d)$/.test(expiresAt)||!Number.isFinite(Date.parse(expiresAt)))fieldError(by('expiry'),'Укажите точную дату ISO с секундами и явным часовым поясом, например 2030-06-30T18:00:00+10:00.');
     if(!modes.has(presentation))fieldError(by('presentation'),'Выберите представление КП.');
     const parts=new Map(),detailSectionIds=[];
@@ -315,14 +343,14 @@ export const STAFF_JS = String.raw`
     }
     if(presentation==='MIXED'&&(!detailSectionIds.length||detailSectionIds.length===rows.length))fieldError(rows[0].check,'Для смешанного формата отметьте часть разделов, но не все.');
     if(!terms.trim() || terms.length>4096)fieldError(by('terms'),'Введите условия предложения, не более 4096 символов.');
-    return {sellerId,expiresAt,presentation,detailSectionIds,parts:Array.from(parts,([id,sectionIds])=>({id,sectionIds})),terms,predecessorRevisionId:by('predecessor').value||null};
+    return {sellerId,procurementSelectionId:editor.selectionId,expiresAt,presentation,detailSectionIds,parts:Array.from(parts,([id,sectionIds])=>({id,sectionIds})),terms,predecessorRevisionId:by('predecessor').value||null};
   }
   function endpoint(type,id,suffix='') {return '/api/staff/'+type+'/'+encodeURIComponent(id)+suffix;}
   function forget() {
     ++session;keys.engineer='';keys.manager='';
     for (const url of localDownloads) URL.revokeObjectURL(url);
     localDownloads.clear();fixture=null;state=null;basis=null;busy=false;uncertain=false;
-    editor={id:'',version:null,dirty:false};rows=[];clearPending();clearIssued();
+    editor={id:'',version:null,dirty:false,selectionId:''};offers=[];selections=[];resetMenu();rows=[];clearPending();clearIssued();
     for(const id of ['engineer-key','manager-key','terms','expiry','presentation']) by(id).value='';
     for(const id of ['seller','section-map','revision-select','revision-summary']) by(id).replaceChildren();
     by('draft-select').replaceChildren(opt('','Новый черновик'));by('predecessor').replaceChildren(opt('','Нет, самостоятельное КП'));
@@ -347,6 +375,16 @@ export const STAFF_JS = String.raw`
     }
     field.value='';field.removeAttribute('aria-invalid');setStatus(role==='engineer'?'Инженерный ключ принят. Техчасть не утверждается автоматически.':'Менеджер подключён. Черновики и журнал загружены.');
   }
+  async function selectProcurement() {
+    const active=session, sellerId=by('seller').value, offerRevisionId=by('procurement-offer').value, reason=by('procurement-reason').value.trim(),expectedVersion=menuVersion;
+    if(!sellerId||!basis||!offerRevisionId||!reason)problem('Выберите предложение и укажите причину.');
+    const saved=await api(keys.manager,'/api/staff/procurement/select','POST',{sellerId,expectedVersion,offerRevisionId,reason});
+    if(session!==active)return;
+    if(!saved||typeof saved.id!=='string'||saved.version!==expectedVersion+1||saved.sellerId!==sellerId||saved.selection?.offerRevisionId!==offerRevisionId){uncertain=true;problem('Не удалось проверить сохранённый выбор. Обновите журнал.');}
+    editor.selectionId=saved.id;editor.dirty=true;resetMenu();
+    try{await load();}catch(e){uncertain=true;throw e;}
+    setStatus(editor.selectionId===selection()?.id?'Выбор источника подтверждён. Сохраните черновик отдельно.':'Выбор уже изменился в другом сеансе. Сверьте подтверждённую версию.');
+  }
   async function saveDraft() {
     const input=readDraft(),id=editor.id, active=session;
     const payload=id ? {expectedVersion:editor.version,input} : input;
@@ -358,7 +396,7 @@ export const STAFF_JS = String.raw`
   }
   async function approveDraft() {
     const id=editor.id,v=editor.version,active=session;
-    if(!id||editor.dirty||draft(id)?.version!==v)problem('Выберите точную сохранённую версию без правок.');
+    if(!id||editor.dirty||draft(id)?.version!==v||!editor.selectionId||draft(id)?.procurement?.id!==selection()?.id||choicePending())problem('Выберите точную сохранённую версию без правок.');
     const result=await api(keys.manager,endpoint('drafts',id,'/approve'),'POST',{expectedVersion:v});
     if(session!==active)return;
     if(typeof result?.id!=='string'){uncertain=true;problem('Стенд не подтвердил идентификатор редакции. Проверьте журнал.');}
@@ -413,20 +451,22 @@ export const STAFF_JS = String.raw`
   function mark(e) {
     const n=e.target;
     if(n===by('draft-select')||!n.matches('input,textarea,select'))return;
-    n.removeAttribute('aria-invalid');editor.dirty=true;
+    n.removeAttribute('aria-invalid');
+    if(n===by('procurement-offer')||n===by('procurement-reason')){paint();return;}
+    editor.dirty=true;
     if(n===by('presentation'))modeControls();
-    if(n===by('seller'))sellerDescription();
+    if(n===by('seller')){editor.selectionId='';sellerDescription();resetMenu();}
     paint();
   }
   by('editor-set').addEventListener('input',mark);
   by('editor-set').addEventListener('change',mark);
   by('draft-select').addEventListener('change',()=>{
     const old=editor.id,next=by('draft-select').value;
-    if(editor.dirty && next!==old && !window.confirm('Переключить черновик и сбросить несохранённые правки?')){by('draft-select').value=old;return;}
+    if((editor.dirty||choicePending()) && next!==old && !window.confirm('Переключить черновик и сбросить несохранённые правки?')){by('draft-select').value=old;return;}
     seedEditor(next);setStatus(next?'Загружена сохранённая версия черновика.':'Новый черновик. Укажите продавца, срок и формат.');
   });
   by('draft-reload').addEventListener('click',()=>{
-    if(editor.dirty&&!window.confirm('Сбросить несохранённые правки в этом черновике?'))return;
+    if((editor.dirty||choicePending())&&!window.confirm('Сбросить несохранённые правки в этом черновике?'))return;
     run(async()=>{await load({draftId:editor.id,reseed:true});setStatus('Загружено актуальное состояние.');});
   });
   by('revision-select').addEventListener('change',()=>{clearPending();snapshot();paint();});
@@ -444,6 +484,8 @@ export const STAFF_JS = String.raw`
     setStatus('Инженер утвердил техническую основу. Коммерческая редакция ещё требует отдельного решения менеджера.');
   }));
   by('refresh').addEventListener('click',()=>run(async()=>{await load();setStatus('Состояние и ответы получателя обновлены.');}));
+  by('procurement-select').addEventListener('click',()=>run(selectProcurement));
+  by('procurement-apply').addEventListener('click',()=>{const s=selection();if(!s||!priced()||choicePending())return;editor.selectionId=s.id;editor.dirty=true;paint();setStatus('Выбор v'+s.version+' применён. Сохраните черновик отдельно.');});
   by('draft-save').addEventListener('click',()=>run(saveDraft));
   by('draft-approve').addEventListener('click',()=>run(approveDraft));
   by('issue').addEventListener('click',()=>run(issue));

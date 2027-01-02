@@ -93,6 +93,12 @@ export function projectQuote(
   for (const l of calculation.lines) {
     const s = sums.get(l.sectionId);
     ensure(s);
+    ensure(
+      l.baseMinor !== null &&
+        l.taxMinor !== null &&
+        l.totalMinor !== null &&
+        l.internalCostMinor !== null,
+    );
     const lineBase = minor(l.baseMinor);
     const lineTax = minor(l.taxMinor);
     ensure(lineBase + lineTax === minor(l.totalMinor));

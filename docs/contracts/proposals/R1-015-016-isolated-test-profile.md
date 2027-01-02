@@ -15,8 +15,9 @@ eligibleForQuote flag is false. Use explicitly synthetic M5 fixtures only.
   sales lines, not extra charges. Currency DST and all seller data are fictional.
 - An engineer explicitly approves the fixture technical revision; a distinct
   manager explicitly approves a precise draft version. Editing creates a new
-  version, never mutates an approved snapshot. Changing seller selects that
-  seller's distinct fixture calculation. No implicit role, tax or price.
+  version, never mutates an approved snapshot. Each seller requires its own
+  explicit fictional procurement selection; changing the seller never selects
+  an offer or applies someone else's choice. No implicit role, tax or price.
 - Approval is not provision. A separate manager action issues a random
   version-bound access token after checking the complete set of parts. Only
   its SHA-256 hash is stored. The old revision stays active until its own
@@ -44,9 +45,18 @@ Authorization: Bearer <test key>; the server derives the actor and role.
 
 - GET /api/staff/basis (ENGINEER or MANAGER): technical approval status only.
 - POST /api/staff/basis/approve (ENGINEER): approve the exact fixture revision.
-- GET /api/staff/state (MANAGER): fixture and staff state; token hashes omitted.
-- POST /api/staff/drafts (MANAGER): LabDraftInput.
-- PUT /api/staff/drafts/:id (MANAGER): { expectedVersion, input: LabDraftInput }.
+- GET /api/staff/state (MANAGER): fixture, staff state, fictional offer menu
+  and latest selection per seller. Equipment money is null and calculation
+  not ready until that seller has a current explicit selection. The history
+  stays visible privately if a selection expires. No stored token hash is returned.
+- POST /api/staff/procurement/select (MANAGER): exactly
+  `{ sellerId, expectedVersion, offerRevisionId, reason }`. Start at
+  `expectedVersion: 0` for each seller. Returns a new immutable local receipt
+  with its ID/version (201); conflicts do not change the previous choice.
+- POST /api/staff/drafts (MANAGER): LabDraftInput plus the explicit
+  `procurementSelectionId` for this seller.
+- PUT /api/staff/drafts/:id (MANAGER): expectedVersion plus input as above;
+  this creates a new draft version and pins its own procurement receipt.
 - POST /api/staff/drafts/:id/approve (MANAGER): { expectedVersion }.
 - POST /api/staff/revisions/:id/issue (MANAGER): { partIds: string[] };
   returns { accessId, token, path } once. Only an exact complete set is valid.
@@ -62,6 +72,45 @@ Authorization: Bearer <test key>; the server derives the actor and role.
 Types in apps/api/src/quote-lab/types.ts are the single test contract.
 The lab demonstrates the approved R1 intent, not live financial authority,
 real M4 handoff, production access, notification delivery or complete R1 RC.
+
+## CALC-01: manually applied fictional procurement
+
+The engineer signs the technical fixture only. A different manager chooses a
+specific current fictional offer revision and records a reason. The server,
+not the browser, supplies the observed amount, exact unit, eligibility, seller
+profile, technical occurrence and unit/basis/FX evidence. Current revisions
+are DST 50 or DST 60 per unit for two units; the previous DST 40 revision of
+the first offer is retained but ineligible. Sources are valid only in the
+fixture interval [2020-01-01, 2100-01-01) UTC. These are not M3 live freshness
+rules and no real M4 artifact is accepted. Service (40) and delivery (20)
+remain independent fictional section costs. With seller A the complete quote
+is DST 240 or 270; with seller B it is DST 264 or 297.
+
+Selecting a source is neither draft creation, commercial approval, issue nor
+replacement. Saving a draft explicitly binds the current selection and exact
+calculation; first approval revalidates the current source, exact technical
+evidence and seller profile in the same SQLite transaction. Changing the
+choice does not reprice a draft silently. Saving a new version is mandatory
+before its first approval. An approved revision with a genuine receipt can
+still be separately issued at its original economics after a new offer was
+chosen. It is not replaced until a complete successor is approved, issued
+and explicitly substituted. Only the sale projection reaches the recipient;
+procurement sources, extended costs, reasons and private receipts do not.
+
+**Existing SQLite labs:** the same application ID, no backfill or schema-table
+migration. Opening an existing v1 lab or rejecting a choice does not
+rewrite its state or archived PDF. An old issued link remains valid subject
+to its original scope/expiry/revocation; historical JSON, hashes and PDF bytes
+retain their original meaning. An old draft cannot be newly approved, and an
+old receiptless revision cannot receive a new access grant. To proceed, select
+a source and save a new explicitly bound version. Only the first successful
+choice atomically upgrades both the SQLite user version and the JSON envelope
+from 1 to 2 with the new receipt. The old binary refuses the v2 file on open;
+even an already-open old process refuses its new envelope on every state read.
+Stop the old lab before starting the new one; mixed-version writers are not supported.
+No existing draft/revision is backfilled. Roll back using an independent
+pre-upgrade copy (new v2 activity stays in its own file), not by changing
+the version markers or overwriting the user's existing lab.
 
 ## Run the lab
 

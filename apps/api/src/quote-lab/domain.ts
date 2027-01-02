@@ -146,7 +146,7 @@ function text(value: unknown, max: number, empty = false) {
 function unique(ids: string[]) {
   requireThat(new Set(ids).size === ids.length);
 }
-function minor(value: string) {
+function minor(value: unknown) {
   requireThat(
     typeof value === 'string' &&
       value.length <= 48 &&
@@ -253,10 +253,20 @@ function fixtureValid(f: LabFixture) {
             line.quantity &&
           /[1-9]/.test(line.quantity),
       );
-      requireThat(
-        minor(line.baseMinor) + minor(line.taxMinor) === minor(line.totalMinor),
-      );
-      minor(line.internalCostMinor);
+      const unpriced = [
+        line.baseMinor,
+        line.taxMinor,
+        line.totalMinor,
+        line.internalCostMinor,
+      ].every((value) => value === null);
+      if (unpriced) requireThat(!calc.ready);
+      else {
+        requireThat(
+          minor(line.baseMinor) + minor(line.taxMinor) ===
+            minor(line.totalMinor),
+        );
+        minor(line.internalCostMinor);
+      }
     }
     unique(calc.lines.map((l) => l.id));
     requireThat(
@@ -298,7 +308,8 @@ function approvedBasis(
   );
   return approval;
 }
-function technicalLines(
+/** Exact immutable audit subject of the approved technical occurrences; deliberately no money. */
+export function technicalLines(
   basis: Pick<LabFixture, 'inquiryId' | 'technicalRevisionId' | 'sections'>,
   calc: LabCalculation,
 ) {

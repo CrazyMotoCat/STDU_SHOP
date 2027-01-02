@@ -1,4 +1,7 @@
-import { calculateSyntheticRationalLine } from '../pricing/synthetic-rational-costing.js';
+import {
+  calculateSyntheticRationalLine,
+  type SyntheticCostContribution,
+} from '../pricing/synthetic-rational-costing.js';
 import type { LabFixture, LabLine, LabSeller } from './types.js';
 
 const currency = { kind: 'SYNTHETIC_KNOWN', code: 'DST' } as const;
@@ -31,7 +34,7 @@ const sourceLines = [
     title: 'Модуль управления',
     quantity: '2',
     unit: 'шт.',
-    cost: '100',
+    cost: null,
   },
   {
     id: 'line-2',
@@ -57,7 +60,12 @@ function minor(fixed: string): string {
 }
 
 /** Independent fictional calculation snapshots, never a live M4 handoff. */
-export function createLabFixture(): LabFixture {
+export function createLabFixture(selected?: {
+  sellerId: string;
+  selectionId: string;
+  contribution: SyntheticCostContribution;
+  targetCostMinor: string;
+}): LabFixture {
   return {
     kind: 'SYNTHETIC_ONLY',
     inquiryId: 'lab-inquiry-1',
@@ -66,20 +74,37 @@ export function createLabFixture(): LabFixture {
     sellers: structuredClone(sellers),
     calculations: sellers.map((seller, index) => {
       const lines: LabLine[] = sourceLines.map((source) => {
+        const procurement =
+          source.cost === null && selected?.sellerId === seller.id
+            ? selected
+            : undefined;
+        if (source.cost === null && !procurement) {
+          return {
+            id: source.id,
+            sectionId: source.sectionId,
+            title: source.title,
+            quantity: source.quantity,
+            unit: source.unit,
+            baseMinor: null,
+            taxMinor: null,
+            totalMinor: null,
+            internalCostMinor: null,
+            internalSource: 'private-lab-awaiting-manager-selection',
+          };
+        }
+        const cost: SyntheticCostContribution = procurement?.contribution ?? {
+          contributionRef: 'cost-' + source.id,
+          economicContributionRef: 'economic-' + source.id,
+          kind: 'OTHER_EXPLICIT',
+          exactCost: source.cost!,
+          currency,
+          basisPolicyRef,
+        };
         const result = calculateSyntheticRationalLine({
           salesLineRef: source.id,
           saleQuantity: source.quantity,
           saleUnit: source.unit,
-          costs: [
-            {
-              contributionRef: 'cost-' + source.id,
-              economicContributionRef: 'economic-' + source.id,
-              kind: 'OTHER_EXPLICIT',
-              exactCost: source.cost,
-              currency,
-              basisPolicyRef,
-            },
-          ],
+          costs: [cost],
           profile: {
             versionRef: seller.profileVersion,
             currency,
@@ -111,18 +136,28 @@ export function createLabFixture(): LabFixture {
           baseMinor: minor(result.base),
           taxMinor: minor(result.component),
           totalMinor: minor(result.total),
-          internalCostMinor: (BigInt(source.cost) * 100n).toString(),
-          internalSource: 'private-lab-source-' + source.id,
+          internalCostMinor:
+            procurement?.targetCostMinor ??
+            (BigInt(source.cost!) * 100n).toString(),
+          internalSource: procurement
+            ? 'private-lab-procurement-' + procurement.selectionId
+            : 'private-lab-source-' + source.id,
         };
       });
       return {
-        id: 'lab-calculation-' + seller.id + '-v1',
+        id:
+          'lab-calculation-' +
+          seller.id +
+          '-' +
+          (selected?.sellerId === seller.id
+            ? selected.selectionId
+            : 'awaiting-basis'),
         sellerId: seller.id,
         sellerProfileVersion: seller.profileVersion,
         technicalRevisionId: 'lab-technical-revision-1',
         currency: 'DST',
         scale: 2,
-        ready: true,
+        ready: selected?.sellerId === seller.id,
         lines,
       };
     }),
