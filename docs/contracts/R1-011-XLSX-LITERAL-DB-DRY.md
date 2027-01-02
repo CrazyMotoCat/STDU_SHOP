@@ -7,11 +7,12 @@ Approved source: `d8f1b484d2769e94cd8a54a5d530e218903d8804`,
 Git blob `a1d7800470e4619f5733d5abb598cb48e77e07fb`.
 Approval does not establish installation, a passing run, or positive admission.
 This is the approved contract for a fresh, disposable synthetic-only PostgreSQL contour
-after the [separate literal component experiment](R1-011-XLSX-TEXT-1-LITERAL-1.md).
+after the [separate literal component experiment](proposals/R1-011-XLSX-TEXT-1-LITERAL-1.md).
 The 2027-01-02 02:53 UTC owner decision authorizes that standalone experiment,
-not this database change, its isolated SQL roles, or positive admission.
+at that time, not this database change, its isolated SQL roles, or positive admission.
+The later approval recorded above covers this DB-bound dry only.
 The component PR and independent post-main FULL must prove real mapped E20
-detection and exact cleanup before this proposal can be activated. The original
+detection and exact cleanup before this contract can be installed. The original
 whole-file/whole-member XLSX experiment remains NOT_QUALIFIED; neither its
 negative result nor a bare calibration is a document-safety verdict.
 
@@ -30,8 +31,8 @@ production configuration, existing public/staff API/OpenAPI/shared DTOs,
 application RBAC, role memberships, existing CSV/PDF proof paths, or any of
 their gates. Do not use real/customer documents, external scanners, production
 credentials/services, arbitrary paths or additional fixtures. No positive
-admission, RC or E2E-07 acceptance is asserted. Owner approval of this draft
-alone would not authorize any future positive project slice.
+admission, RC or E2E-07 acceptance is asserted. This approval alone does not
+authorize any future positive project slice.
 
 The three exact seals (no configuration override):
 
@@ -45,9 +46,9 @@ All have two sheets and eight physical rows. The third is a **negative
 control, never a positive candidate**. Preserve existing source/profile limits
 and all three immutable source recipes. No normalization or deduplication.
 
-## 2. Existing precedent, proposed isolated installation and principals
+## 2. Existing precedent, isolated installation and principals
 
-Reference precedent: [PDF DB-dry README](../../../services/m46-pdf-profile/db_verify/README.md),
+Reference precedent: [PDF DB-dry README](../../services/m46-pdf-profile/db_verify/README.md),
 `apps/api/prisma/m46-isolated/06-pdf-dry-proof.sql`,
 `scripts/m46-pdf-db-init.mjs`, `scripts/m46-pdf-db-owned-run.py`,
 `scripts/m46-pdf-db-ledger-check.py`,
@@ -56,7 +57,7 @@ Reference precedent: [PDF DB-dry README](../../../services/m46-pdf-profile/db_ve
 Reuse reviewed containment and transport primitives only; do not extend or
 reinterpret the PDF domain receipt, generic CLEAN path or scanner broker.
 
-Proposed new `apps/api/prisma/m46-isolated/11-xlsx-literal-db-dry.sql` is separate
+The new `apps/api/prisma/m46-isolated/11-xlsx-literal-db-dry.sql` is separate
 from the ordinary migrations and existing isolated 01–10. Install on a new,
 empty `stdu_m46_isolated` database after ordinary migrations and isolated
 01–05, with `stdu.m46_isolated=reviewed-synthetic`. Reuse the unchanged
@@ -123,7 +124,7 @@ or artifact output. No user-facing route added.
 ## 3. New isolated data/evidence model
 
 Create separate `m46.xlsx_dry_*` objects; names and shape are part of this
-proposed contract, no changes to any PDF/CSV receipt:
+approved contract, no changes to any PDF/CSV receipt:
 
 - `installation`: immutable single owner-installed marker with unique run
   UUID and exact mode enum GENUINE or CONTROLLED, canonical profile and
@@ -399,13 +400,13 @@ not be counted, translated or relabelled through environment flags as
 genuine evidence. Genuine uses `genuineScannerEvidence=true` only after
 the required actual observations, with independent timely committed
 readback mandatory for certification. Partial, controlled or failed
-evidence never has the genuine success marker. Proposed aggregate:
+evidence never has the genuine success marker. Required aggregate:
 `PASS_SEALED_XLSX_LITERAL_DB_DRY_NO_AUTHORITY`, only after genuine three
 receipts and independent source/ACL/no-positive readback and cleanup
 CONFIRMED. Bare-only or other control miss: NOT_QUALIFIED; not a successful
 dry trial. Any partial failure remains NOT_QUALIFIED.
 
-## 6. Proposed implementation separation, verification and hosted gates
+## 6. Implementation separation, verification and hosted gates
 
 - Isolated SQL file only as above, new wrappers `m46-xlsx-dry{,-raw,-monitor}.ts`
   and exact-source adapter in `apps/api/src/scan-worker/`; no shared DTO,
@@ -494,4 +495,4 @@ revocation checks, and prove that the control/other documents remain
 negative. It must not promote, consume or translate these dry receipts
 into authority. Subsequent separate extraction/admission, provenance and
 current catalog matching, reversible aggregation, staff browser/history,
-recovery, business/legal and production gates are not part of this draft.
+recovery, business/legal and production gates are not part of this contract.
