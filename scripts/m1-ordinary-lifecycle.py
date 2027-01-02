@@ -14,6 +14,7 @@ import json
 import os
 import platform
 import re
+import selectors
 import signal
 import socket
 import subprocess
@@ -47,6 +48,13 @@ SHA = re.compile(r"[0-9a-f]{40}")
 BUDGET = {"workload": 1200, "cleanup_total": 240, "stop": 25, "remove": 20, "backup_target_stop": 75}
 PORTS = (3000, 3001, 15432, 16379)
 STAGES = ["env-preserved", "plain-model-equivalent", "infra-ready", "role-initialized", "migrated", "compose-ready", "sentinels-written", "postgres-stopped", "postgres-recovered", "redis-stopped", "redis-recovered", "project-stopped", "logical-backup-restore", "project-restarted", "sentinels-retained"]
+
+# Independent M6 observations of the existing ordinary lifecycle. No new
+# mutation intents, resources, or allowances for extending the trial budget.
+DOCTOR_SERVICE_ORDER = ("postgres", "redis", "api", "web", "ingestion")
+DOCTOR_STAGES = {"infra-ready": ("INCOMPLETE", 1), "compose-ready": ("HEALTHY", 0), "project-stopped": ("DEGRADED", 1)}
+DOCTOR_TIMEOUT = 35
+DOCTOR_OUTPUT_LIMIT = 4096
 
 
 class Error(RuntimeError):
@@ -166,6 +174,121 @@ def health_matches(live, ready, down=None):
     code = 200 if down is None else 503
     # Exact responses reject any secret-bearing or unintended extra field.
     return (len(live) == len(ready) == 3 and all(c == 200 and b == {"status": "ok"} for c, b in live) and ready[0][0] == code and ready[0][1] == {"status": status, "checks": checks} and all(c == code and b == {"status": status} for c, b in ready[1:]))
+
+
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate lifecycle JSON field")
+        result[key] = value
+    return result
+
+
+def verify_doctor_receipt(receipt, stage):
+    require(type(receipt) is dict and set(receipt) == {"stage", "exit_code", "report"}, "invalid Compose doctor receipt shape")
+    status, expected_exit = DOCTOR_STAGES[stage]
+    require(receipt["stage"] == stage and type(receipt["exit_code"]) is int and receipt["exit_code"] == expected_exit, "Compose doctor stage or exit code mismatch")
+    report = receipt["report"]
+    require(type(report) is dict and set(report) == {"status", "services"} and report["status"] == status, "unexpected Compose doctor overall status or fields")
+    rows = report["services"]
+    require(type(rows) is list and len(rows) == len(DOCTOR_SERVICE_ORDER), "unexpected Compose doctor service count")
+    for service, row in zip(DOCTOR_SERVICE_ORDER, rows):
+        require(type(row) is dict and set(row) == {"service", "state", "health", "status"} and row["service"] == service, "unexpected Compose doctor service identity or fields")
+        if stage == "infra-ready" and service not in DEPENDENCIES:
+            require(row == {"service": service, "state": "absent", "health": "none", "status": "INCOMPLETE"}, "Compose doctor must report absent application service")
+        elif stage == "project-stopped":
+            # Docker can preserve the last healthcheck status after stop. It
+            # never makes a stopped container healthy in the overall verdict.
+            require(row["state"] == "exited" and row["status"] == "DEGRADED" and type(row["health"]) is str and row["health"] in ("none", "starting", "healthy", "unhealthy"), "Compose doctor must report exited service with known health observation")
+        else:
+            require(row == {"service": service, "state": "running", "health": "healthy", "status": "HEALTHY"}, "Compose doctor must report healthy running service")
+
+
+def doctor_receipt(stage, code, stdout, stderr):
+    require(stage in DOCTOR_STAGES, "unexpected Compose doctor stage")
+    require(stderr == "" and type(stdout) is str and 0 < len(stdout.encode("utf-8")) <= DOCTOR_OUTPUT_LIMIT and stdout.endswith("\n"), "Compose doctor did not emit one bounded JSON record on stdout only")
+    payload = stdout[:-1]  # remove exactly the one real CLI line terminator
+    require(payload.startswith("{") and payload.endswith("}") and "\n" not in payload and "\r" not in payload, "Compose doctor stdout is not exactly one unpadded JSON object")
+    try:
+        report = json.loads(payload, object_pairs_hook=unique_json_object)
+    except ValueError:
+        raise Error("invalid Compose doctor JSON; raw output suppressed") from None
+    receipt = {"stage": stage, "exit_code": code, "report": report}
+    verify_doctor_receipt(receipt, stage)
+    return receipt
+
+
+def verify_doctor_receipts(receipts):
+    require(type(receipts) is list and len(receipts) == len(DOCTOR_STAGES), "missing or repeated Compose doctor observations")
+    for stage, receipt in zip(DOCTOR_STAGES, receipts):
+        verify_doctor_receipt(receipt, stage)
+
+
+def run_doctor_command(args, env, timeout, stage):
+    """Bounded Linux hosted read-only observation; never share mutation runner."""
+    deadline = time.monotonic() + timeout
+
+    def remaining():
+        left = deadline - time.monotonic()
+        require(left > 0, "Compose doctor observation deadline exceeded")
+        return left
+
+    try:
+        remaining()
+        proc = subprocess.Popen(args, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True)
+        try:
+            stdout = bytearray()
+            with selectors.DefaultSelector() as selector:
+                for pipe, name in ((proc.stdout, "stdout"), (proc.stderr, "stderr")):
+                    os.set_blocking(pipe.fileno(), False)
+                    selector.register(pipe, selectors.EVENT_READ, name)
+                while selector.get_map():
+                    events = selector.select(remaining())
+                    require(events, "Compose doctor observation deadline exceeded")
+                    for key, _ in events:
+                        remaining()
+                        # Read at most the available budget plus one sentinel
+                        # byte. Never buffer excess output, even whitespace.
+                        size = DOCTOR_OUTPUT_LIMIT - len(stdout) + 1 if key.data == "stdout" else 1
+                        try:
+                            chunk = os.read(key.fd, size)
+                        except BlockingIOError:
+                            continue
+                        if not chunk:
+                            selector.unregister(key.fileobj)
+                            continue
+                        require(key.data == "stdout", "Compose doctor emitted stderr; raw output suppressed")
+                        require(len(stdout) + len(chunk) <= DOCTOR_OUTPUT_LIMIT, "Compose doctor exceeded stdout byte limit")
+                        stdout.extend(chunk)
+
+            # Observe the leader's exit without reaping its PID yet: retaining
+            # that exact PID anchors its isolated process group until teardown,
+            # even if invalid output or descendants closed inherited pipes.
+            while True:
+                left = remaining()
+                info = os.waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+                if info is not None:
+                    break
+                time.sleep(min(left, 0.01))
+            require(info.si_pid == proc.pid and info.si_code == os.CLD_EXITED, "Compose doctor did not exit normally")
+            receipt = doctor_receipt(stage, info.si_status, stdout.decode("utf-8", errors="strict"), "")
+            remaining()
+        finally:
+            # SIGKILL targets only the newly created child session/group.
+            # Do not reap the leader before the group has been terminated.
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            finally:
+                proc.stdout.close()
+                proc.stderr.close()
+                proc.wait(timeout=5)
+        return receipt
+    except Error:
+        raise
+    except Exception:
+        raise Error("Compose doctor observation unavailable; raw output suppressed") from None
 
 
 def run_command(args, env, timeout, *, data=None):
@@ -333,6 +456,19 @@ class Trial:
 
     def pnpm(self, *args, timeout=120):
         return command(["pnpm", *args], self.env, self.allowance(timeout))
+
+    def doctor(self, stage):
+        require(stage in DOCTOR_STAGES, "unexpected Compose doctor stage")
+        receipts = self.ledger.setdefault("compose_doctor", [])
+        require(len(receipts) < len(DOCTOR_STAGES) and stage == list(DOCTOR_STAGES)[len(receipts)], "unexpected Compose doctor observation order")
+        self.assert_target()
+        receipt = run_doctor_command(["pnpm", "--silent", "run", "compose:doctor"], self.env, self.allowance(DOCTOR_TIMEOUT), stage)
+        verify_doctor_receipt(receipt, stage)
+        self.assert_target()
+        receipts.append(receipt)
+        self.save()
+        print("M6_COMPOSE_DOCTOR:" + json.dumps(receipt, sort_keys=True, separators=(",", ":")), flush=True)
+
 
     def compose_config(self, host):
         args = ["compose", "--project-directory", str(ROOT), "--env-file", str(ENV), "-p", self.project, "-f", str(BASE)]
@@ -821,6 +957,7 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.config()
         self.mutate("infra:up", lambda: self.pnpm("infra:up", timeout=210), creation=True)
         self.assert_topology(DEPENDENCIES, healthy=True, host=True)
+        self.doctor("infra-ready")
         self.observe("infra-ready")
         self.assert_target()
         db_proof = self.operator_refusals()
@@ -844,6 +981,7 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.wait_health()
         code, page = self.http("web", "/")
         require(code == 200 and "STDU SHOP" in page, "ordinary web page unavailable")
+        self.doctor("compose-ready")
         self.observe("compose-ready")
         self.sentinel(write=True)
         self.observe("sentinels-written")
@@ -866,6 +1004,7 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
             state = self.inspect("container", self.service(service)["id"])["State"]
             require(state.get("Running") is False and not state.get("Paused"), "ordinary project stop did not stop every service")
         assert_free_ports(PORTS)
+        self.doctor("project-stopped")
         self.observe("project-stopped")
         # The independent restore uses a second private PGDATA inside the exact
         # disposable source container, not another Docker object or host port.
@@ -886,6 +1025,7 @@ SELECT jsonb_build_object('objects',count(*),'foreign_keys',count(*) FILTER(WHER
         self.sentinel()
         self.observe("sentinels-retained")
         require(self.ledger["observations"] == STAGES, "incomplete ordinary lifecycle evidence")
+        verify_doctor_receipts(self.ledger.get("compose_doctor"))
         self.ledger["result"] = "PASS_REAL_ORDINARY_LIFECYCLE"
         self.save()
 
@@ -1089,7 +1229,7 @@ def verify_ledgers(directory, commit):
     require(SHA.fullmatch(commit), "invalid expected commit")
     paths = sorted(directory.glob("*/ledger.json"))
     require(len(paths) == 3 and all(not p.is_symlink() and not p.parent.is_symlink() for p in paths), "exactly three independent ledgers required")
-    ledgers = [json.loads(p.read_bytes()) for p in paths]
+    ledgers = [json.loads(p.read_bytes(), object_pairs_hook=unique_json_object) for p in paths]
     require(len({l['run'] for l in ledgers}) == 3 and {l['trial'] for l in ledgers} == {1, 2, 3}, "three distinct run IDs required")
     require(len({l['docker']['daemon_id'] for l in ledgers}) == 1, "daemon differs between trials")
     seen_ids = set()
@@ -1097,6 +1237,7 @@ def verify_ledgers(directory, commit):
     for p, l in zip(paths, ledgers):
         require(re.fullmatch(r"[0-9a-f]{32}", l["run"]) and p.parent.name == l["run"] and l["project"] == "stdu-m1-" + l["run"] and l["source_commit"] == commit and l["task"] == TASK and l["result"] == "PASS_REAL_ORDINARY_LIFECYCLE" and l["cleanup"] == "CONFIRMED" and l["observations"] == STAGES and not l["residual"] and not l["uncertain"] and l["foreign_resources_untouched"] is True and l.get("ports_released") == list(PORTS) and l.get("checkout_restore") == "CONFIRMED" and l["evidence_saved_before_cleanup"] is True and all(i["outcome"] == "CONFIRMED" for i in l["intents"]), "ordinary lifecycle result/cleanup ledger mismatch")
         require(l.get("operator_target") == {"actual_commands_refused": ["role", "deploy"], "same_cluster_other_db": True, "both_snapshots_unchanged": True, "no_secret_output": True, "approved_role": True, "approved_deploy": True, "repeat_noop": True, "stale_receipt_stop_refused": True, "resources_unchanged": True, "original_receipt_restored": True}, "ordinary verified database target/repeat proof missing")
+        verify_doctor_receipts(l.get("compose_doctor"))
         verify_backup(l.get("logical_backup"), l["run"])
         pg_system_ids = {l["logical_backup"]["source_system_id"], l["logical_backup"]["target_system_id"]}
         require(not seen_pg_system_ids.intersection(pg_system_ids), "PostgreSQL system identity reused across independent trials")

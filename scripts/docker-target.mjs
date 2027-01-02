@@ -69,7 +69,7 @@ function projectName(value) {
     ), 'Invalid local Docker project name.');
   return value;
 }
-function ordinaryMode() {
+export function ordinaryMode() {
   require(process.env.STDU_ISOLATED_TEST !==
     '1', 'Ordinary operations cannot use the isolated smoke profile.');
   require(!/^stdu-shop-r1-002b-(?:host|compose)-/.test(
@@ -100,16 +100,24 @@ function pathEqual(left, right) {
   );
 }
 
-export async function resolveDockerTarget(name = currentProject()) {
+export async function resolveDockerTarget(
+  name = currentProject(),
+  captureOptions = {},
+) {
   const project = projectName(name);
   require(project ===
     projectName(
       currentProject(),
     ), 'Docker project changed during the operation.');
-  const { context, endpoint } = await requireLocalDocker();
+  const { context, endpoint } = await requireLocalDocker(captureOptions);
   // Pin the resolved local socket, not a mutable context-name lookup.
   const flags = ['--host', endpoint];
-  const daemon = await dockerQuery({ flags }, ['info', '--format', '{{.ID}}']);
+  const daemon = await dockerQuery(
+    { flags },
+    ['info', '--format', '{{.ID}}'],
+    10000,
+    captureOptions,
+  );
   require(typeof context === 'string' &&
     context &&
     typeof endpoint === 'string' &&
@@ -126,8 +134,8 @@ export async function resolveDockerTarget(name = currentProject()) {
     workdir: canonicalRoot(),
   };
 }
-export async function assertDockerTarget(target) {
-  const current = await resolveDockerTarget(target.project);
+export async function assertDockerTarget(target, captureOptions = {}) {
+  const current = await resolveDockerTarget(target.project, captureOptions);
   require(equal(
     current,
     target,
@@ -145,10 +153,16 @@ export function dockerCommand(target, args, options = {}) {
     delete env[key];
   return run('docker', [...target.flags, ...args], { ...options, env });
 }
-export function dockerQuery(target, args, ms = 10000) {
+export function dockerQuery(
+  target,
+  args,
+  ms = 10000,
+  { captureLimitBytes, signal = AbortSignal.timeout(ms) } = {},
+) {
   return dockerCommand(target, args, {
     capture: true,
-    signal: AbortSignal.timeout(ms),
+    signal,
+    captureLimitBytes,
   });
 }
 export function pinnedCompose(target, args, options = {}, host = false) {

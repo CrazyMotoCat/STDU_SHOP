@@ -14,6 +14,14 @@ export const infraUp = () => operateOrdinaryTarget('infra-up');
 export const composeUp = () => operateOrdinaryTarget('compose-up');
 
 async function main() {
+  if (process.argv[2] === 'doctor') {
+    const { runComposeDoctor, doctorExitCode } =
+      await import('./compose-doctor.mjs');
+    const result = await runComposeDoctor();
+    console.log(JSON.stringify(result));
+    process.exitCode = doctorExitCode(result.status);
+    return;
+  }
   loadLocalEnv();
   switch (process.argv[2]) {
     case 'infra-up':
