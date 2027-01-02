@@ -212,6 +212,26 @@ jobs:
           RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/run.py
           python3 -I -B scripts/m46-xlsx-dry-ledger-check.py "$task_temp" "$GITHUB_SHA"
 
+  m46-xlsx-literal:
+    name: M4.6 sealed XLSX literal observations (no admission)
+    needs: plan
+    if: ${{ !cancelled() && (needs.plan.result != 'success' || needs.plan.outputs.full == 'true') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Require networkless controls and genuine mapped literal detection
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B scripts/ci/test_m46_xlsx_literal_ledger.py
+          task_temp="$(mktemp -d "$RUNNER_TEMP/m46-xlsx-literal-XXXXXXXX")"
+          RUNNER_TEMP="$task_temp" python3 -I -B services/m46-xlsx-evaluation/hosted/literal_run.py
+          python3 -I -B scripts/m46-xlsx-literal-ledger-check.py "$task_temp" "$GITHUB_SHA"
+
   m46-pdf-restore:
     name: M4.6 sealed PDF-TEXT-1 paired private original and database recovery
     needs: plan
@@ -673,6 +693,7 @@ jobs:
         m46-pdf-technical-controlled,
         m46-pdf-restore,
         m46-xlsx-dry,
+        m46-xlsx-literal,
       ]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -749,6 +770,10 @@ jobs:
         env:
           M46_XLSX_DRY_RESULT: ${{ needs.m46-xlsx-dry.result }}
         run: test "$M46_XLSX_DRY_RESULT" = success
+      - name: Require actual mapped XLSX literal detection without admission
+        env:
+          M46_XLSX_LITERAL_RESULT: ${{ needs.m46-xlsx-literal.result }}
+        run: test "$M46_XLSX_LITERAL_RESULT" = success
       - name: Require successful FULL for the exact live revision
         env:
           GITHUB_TOKEN: ${{ github.token }}
