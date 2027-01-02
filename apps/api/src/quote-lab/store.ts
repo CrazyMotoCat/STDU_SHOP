@@ -5,6 +5,7 @@ import { dirname, isAbsolute, resolve } from 'node:path';
 import type { LabState } from './types.js';
 import { assertRevisionIntegrity } from './domain.js';
 import { procurementHistory } from './procurement-commands.js';
+import { notificationHistory } from './notification-outbox.js';
 
 const APPLICATION_ID = 1398034764;
 const MAX_STATE_BYTES = 8 * 1024 * 1024;
@@ -52,7 +53,10 @@ export class QuoteLabStore {
         const version = this.db
           .prepare('PRAGMA user_version')
           .get()?.user_version;
-        if (appId !== APPLICATION_ID || (version !== 1 && version !== 2))
+        if (
+          appId !== APPLICATION_ID ||
+          (version !== 1 && version !== 2 && version !== 3)
+        )
           throw new Error('LAB_DB_MARKER_MISMATCH');
         this.read();
       }
@@ -72,7 +76,7 @@ export class QuoteLabStore {
     if (typeof row?.body !== 'string') throw new Error('LAB_DB_INVALID_STATE');
     const state = JSON.parse(row.body) as LabState;
     if (
-      (row.marker !== 1 && row.marker !== 2) ||
+      (row.marker !== 1 && row.marker !== 2 && row.marker !== 3) ||
       state.schemaVersion !== row.marker ||
       !Array.isArray(state.revisions) ||
       !Array.isArray(state.accesses)
@@ -86,7 +90,10 @@ export class QuoteLabStore {
     )
       throw new Error('LAB_DB_INVALID_STATE');
     const choices = procurementHistory(state);
-    const expectedMarker = choices.length === 0 ? 1 : 2;
+    const notifications = notificationHistory(state);
+    if (notifications.length && !choices.length)
+      throw new Error('LAB_DB_INVALID_STATE');
+    const expectedMarker = notifications.length ? 3 : choices.length ? 2 : 1;
     if (row.marker !== expectedMarker) throw new Error('LAB_DB_INVALID_STATE');
     for (const revision of state.revisions)
       assertRevisionIntegrity(state, revision);
@@ -101,17 +108,20 @@ export class QuoteLabStore {
       const before = state.schemaVersion;
       const result = fn(state);
       const choices = procurementHistory(state);
-      if (
-        state.schemaVersion !== before ||
-        (before === 2 && choices.length === 0)
-      )
+      const notifications = notificationHistory(state);
+      if (notifications.length && !choices.length)
         throw new Error('LAB_DB_INVALID_STATE');
-      if (before === 1 && choices.length) {
-        // Both changes are transactional. The header blocks old opens, the JSON
-        // envelope also blocks reads/writes by an already running v1 process.
-        // Neither the private revision snapshots nor their PDFs are rewritten.
-        state.schemaVersion = 2;
-        this.db.exec('PRAGMA user_version = 2');
+      const next = notifications.length ? 3 : choices.length ? 2 : 1;
+      if (state.schemaVersion !== before || next < before || next > before + 1)
+        throw new Error('LAB_DB_INVALID_STATE');
+      if (next !== before) {
+        // Both markers are transactional. The header blocks old opens, the JSON
+        // envelope blocks a previously open old process on its next read/write.
+        // Revision snapshots and PDFs remain bit-identical.
+        state.schemaVersion = next;
+        this.db.exec(
+          next === 3 ? 'PRAGMA user_version = 3' : 'PRAGMA user_version = 2',
+        );
       }
       const body = JSON.stringify(state);
       if (Buffer.byteLength(body) > MAX_STATE_BYTES)
