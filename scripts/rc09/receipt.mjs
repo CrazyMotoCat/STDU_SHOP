@@ -13,6 +13,9 @@ assert.deepEqual(x.denials, denials);
 assert.equal(new Set(x.denials).size, 20);
 assert.equal(x.applicationOriginals, 2);
 assert.equal(x.revisionLinks, 2);
+assert(x.schemaEntries > 100);
+assert.equal(x.schemaMutationRefused, true);
+assert.equal(x.aclMutationRefused, true);
 assert(
   x.migrations >= 15 &&
     x.tables >= 40 &&

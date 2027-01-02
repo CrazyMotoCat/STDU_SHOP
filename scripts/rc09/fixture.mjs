@@ -42,7 +42,7 @@ export async function witness(pg, db) {
   );
   const rows = await pg.sql(db, allRows),
     seq = await pg.sql(db, sequenceState),
-    ddl = await pg.schema(db);
+    ddl = await pg.schemaShape(db);
   assert(rows.includes('file_version:2:') && rows.split('\n').length >= 40);
   const memberships = await pg.sql(
     db,

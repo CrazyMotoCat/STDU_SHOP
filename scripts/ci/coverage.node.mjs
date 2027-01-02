@@ -556,7 +556,7 @@ const nativeM1OperatorProof = lines(
   'node scripts/ci/m1-operator-native-receipt.mjs "$work/m1-operator.log" "$GITHUB_SHA" "$(git rev-parse \'HEAD^{tree}\')"',
 );
 const rc09NativeCommands = [
-  'node --test scripts/rc09/guards.test.mjs',
+  'node --test scripts/rc09/guards.node.mjs',
   'node scripts/rc09/rehearse.mjs --pg-bin "$work/pg/bin" --commit "$GITHUB_SHA" | tee "$work/rc09-recovery.json"',
   'node scripts/rc09/receipt.mjs "$work/rc09-recovery.json" "$GITHUB_SHA" "$(git rev-parse \'HEAD^{tree}\')"',
 ];

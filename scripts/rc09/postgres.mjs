@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { child, put, LIMIT } from './storage.mjs';
 import { hash } from './bundle.mjs';
+import { canonicalSchema } from './schema.mjs';
 export const root = fileURLToPath(new URL('../../', import.meta.url));
 export function environment(home) {
   return {
@@ -199,6 +200,22 @@ export class Cluster {
       'unconfirmed process containment',
     );
   }
+  async schemaShape(db) {
+    const archive = await run(
+      join(this.bin, 'pg_dump'),
+      [...this.args(db), '--schema-only', '--format=custom', '--compress=none'],
+      this.env,
+    );
+    const { shape, sql } = await canonicalSchema(
+      archive,
+      (args, input) =>
+        run(join(this.bin, 'pg_restore'), args, this.env, { input }),
+      processCleanupCertain,
+    );
+    this.schemaTexts ??= new Map();
+    this.schemaTexts.set(db, sql);
+    return shape;
+  }
   async schema(db) {
     // Identical pinned pg_dump, no random psql framing token. This SQL is only
     // hashed, never executed. The custom-format archive remains the restore source.
@@ -211,7 +228,11 @@ export class Cluster {
     );
   }
   args(db) {
-    assert(['postgres', 'stdu_a', 'stdu_b', 'stdu_target'].includes(db));
+    assert(
+      ['postgres', 'stdu_a', 'stdu_b', 'stdu_target', 'stdu_control'].includes(
+        db,
+      ),
+    );
     this.socket.check();
     return [
       '-h',

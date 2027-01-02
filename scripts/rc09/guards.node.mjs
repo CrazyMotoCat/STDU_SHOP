@@ -1,3 +1,4 @@
+import { orderToc } from './schema.mjs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as fs from 'node:fs';
@@ -249,4 +250,24 @@ test('owned process timeout reaps its child and grandchild before returning', as
   } finally {
     cleanup(home);
   }
+});
+
+test('canonical TOC preserves whole entries; no duplicate, malformed or missing IDs or labels', () => {
+  const header = '; PostgreSQL archive';
+  const lines = [
+    '17; 1259 12902 TABLE public parts rc09_admin',
+    '38; 0 0 ACL public TABLE parts rc09_admin',
+  ];
+  const list = orderToc([header, ...lines, ''].join('\n'));
+  assert.equal(list.count, 2);
+  assert.equal(list.original, lines.join('\n') + '\n');
+  assert.equal(list.ordered, lines.reverse().join('\n') + '\n');
+  for (const r of [
+    '',
+    header,
+    lines[0] + '\n' + lines[0],
+    'bad entry',
+    lines[0] + '\n' + lines[0].replace(/^38;/, '40;'),
+  ])
+    assert.throws(() => orderToc(r));
 });

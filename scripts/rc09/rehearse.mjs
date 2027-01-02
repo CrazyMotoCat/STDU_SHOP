@@ -16,6 +16,7 @@ import {
   stopCommands,
 } from './postgres.mjs';
 import { witness, capture, applicationRead } from './fixture.mjs';
+import { schemaDifference } from './schema.mjs';
 export const denials = [
   'wrong-key',
   'modified-ciphertext',
@@ -153,7 +154,19 @@ async function main() {
       );
       assert.deepEqual(names(configDest), ['config.json']);
       const actual = await witness(db, 'stdu_target');
-      assert.deepEqual(actual, a.witness);
+      if (actual.ddl.ddl !== a.witness.ddl.ddl)
+        throw Error(
+          schemaDifference(
+            source.schemaTexts.get('stdu_a'),
+            db.schemaTexts.get('stdu_target'),
+          ),
+        );
+      for (const field of Object.keys(a.witness))
+        assert.deepEqual(
+          actual[field],
+          a.witness[field],
+          'restored witness mismatch: ' + field,
+        );
       for (const row of actual.files)
         assert.equal(hash(get(v, row.key)), row.hash);
       assert(get(configDest, 'config.json').equals(members.get('config.json')));
@@ -327,6 +340,47 @@ async function main() {
     const syntheticRestoreMs = Math.ceil(performance.now() - start);
     assert.equal(writes, 2);
     assert.equal(appReads, 2);
+    // This disposable clone challenges the full-DDL/ACL comparator without
+    // modifying the successful restore or either source recovery point.
+    await target.sql(
+      'postgres',
+      'CREATE DATABASE stdu_control TEMPLATE stdu_target',
+    );
+    const control = await target.schemaShape('stdu_control');
+    assert.deepEqual(
+      control,
+      a.witness.ddl,
+      'schema of pristine clone must match recovery point',
+    );
+    await target.sql(
+      'stdu_control',
+      "CREATE TYPE public.rc09_probe AS ENUM ('hold')",
+    );
+    assert.notEqual(
+      (await target.schemaShape('stdu_control')).ddl,
+      control.ddl,
+      'missed additional type',
+    );
+    await target.sql('stdu_control', 'DROP TYPE public.rc09_probe');
+    assert.deepEqual(await target.schemaShape('stdu_control'), control);
+    await target.sql(
+      'stdu_control',
+      'REVOKE SELECT ON public.file_version FROM stdu_runtime',
+    );
+    assert.equal(
+      await target.sql(
+        'stdu_control',
+        "SELECT has_table_privilege('stdu_runtime','public.file_version','SELECT')",
+      ),
+      'f',
+    );
+    assert.notEqual(
+      (await target.schemaShape('stdu_control')).ddl,
+      control.ddl,
+      'missed role ACL change',
+    );
+    await target.sql('postgres', 'DROP DATABASE stdu_control');
+
     for (const [db, v, cfg, entry] of [
       ['stdu_a', va, ca, a],
       ['stdu_b', vb, cb, b],
@@ -349,6 +403,9 @@ async function main() {
       foreignKeys: a.witness.foreignKeys,
       tables: a.witness.tables,
       revisionLinks: 2,
+      schemaMutationRefused: true,
+      aclMutationRefused: true,
+      schemaEntries: a.witness.ddl.entries,
       postAuthRestoreAttempts: writes,
       successfulRestores: 1,
       failedTargetDiscarded: true,
