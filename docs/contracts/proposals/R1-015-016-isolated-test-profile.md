@@ -173,6 +173,48 @@ The exercise qualifies the synthetic outage/retry/idempotency mechanism
 only, not full E2E-18 with a live RFQ, real email/Telegram, users, SLA,
 destination policies or production database/RBAC contracts.
 
+## M5-RECOVERY-01: isolated paired restore witness
+
+The acceptance runner also creates a fresh, **disposable synthetic** v3 sender
+database and a separate mock receiver database. It renders and issues four
+actual quotation revisions, records feedback, replacement, revocation and
+expiry, and creates a delivered event, an exhausted channel, a pending event,
+a genuinely committed but unacknowledged receiver receipt and an interrupted
+lease. It closes both files before sealing their exact bytes together.
+
+The test-only pair helper under `apps/api/test/` verifies both file roles,
+SQLite integrity and schema/version markers, immutable source revision/PDF
+hashes, exact sender event and receiver receipt relationships and the trusted
+pair's two SHA-256 digests and sizes. It requires a populated pair with at
+least one acknowledged delivery that matches a receiver receipt. Empty or
+unanchored pairs are outside this witness: the lab has no common instance
+identity for authenticating independently created empty databases.
+
+The runner creates a sealed backup pair and restores **from that backup** into
+new, separately owned, exclusively created files. Missing, swapped, corrupted,
+mixed or occupied destinations are rejected before creating either target;
+negative checks never operate on an existing user or production database.
+A post-preflight I/O interruption is not an atomic two-file restore guarantee;
+any incomplete test-owned target stays unused, and no existing file is
+overwritten or removed by the helper.
+After restoring, the actual lab and local mock open the new files, not the
+originals. Active JSON/PDF and archived staff PDFs are byte-identical; old
+replaced, revoked and expired access remains inactive. Feedback is
+idempotent. A lost acknowledgement and abandoned lease resume using their
+original event IDs and receiver digests without another receipt or quotation;
+the original interrupted claim cannot complete after the restored retry.
+a pending independent event can complete once. Delivery replay cannot create
+a new revision, grant, PDF or recipient capability. Original and sealed backup
+hashes remain unchanged as the restored independent target advances.
+
+The SHA-256 seal and closure of both test-owned files are fixture conditions,
+not a signature, live snapshot protocol, operator backup utility or protection
+against a database administrator. No CLI, HTTP route, UI, production backup/
+restore policy or shared M6 tooling is introduced. Only the ephemeral
+test-owned copies are disposed after verification. This demonstrates narrow
+M5 recovery evidence, not RC-09, an M6 restoration exercise, a real customer
+database or production release qualification.
+
 ## Run the lab
 
 From the repository root, install the locked Node dependencies and Chromium:
@@ -193,7 +235,7 @@ lab database path. Existing unmarked files are rejected. Set
 32–128 character base64url strings. Do not put keys or issued links in git.
 `QUOTE_LAB_CHROMIUM_PATH` may select a local Chromium executable.
 
-For the real HTTP/browser/PDF/restart and notification mock check, install the locked Python project
+For the real HTTP/browser/PDF/restart, notification mock and paired recovery check, install the locked Python project
 and run:
 
 ```sh
