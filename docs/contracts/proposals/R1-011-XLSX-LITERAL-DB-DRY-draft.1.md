@@ -54,11 +54,18 @@ reinterpret the PDF domain receipt, generic CLEAN path or scanner broker.
 Proposed new `apps/api/prisma/m46-isolated/11-xlsx-literal-db-dry.sql` is separate
 from the ordinary migrations and existing isolated 01–10. Install on a new,
 empty `stdu_m46_isolated` database after ordinary migrations and isolated
-01–05, with `stdu.m46_isolated=reviewed-synthetic`. Refuse an already installed
-schema or colliding principals, mixed control/genuine modes, non-disposable
-target, nonempty domain tables, existing live claims, processing grants or
-profile proofs. Existing PDF/CSV profiles need not be enabled. No ordinary
-startup, automatic migration or service may install or activate this file.
+01–05, with `stdu.m46_isolated=reviewed-synthetic`. Reuse the unchanged
+`scripts/m46-init.mjs` bootstrap; distinguish its intentional fixture staff,
+catalog, roles and memberships from user-submitted domain records. Before
+installing 11, require **zero** inquiries, upload intents, source documents,
+scan jobs, profile proofs, processing grants and extraction runs; no prior
+XLSX or PDF dry/positive installation or colliding principals, no mixed
+control/genuine modes or non-disposable target. Verify the exact existing
+bootstrap corpus (two CSV-ASCII-1 rows for its positive CSV and warning CSV,
+one NEGATIVE-SCAN-1 row for its unsupported CSV, all initially enabled by
+01–05). No additional baseline fixture is allowed and the baseline remains
+unchanged. No ordinary startup, automatic migration or service may install
+or activate this file.
 
 New NOLOGIN owner and NOLOGIN execution groups, all NOSUPERUSER/NOCREATEDB/
 NOCREATEROLE/NOREPLICATION/NOBYPASSRLS, no membership of the owner granted to
@@ -74,8 +81,12 @@ with distinct freshly generated credentials and one corresponding group:
 
 All wrappers are in `m46`, fixed signatures, SECURITY DEFINER only where
 needed, explicit safe search_path, exact `session_user`/role checks and
-REVOKE ALL from PUBLIC. No direct table DML/SELECT, ownership, cross-role
-wrapper, arbitrary original or broad legacy procedure access for those logins.
+REVOKE ALL from PUBLIC. All three dedicated LOGINs may additionally execute
+the fixed no-argument `m46.xlsx_dry_identity()` wrapper to obtain and verify
+only the immutable installed mode/run identity. The wrapper validates
+the designated caller role and has no mutation capability. No direct
+table DML/SELECT, ownership, cross-role wrapper, arbitrary original or
+broad legacy procedure access for those logins.
 Use INHERIT TRUE, SET FALSE, ADMIN FALSE on dedicated memberships. If the
 unchanged legacy claim/finalize requires old role membership as in PDF,
 the raw LOGIN's **only additional** membership is `stdu_scan_worker` with
@@ -90,16 +101,33 @@ unchanged fixed-negative finalizer. No credentials enter parser children.
 Use existing guest upload/quarantine and private lease stream only. The
 disposable setup owner may insert the exact three sealed hashes/sizes into
 the existing `m46.fixture_corpus` with `profile='NEGATIVE-SCAN-1'`, not CSV
-or a positive profile. Seed the new corpus disabled. Only this initializer
-enables both matching rows after the whole isolation/ACL preflight; reject
-unknown seals and generation rollback/deletion/re-insertion. No source body
-or storage key in diagnostic or artifact output. No user-facing route added.
+or a positive profile. Add exactly three initially disabled legacy-negative
+rows and exactly three initially disabled new XLSX corpus rows, beyond only
+the three existing bootstrap corpus rows. Do not edit the existing CSV or
+negative CSV entries. Only this initializer may enable the six new matching
+rows, in one transaction after full seed/identity/ACL/isolation preflight;
+recheck exact cardinality, tuple, enabled state and generations. No CSV or
+PDF jobs are created, and no existing generic scanner, CSV/PDF verifier,
+processor or engineer worker credentials are supplied to genuine XLSX
+raw/verifier/monitor containers (necessary baseline setup and dedicated
+guest/staff denial probes are separate). No existing worker executes real
+jobs in this stand. Reject unknown seals, arbitrary fixtures and generation
+rollback/deletion/re-insertion. No source body or storage key in diagnostic
+or artifact output. No user-facing route added.
 
 ## 3. New isolated data/evidence model
 
 Create separate `m46.xlsx_dry_*` objects; names and shape are part of this
 proposed contract, no changes to any PDF/CSV receipt:
 
+- `installation`: immutable single owner-installed marker with unique run
+  UUID and exact mode enum GENUINE or CONTROLLED, canonical profile and
+  schema version. No runtime principal, environment flag or caller may
+  change, replace, add or delete it. Owner-only disposable installation
+  creates it once. All bindings, challenges, evidence and receipts bind
+  this run and mode; runtime startup verifies the marker with its scoped
+  no-argument wrapper against expected mode/run, as does independent host
+  readback. A mode mismatch or absent marker refuses every action.
 - `corpus`: exact three fixture IDs, SHA/size, member/occurrence/literal
   counts, exact manifest/projection/inventory digests; initially disabled,
   monotonic generation, immutable fixture identities. Existing negative
@@ -121,8 +149,9 @@ proposed contract, no changes to any PDF/CSV receipt:
 - `claim_binding`: immutable exact inquiry/document/upload-intent/job and
   current version + 32-byte lease digest + source SHA/size/MIME + fixture +
   both corpus generations + health epoch and complete scanner identity +
-  DB claimed/expiry timestamps. Match storage identity and intent to the
-  actual job and document under locks, not to caller-supplied values.
+  DB claimed/expiry timestamps + exact claim request UUID + immutable run
+  UUID/mode. Match storage identity and intent to the actual job and
+  document under locks, not to caller-supplied values.
 - `challenge`: immutable, exactly one verifier challenge per binding,
   canonical ASCII DB-authored snapshot + digest and DB snapshot time;
   maximum 4 KiB, no secret or source identifier usable outside this lease.
@@ -139,8 +168,9 @@ proposed contract, no changes to any PDF/CSV receipt:
 - `receipt`: immutable one per completed (job,version), foreign keys to both
   evidence rows and claim; body digest and receipt hash; source identity,
   fixture, old/completed/current version, both generations, monitor epoch,
-  scanner identity, source/manifest/projection/occurrence and evidence
-  digests, per-stream observation result, explicit component outcome.
+  installation run UUID/mode and claim/close request UUIDs, scanner identity,
+  source/manifest/projection/occurrence and evidence digests, per-stream
+  observation result, explicit component outcome.
   Store no raw content; never expose through public API. The receipt is
   historical evidence, not a credential and not an admission input.
 
@@ -149,7 +179,13 @@ Verify canonical JSON text and exact shape/keys/types, bounded parser depth
 boolean-as-number, duplicate keys, unknown fields, unsafe integers or
 trailing bytes). SQL compares every ordered member and occurrence metadata
 against the independent seeded inventory, all observed stream IDs and
-approved outcomes, then recomputes canonical body/manifests/receipt digests.
+approved outcomes, then recomputes canonical evidence-body, occurrence
+inventory and receipt digests from the strictly bound metadata. The
+existing manifest and projection digests also cover raw lexical values:
+SQL compares them to independently regenerated pinned source-oracle
+digests, validated at seed time and independently against both parser
+models and in host readback. SQL does not attempt to reconstruct those
+raw-text-bearing manifests or projections; no raw strings enter the DB.
 In particular, hash agreement without source offsets/position/stream
 identity is insufficient. Repeated equal/shared text does not collapse
 physical source positions. Seed/check oracle separately from both runtime
@@ -162,32 +198,61 @@ enable/disable and monitor state changes.
 Require `APP_ENV=development`, `NODE_ENV=test`, `M46_ISOLATED_SCAN=v1`,
 `M46_XLSX_DB_DRY=synthetic-observation-only`; a separate controlled mode
 requires `M46_XLSX_DB_CONTRACT_TEST=controlled-db-only` and its own fresh
-DB, no genuine scanner/evidence. Dedicated roles/credentials/DSNs bound to
-fixed local test hosts/database, no owner credentials in runtime adapters,
-no ambient PG* routing or proxy configuration.
+DB, no genuine scanner/evidence. These environment values are necessary,
+not sufficient: before any work each raw/verifier/monitor startup checks
+the immutable DB installation mode/run and its own exact role; no runtime
+flag or command can promote a CONTROLLED database to GENUINE. Host
+and independent readback require exact mode/run as well. Dedicated
+roles/credentials/DSNs bound to fixed local test hosts/database, no owner
+credentials in runtime adapters, no ambient PG* routing or proxy configuration.
 
 1. Real guest create → intent with exact XLSX MIME, `.xlsx` filename,
    declared size and expected SHA → upload through ordinary HTTP → exact
    quarantine. Resolve their actual private source/job in the isolated
    owner's readback, not by inserting fake source rows in the genuine run.
-   Process only one active synthetic job at a time; rollback any old
-   global claim that resolves to another job, including side effects of
-   exhausted unrelated jobs. The wrapper validates intent CONSUMED,
-   exact declared/observed MIME, size, hash, file extension, storage link,
-   source/job IDs, source state QUARANTINED/SCAN_ERROR and no prior grant.
+   Process only one active synthetic job at a time. The old global
+   `public.inquiry_scan_claim` may mutate an exhausted or invalid job to
+   STOPPED and append audit before returning **zero rows**. Inside the
+   wrapper's transaction read the claim and immediately require FOUND
+   (exactly one result) and the expected document/job identity, as in
+   `m46.pdf_dry_claim` in isolated 06. EMPTY, mismatch or any unexpected
+   result must RAISE; never return a normal empty/no-op value or catch
+   that failure as success. The error must roll back legacy status,
+   version, lease fields, source changes and every audit side effect,
+   including unrelated exhausted/invalid jobs. The wrapper validates
+   intent CONSUMED, exact declared/observed MIME, size, hash, file
+   extension, storage link, source/job IDs, source state QUARANTINED and
+   no prior grant. Genuine requires the initial fresh quarantine and
+   exactly one claim/attempt. An already SCAN_ERROR document is refused
+   by this new claim wrapper, including in controlled mode (the legacy
+   state-change audit would otherwise be absent); no claim/recovery loop
+   and no stale or reused synthetic original.
 2. Dedicated monitor polls every second, real scanner PING/VERSION and
    resource probes on fixed private network, independently records real
    epoch. Require pinned engine, fresh authentic signatures age 0–86400 s,
-   ready epoch observed no more than 10 seconds before claim/snapshot/
-   close, strict monotonic probe time and no OOM/resource deficit. Reject
-   stale/replayed heartbeat; failure invalidates epoch and cannot be
-   repaired by replaying old snapshots.
+   ready DB heartbeat age strictly less than 10 seconds before claim/
+   snapshot/record/close plus actual resource probe age 0–5000 ms, no
+   future timestamps, strict monotonic probe time and explicit ready=true,
+   oom=0, oomKill=0, scratchAvailableBytes 384–512 MiB on the scanner.
+   Verify these exact bounds and closed probe shape as in
+   `apps/api/src/scan-worker/m46-runtime.ts` and
+   `services/m46-pdf-profile/pdf_text_one/observation.py` / isolated SQL 06;
+   late or changed readings refuse. Scanner scratch is distinct from the
+   parser/evaluator's <=64 MiB scratch. Require both the probe and DB
+   heartbeat fences, not one as a proxy for the other. Reject stale or
+   replayed heartbeat; failure invalidates epoch and cannot be repaired
+   by replaying old snapshots.
 3. Dedicated raw worker obtains one existing **240-second** lease through
    the wrapper, using a local random secret (database stores only SHA-256).
    The private source stream must return exact byte size/identity, actual
    bytes equal to the exact sealed original, explicit COMPLETE trailer and
-   EOF; independently validate, then really scan the source once. This
-   additional original-only attestation follows the PDF DB-dry precedent.
+   EOF; independently validate, then really scan the source once. The existing
+   lease stream authorizes the read under its own legacy checks at acquisition;
+   it is not evidence that the new corpus/monitor/fence remains current after
+   the read or after revocation. Independently revalidate those current facts
+   at every DB evidence write and at close; an in-flight read cannot provide a
+   processing or finalization capability. This additional original-only
+   attestation follows the PDF DB-dry precedent.
    Compare the raw role's exact observation to the independent verifier's
    original observation. The existing generic TS classifier loses the
    signature name; do not widen it or rely on its DETECTION enum for the
@@ -208,15 +273,39 @@ no ambient PG* routing or proxy configuration.
    in one numbered session, fresh equal before/after scanner version and
    resource instance, strict EOF. Inner parser sandboxes deny file/network/
    process access; the trusted observer alone may use fixed local scanner.
+   Its sibling DB-owned transport is **not** standalone `_document` or
+   `_probe` (which hardcode same-namespace 127.0.0.1:3310/3311 and start
+   a fresh 180-second timer). For this separate DB topology, each trusted
+   raw/verifier/monitor transport resolves only fixed private DNS name
+   `m46-clamd` to exactly one RFC1918 IPv4 on the verified scan network;
+   reject absence, multiple results, IPv6/public/loopback/changed identity
+   or any DNS/configuration mismatch. Pin that exact resolved address for
+   socket/probe operations on fixed ports 3310/3311 for each observation
+   and verify owned scanner network identity plus same measured instance
+   and epoch. No redirects, caller endpoints, native_port argument,
+   ambient proxy or monkeypatch of the standalone observer. The sibling
+   receives the absolute job-bound external deadline from the trusted DB
+   parent/challenge, maps once to a monotonic stop before acquisition,
+   and passes it unchanged through every child/inventory/scan/probe/EOF;
+   never starts a new 180-second allowance. The original component
+   transport and its standalone gates stay unchanged.
 5. The single absolute stop for the entire job is the earlier of
    `claimed_at + 180 seconds` and `lease_expires_at - 60 seconds`, strict
    inequality including acquisition, both role scans, inventory, proof
-   persistence, close and final reread. Independent process-local timers
-   are derived from that DB deadline, not renewed per process or stream.
-   Monitor, snapshots, roles, DB arguments and observed clocks are checked
-   under locks and again after lock waits and every relevant insert.
-   SQL lock timeout <=1.5 s, statement timeout <=3.5 s for runtime calls.
-   Failure/timeout/cancel permits neither late close nor old-evidence reuse.
+   persistence, close and independently observed committed readback.
+   Independent process-local timers are derived from that DB deadline,
+   not renewed per process or stream. Monitor, snapshots, roles, DB
+   arguments and observed clocks are checked under locks and again after
+   lock waits and every relevant insert. Runtime SQL uses trusted
+   autocommit, one wrapper call per transaction; enforce bounded server
+   and client settings (lock timeout <=1.5 s, statement timeout <=3.5 s,
+   transaction timeout <=5 s, idle-in-transaction timeout <=1 s, client
+   socket/query/connect timeouts bounded by the remaining deadline).
+   Reserve the time needed for commit and independent committed readback;
+   refusal/timeout/cancel or ambiguous completion never meets the genuine
+   evidence gate. A last locked clock check is not a guarantee of
+   immediate COMMIT; see section 5. No late close is accepted as evidence
+   and no old-evidence reuse is allowed.
    Parser AS 512 MiB, total 20 CPU seconds/30 wall seconds for both
    models, total scratch <=64 MiB; networked evaluator has 512 MiB,
    one CPU, no writable root, no capabilities, no writable shared IPC,
@@ -255,12 +344,36 @@ terminal negative processing state even for the ordinary no-detection
 fixtures; record the actual mapped control refusal separately in the
 receipt, never describe SCAN_ERROR as proof of detection. No generic
 CLEAN fallback, no caller-supplied state, no positive old/new profile proof.
+Require exact legacy audit rows for this one genuine attempt: exactly one
+`inquiry.document.scan_job_control_changed` / SUCCESS /
+`SCAN_ATTEMPT_CLAIMED` on the bound job, claim request UUID and claimed
+version; exactly one `inquiry.document.scan_state_changed` / FAILURE /
+`INTERNAL_ERROR` on the bound source document, close request UUID,
+previousState=QUARANTINED, state=SCAN_ERROR and resulting version.
+The job's actual failure_code is ENCRYPTED_OR_UNSCANNABLE; this maps to
+INTERNAL_ERROR in the existing isolated 01 legacy audit, not a detection
+reason. The source-state audit is emitted only on a real transition
+(01-local-scanner.sql:662–672). Do not manufacture a duplicate audit for an
+already SCAN_ERROR source; that starting condition is rejected, with no
+new claim or transition/audit in the controlled negative test.
 Re-read exact job/source/audit/receipt and current monitor/clock under the
-same transaction after any lock, insert, audit or index wait. On any failure
-the entire close transaction rolls back; previous incomplete evidence may
-remain historical, with no receipt, authority, grant or extraction input.
-Replay/duplicate close and record are refusals, not idempotent successes;
-do not retry with a different lease/version. Expired failed jobs stay denied
+same transaction after any lock, insert, audit or index wait. If a checked
+condition fails inside SQL, RAISE and roll back the entire close transaction;
+previous incomplete evidence may remain historical, with no completed
+receipt, authority, grant or extraction input. The last lock-protected SQL
+clock check is the last in-transaction fence, **not** a proof of when the
+client or server commits. The trusted genuine runner must use the single-call
+autocommit transaction above, enforce its server/client/remaining budgets,
+and have a separate host owner connection observe the exact committed
+STOPPED/SCAN_ERROR job, receipt and audit strictly before the original
+deadline; a still-uncommitted, ambiguous, late or unobservable completion is
+NOT_QUALIFIED, never a genuine proof. Do not claim a SQL function can prevent
+a delayed external/client COMMIT after its final check. If a transaction
+with a historical negative receipt nonetheless commits late, preserve its
+denied state, record it as unqualified and reject the aggregate; do not
+promote or interpret that receipt as authority. Replay/duplicate close and
+record are refusals, not idempotent successes; do not retry an uncertain
+commit or with a different lease/version. Expired/failed jobs stay denied
 and can be cleaned only by the owned disposable harness.
 
 Receipt schema marker `m46-xlsx-literal-db-dry-receipt-v1`, profile
@@ -270,8 +383,14 @@ Receipt schema marker `m46-xlsx-literal-db-dry-receipt-v1`, profile
 be admitted). Distinguish `OBSERVED_NO_DETECTION_DRY_ONLY` for the two
 ordinary receipts and `REFUSED_LITERAL_DETECTION_DRY_ONLY` for the control
 receipt; preserve actual signatures and stream IDs. If any of the three
-fails, no aggregate success. Partial, controlled or failed evidence never
-has the genuine success marker. Proposed aggregate:
+fails, no aggregate success. The receipt always identifies the immutable
+installation run UUID and GENUINE/CONTROLLED mode; a CONTROLLED receipt
+is explicitly non-genuine with `genuineScannerEvidence=false` and may
+not be counted, translated or relabelled through environment flags as
+genuine evidence. Genuine uses `genuineScannerEvidence=true` only after
+the required actual observations, with independent timely committed
+readback mandatory for certification. Partial, controlled or failed
+evidence never has the genuine success marker. Proposed aggregate:
 `PASS_SEALED_XLSX_LITERAL_DB_DRY_NO_AUTHORITY`, only after genuine three
 receipts and independent source/ACL/no-positive readback and cleanup
 CONFIRMED. Bare-only or other control miss: NOT_QUALIFIED; not a successful
@@ -312,16 +431,28 @@ dry trial. Any partial failure remains NOT_QUALIFIED.
   test the contract only, never produce evidence for genuine mode.
 - Controlled negative matrix (all must reject without partial close or
   authority): wrong/extra/missing seal, source storage/intent/MIME/hash/
-  size or COMPLETE mismatch; unrelated job despite global claim;
-  wrong/future/stale version, lease hash, repeated challenge/evidence/
+  size or COMPLETE mismatch; unrelated job despite global claim; EMPTY
+  global claim after unrelated STOPPED/audit with exact rollback readback;
+  wrong preinstalled baseline corpus, extra/active unexpected fixture;
+  already SCAN_ERROR input with zero new claim/transition audit, wrong
+  genuine audit reason/request/source/version, absent/duplicated audit;
+  immutable mode/run mismatch, GENUINE environment on controlled database
+  and controlled receipt substituted for genuine; stale resource probe,
+  false ready, oom/oomKill, insufficient/excess scanner scratch (separate
+  from parser scratch), future timestamp or expired DB heartbeat;
+  wrong/empty/multiple/public DNS resolution, unexpected network/endpoint
+  or fresh per-observer timer; wrong/future/stale version, lease hash,
+  repeated challenge/evidence/
   close, revoked corpus and re-enable/new generation, health stale/replay/
   epoch/instance/signature swap, stale evidence after recovery, mismatch
   of raw and verifier, swapped same-value positions or shared index,
   reordered/missing/duplicate member/occurrence or IDs, mapped E20 miss
   even if calibration hit, unexpected signature/detection, malformed
   canonical evidence, cap/timeout/cancel at deadline equality, post-lock
-  or post-insert expiry, monitor post-probe not newer, rollback after
-  close/audit/receipt fault, cross-role/SET ROLE/owner/table/PUBLIC denials,
+  or post-insert expiry, revocation after legacy read/COMPLETE, stale
+  monitor post-probe, delayed/ambiguous commit or missing timely independent
+  committed readback, rollback after close/audit/receipt fault,
+  cross-role/SET ROLE/owner/table/PUBLIC denials,
   guessed storage path or lease/read denied, all old generic CLEAN, pin,
   access, processing/grant/extraction/download paths denied. Staff/guest
   download must specifically return safe 401/403/404 with no original
