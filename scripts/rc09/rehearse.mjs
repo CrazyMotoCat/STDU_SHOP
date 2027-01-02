@@ -15,7 +15,12 @@ import {
   processCleanupCertain,
   stopCommands,
 } from './postgres.mjs';
-import { witness, capture, applicationRead } from './fixture.mjs';
+import {
+  witness,
+  capture,
+  applicationRead,
+  certifyReference,
+} from './fixture.mjs';
 import { schemaDifference } from './schema.mjs';
 export const denials = [
   'wrong-key',
@@ -102,9 +107,19 @@ async function main() {
     await source.start();
     alive();
     await source.prepareSource(home);
-    const a = await capture(source, 'stdu_a', va, ca, id, { commit, tree });
+    const a = await certifyReference(
+      source,
+      'stdu_a',
+      await capture(source, 'stdu_a', va, ca, id, { commit, tree }),
+      key,
+    );
     alive();
-    const b = await capture(source, 'stdu_b', vb, cb, id, { commit, tree });
+    const b = await certifyReference(
+      source,
+      'stdu_b',
+      await capture(source, 'stdu_b', vb, cb, id, { commit, tree }),
+      key,
+    );
     assert.notEqual(a.receipt, b.receipt);
     put(vault, 'point-a.enc', await encrypt(a.body, key));
     put(vault, 'point-b.enc', await encrypt(b.body, key));
@@ -138,6 +153,9 @@ async function main() {
         'target schema not pristine',
       );
       assert.deepEqual(manifest.git, { commit, tree });
+      assert.deepEqual(manifest.schemaReplay, a.body.manifest.schemaReplay);
+      assert.equal(manifest.schemaReplay.toc, manifest.witness.ddl.toc);
+      assert.equal(manifest.schemaReplay.entries, manifest.witness.ddl.entries);
       assert.deepEqual(names(v), [], 'volume not empty');
       assert.deepEqual(names(configDest), [], 'config not empty');
       alive();
@@ -154,17 +172,17 @@ async function main() {
       );
       assert.deepEqual(names(configDest), ['config.json']);
       const actual = await witness(db, 'stdu_target');
-      if (actual.ddl.ddl !== a.witness.ddl.ddl)
+      if (actual.ddl.ddl !== manifest.schemaReplay.ddl)
         throw Error(
           schemaDifference(
-            source.schemaTexts.get('stdu_a'),
+            source.schemaTexts.get('stdu_schema_a'),
             db.schemaTexts.get('stdu_target'),
           ),
         );
       for (const field of Object.keys(a.witness))
         assert.deepEqual(
           actual[field],
-          a.witness[field],
+          field === 'ddl' ? manifest.schemaReplay : a.witness[field],
           'restored witness mismatch: ' + field,
         );
       for (const row of actual.files)
@@ -349,7 +367,7 @@ async function main() {
     const control = await target.schemaShape('stdu_control');
     assert.deepEqual(
       control,
-      a.witness.ddl,
+      a.body.manifest.schemaReplay,
       'schema of pristine clone must match recovery point',
     );
     await target.sql(
@@ -403,6 +421,9 @@ async function main() {
       foreignKeys: a.witness.foreignKeys,
       tables: a.witness.tables,
       revisionLinks: 2,
+      independentlyReplayedSchema: true,
+      nativeDeparseTextChanged:
+        a.witness.ddl.ddl !== a.body.manifest.schemaReplay.ddl,
       schemaMutationRefused: true,
       aclMutationRefused: true,
       schemaEntries: a.witness.ddl.entries,

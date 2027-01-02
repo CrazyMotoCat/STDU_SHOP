@@ -200,6 +200,67 @@ export class Cluster {
       'unconfirmed process containment',
     );
   }
+  async schemaReplayReference(db, archive, original) {
+    // pg_get_indexdef's emitted array cast may reparse to an equivalent, differently
+    // spelled expression. Do not edit SQL or omit the index. The caller only passes
+    // a fully authenticated, receipt-matched test archive. Before creating a DB,
+    // verify its entire original DDL and TOC against the independent source witness.
+    assert(db === 'stdu_a' || db === 'stdu_b');
+    const renderer = (args, input) =>
+      run(join(this.bin, 'pg_restore'), args, this.env, { input });
+    const { shape } = await canonicalSchema(
+      archive,
+      renderer,
+      processCleanupCertain,
+    );
+    assert.deepEqual(
+      shape,
+      original,
+      'authenticated full archive schema differs from source schema',
+    );
+    // Use native dependency order, NOT alphabetical inspection order, for execution.
+    // The full archive is read-only here: render schema only; no rows or caller SQL.
+    const sourceDDL = await renderer(
+      ['--schema-only', '--file=-', '--restrict-key=RC09REFERENCESQL'],
+      archive,
+    );
+    const reference = db === 'stdu_a' ? 'stdu_schema_a' : 'stdu_schema_b';
+    await this.sql(
+      'postgres',
+      'CREATE DATABASE ' + reference + ' TEMPLATE template0',
+    );
+    await run(
+      join(this.bin, 'psql'),
+      [
+        ...this.args(reference),
+        '-X',
+        '-q',
+        '--single-transaction',
+        '-v',
+        'ON_ERROR_STOP=1',
+        '--file=-',
+      ],
+      this.env,
+      { input: sourceDDL },
+    );
+    assert.equal(
+      await this.sql(reference, 'SELECT count(*) FROM file_version'),
+      '0',
+      'reference must contain schema only',
+    );
+    const parsed = await this.schemaShape(reference);
+    assert.equal(
+      parsed.toc,
+      original.toc,
+      'reference changed object inventory',
+    );
+    assert.equal(
+      parsed.entries,
+      original.entries,
+      'reference changed object count',
+    );
+    return parsed;
+  }
   async schemaShape(db) {
     const archive = await run(
       join(this.bin, 'pg_dump'),
@@ -229,9 +290,15 @@ export class Cluster {
   }
   args(db) {
     assert(
-      ['postgres', 'stdu_a', 'stdu_b', 'stdu_target', 'stdu_control'].includes(
-        db,
-      ),
+      [
+        'postgres',
+        'stdu_a',
+        'stdu_b',
+        'stdu_target',
+        'stdu_control',
+        'stdu_schema_a',
+        'stdu_schema_b',
+      ].includes(db),
     );
     this.socket.check();
     return [

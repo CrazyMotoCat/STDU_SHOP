@@ -14,6 +14,8 @@ assert.equal(new Set(x.denials).size, 20);
 assert.equal(x.applicationOriginals, 2);
 assert.equal(x.revisionLinks, 2);
 assert(x.schemaEntries > 100);
+assert.equal(x.independentlyReplayedSchema, true);
+assert.equal(typeof x.nativeDeparseTextChanged, 'boolean');
 assert.equal(x.schemaMutationRefused, true);
 assert.equal(x.aclMutationRefused, true);
 assert(

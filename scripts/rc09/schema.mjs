@@ -34,7 +34,7 @@ export async function canonicalSchema(archive, restore, canClean) {
   const tempDir = temp('schema');
   try {
     const list = orderToc(
-      (await restore(['--list'], archive)).toString('utf8'),
+      (await restore(['--schema-only', '--list'], archive)).toString('utf8'),
     );
     put(tempDir, 'original.list', Buffer.from(list.original));
     put(tempDir, 'canonical.list', Buffer.from(list.ordered));

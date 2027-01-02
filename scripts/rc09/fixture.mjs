@@ -4,7 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { root, run } from './postgres.mjs';
 import { get, put, names } from './storage.mjs';
-import { hash, json, pack, settings } from './bundle.mjs';
+import { hash, json, pack, settings, encrypt, preflight } from './bundle.mjs';
 const roleQuery =
   "SELECT rolname,rolsuper,rolinherit,rolcreaterole,rolcreatedb,rolcanlogin,rolreplication,rolbypassrls FROM pg_roles WHERE rolname IN ('stdu_runtime','stdu_catalog_document_scanner') ORDER BY 1";
 // Hash every public table's sorted multiset of row hashes (duplicates retained),
@@ -187,6 +187,28 @@ export async function capture(pg, db, volume, configVolume, runId, git) {
   return {
     ...pack({ run: runId, git, source, snapshot, witness: w }, entries),
     witness: w,
+  };
+}
+export async function certifyReference(pg, db, point, key) {
+  // Authenticate the entire original package before native SQL is rendered or
+  // a reference database is created. The final package retains the exact same
+  // members; its separate trusted receipt also binds both schema witnesses.
+  const verified = await preflight(
+    await encrypt(point.body, key),
+    key,
+    point.receipt,
+  );
+  assert.deepEqual(verified.manifest.source, { cluster: pg.id, database: db });
+  const schemaReplay = await pg.schemaReplayReference(
+    db,
+    verified.members.get('database.dump'),
+    verified.manifest.witness.ddl,
+  );
+  const manifest = { ...verified.manifest, schemaReplay };
+  return {
+    body: { manifest, entries: point.body.entries },
+    receipt: hash(json(manifest)),
+    witness: point.witness,
   };
 }
 export async function applicationRead(dest, rows, config, env) {
